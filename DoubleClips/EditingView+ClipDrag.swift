@@ -23,7 +23,13 @@ final class ClipLongPressHandler: NSObject, UIGestureRecognizerDelegate {
     /// Content-coordinate callback. For `.began` the return value decides whether the gesture may
     /// begin (false = no clip here); for the other phases it is ignored.
     var onLongPress: ((ClipLongPressPhase, CGPoint) -> Bool)?
+    /// True while the active long press wants edge scrolling (the selection rectangle; not the clip ghost).
+    var edgeScrollEnabled: (() -> Bool)?
     private var isActive = false
+    /// The scroll view's offset is driven by the gesture right now (see `updateUIView`).
+    var isGestureActive: Bool { isActive }
+    private weak var activeGesture: UILongPressGestureRecognizer?
+    private var displayLink: CADisplayLink?
     
     /// Asked right before the long press would fire: only let it begin over a draggable clip.
     /// Failing here (instead of cancelling afterwards) leaves the touch fully intact, so a long
@@ -41,13 +47,16 @@ final class ClipLongPressHandler: NSObject, UIGestureRecognizerDelegate {
         case .began:
             scrollView.isScrollEnabled = false          // requestDisallowInterceptTouchEvent(true)
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            startEdgeScroll(gesture)
         case .changed:
             _ = onLongPress?(.moved, point)
         case .ended:
+            stopEdgeScroll()
             _ = onLongPress?(.ended, point)
             scrollView.isScrollEnabled = true
             isActive = false
         case .cancelled, .failed:
+            stopEdgeScroll()
             _ = onLongPress?(.cancelled, point)
             scrollView.isScrollEnabled = true
             isActive = false
@@ -55,6 +64,82 @@ final class ClipLongPressHandler: NSObject, UIGestureRecognizerDelegate {
             break
         }
     }
+    
+    // MARK: Edge scrolling (Android: marqueeScrollTick)
+    //
+    // While the selection rectangle is drawn, a finger near an edge of the timeline scrolls it and the
+    // rectangle grows with it. Horizontal = this scroll view; vertical = the scroll view that holds the
+    // track rows (found through the superview chain; SwiftUI disables its own dragging meanwhile).
+    
+    private func startEdgeScroll(_ gesture: UILongPressGestureRecognizer) {
+        stopEdgeScroll()
+        guard edgeScrollEnabled?() == true else { return }
+        activeGesture = gesture
+        let link = CADisplayLink(target: self, selector: #selector(edgeScrollTick))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+    
+    private func stopEdgeScroll() {
+        displayLink?.invalidate()
+        displayLink = nil
+        activeGesture = nil
+    }
+    
+    private func enclosingScrollView(of view: UIView) -> UIScrollView? {
+        var next = view.superview
+        while let v = next {
+            if let sv = v as? UIScrollView { return sv }
+            next = v.superview
+        }
+        return nil
+    }
+    
+    /// 0...1 push for a finger `distance` points from the edge zone's outer border, 0 outside the zone.
+    private func edgePush(visible: CGFloat, length: CGFloat, zone: CGFloat) -> CGFloat {
+        if visible < zone { return -min(1, (zone - visible) / zone) }
+        if visible > length - zone { return min(1, (visible - (length - zone)) / zone) }
+        return 0
+    }
+    
+    @objc private func edgeScrollTick() {
+        guard isActive, edgeScrollEnabled?() == true,
+              let gesture = activeGesture, let scrollView = gesture.view as? UIScrollView else { return }
+        let zone: CGFloat = 56
+        var scrolled = false
+        
+        // Horizontal
+        let p = gesture.location(in: scrollView)                 // content coordinates
+        let dx = 14 * edgePush(visible: p.x - scrollView.contentOffset.x, length: scrollView.bounds.width, zone: zone)
+        if dx != 0 {
+            let maxX = max(0, scrollView.contentSize.width - scrollView.bounds.width)
+            let nx = min(max(scrollView.contentOffset.x + dx, 0), maxX)
+            if nx != scrollView.contentOffset.x {
+                scrollView.contentOffset.x = nx
+                scrolled = true
+            }
+        }
+        
+        // Vertical (the track list)
+        if let outer = enclosingScrollView(of: scrollView) {
+            let po = gesture.location(in: outer)
+            let dy = 12 * edgePush(visible: po.y - outer.contentOffset.y, length: outer.bounds.height, zone: zone)
+            if dy != 0 {
+                let minY = -outer.adjustedContentInset.top
+                let maxY = max(minY, outer.contentSize.height - outer.bounds.height + outer.adjustedContentInset.bottom)
+                let ny = min(max(outer.contentOffset.y + dy, minY), maxY)
+                if ny != outer.contentOffset.y {
+                    outer.contentOffset.y = ny
+                    scrolled = true
+                }
+            }
+        }
+        
+        // The content moved under a stationary finger: the rectangle has to follow.
+        if scrolled { _ = onLongPress?(.moved, gesture.location(in: scrollView)) }
+    }
+    
+    deinit { displayLink?.invalidate() }
 }
 
 extension EditingView {

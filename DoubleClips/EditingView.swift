@@ -22,6 +22,8 @@ struct EditingView: View {
     @State private var transitionClipID: UUID?
     @State private var isReorderingTracks = false
     @State private var trackReorder: TrackReorderDrag?
+    /// Selection rectangle being dragged on empty timeline space (EditingView+Marquee.swift).
+    @State private var marquee: MarqueeState?
     
     // Undo/Redo — equivalent of EditingActivity's static `actionManager` (CommandManager)
     @StateObject private var commandManager = CommandManager()
@@ -407,7 +409,10 @@ struct EditingView: View {
                                         onUserScrollEnd: { engine.endScrub() },
                                         onLongPress: { phase, point in
                                             handleClipLongPress(phase, at: point, centerOffset: centerOffset, pps: effectivePPS)
-                                        }
+                                        },
+                                        // Android: marqueeScrollTick. A finger near an edge scrolls the timeline while the
+                                        // rectangle is being drawn (the clip ghost keeps its locked scrolling).
+                                        edgeScrollEnabled: { marquee != nil }
                                     ) {
                                         LazyVStack(alignment: .leading, spacing: 0) {
                                             ForEach(Array(timeline.tracks.enumerated()), id: \.element.id) { index, track in
@@ -464,6 +469,10 @@ struct EditingView: View {
                                                                                       viewportWidth: geo.size.width - Constants.TRACK_LABEL_WIDTH,
                                                                                       centerOffset: centerOffset))
                                             }
+                                            if let m = marquee {
+                                                // Overlay origin = time 0 (the centerOffset padding is applied after this overlay).
+                                                MarqueeRectView(rect: m.rect.offsetBy(dx: -centerOffset, dy: 0))
+                                            }
                                         }
                                         // ─── centerOffset leading + trailing padding ───────────────
                                         // Equivalent to Android's start/end spacer Views of width=centerOffset.
@@ -490,7 +499,7 @@ struct EditingView: View {
                             // Android: timelineScroll.requestDisallowInterceptTouchEvent(true) for the
                             // duration of the drag, so vertical finger movement picks a track instead of
                             // scrolling the track list.
-                            .scrollDisabled(clipGhost != nil || trackReorder != nil)
+                            .scrollDisabled(clipGhost != nil || trackReorder != nil || marquee != nil)
                         }
                         // Overlay playhead on top of the whole timeline area.
                         // NOTE: alignment: .center here would center the line over the FULL
@@ -833,18 +842,30 @@ struct EditingView: View {
         switch phase {
         case .began:
             guard let ghost = ClipGhostMath.hitTest(point: point, timeline: timeline,
-                                                    centerOffset: centerOffset, pps: pps) else { return false }
+                                                    centerOffset: centerOffset, pps: pps) else {
+                // Empty space: a selection rectangle starts here (Android: armMarquee -> beginMarquee).
+                return beginMarquee(at: point)
+            }
             engine.pause()                      // Android: stopPlayback when a clip drag starts
             clipGhost = ghost
             return true
             
         case .moved:
+            if marquee != nil {
+                updateMarquee(to: point, centerOffset: centerOffset, pps: pps)
+                return true
+            }
             guard let ghost = clipGhost else { return false }
             clipGhost = ClipGhostMath.moved(ghost, to: point, timeline: timeline, centerOffset: centerOffset,
                                             pps: pps, currentTime: Float(engine.currentTime))
             return true
             
         case .ended:
+            if marquee != nil {
+                updateMarquee(to: point, centerOffset: centerOffset, pps: pps)
+                endMarquee()
+                return true
+            }
             guard let ghost = clipGhost else { return false }
             let final = ClipGhostMath.moved(ghost, to: point, timeline: timeline, centerOffset: centerOffset,
                                             pps: pps, currentTime: Float(engine.currentTime))
@@ -856,9 +877,68 @@ struct EditingView: View {
             return true
             
         case .cancelled:
+            if marquee != nil {
+                endMarquee()                    // keep whatever the rectangle had selected so far
+                return true
+            }
             clipGhost = nil                     // nothing was ever applied to the clip
             return true
         }
+    }
+    
+    // MARK: - Marquee (Android: beginMarquee / updateMarquee / endMarquee)
+    
+    /// Long press on empty space inside the track rows. False on the add-track spacer row, while
+    /// tracks are being reordered, or when there are no tracks (the touch then stays a tap / scroll).
+    private func beginMarquee(at point: CGPoint) -> Bool {
+        guard !isPreview, !isReorderingTracks, !timeline.tracks.isEmpty,
+              point.y >= 0, point.y < CGFloat(timeline.tracks.count) * ClipGhostMath.rowHeight else { return false }
+        engine.pause()                          // Android: stopPlayback(true)
+        let wasMultiple = isMultiSelectMode
+        if !wasMultiple {
+            // A fresh marquee drops the old selection right away, like a file manager.
+            selectedTrackID = nil
+            selectedClipID = nil
+            selectedClipIDs = []
+        }
+        marquee = MarqueeState(start: point, current: point,
+                               baseline: wasMultiple ? selectedClipIDs : [],
+                               wasMultiple: wasMultiple)
+        updateToolbarState()
+        return true
+    }
+    
+    private func updateMarquee(to point: CGPoint, centerOffset: CGFloat, pps: CGFloat) {
+        guard var m = marquee else { return }
+        m.current = point
+        let hits = MarqueeMath.hits(in: m.rect, timeline: timeline, centerOffset: centerOffset, pps: pps)
+        if hits != m.lastHits {                 // nothing changed: leave the selection alone
+            m.lastHits = hits
+            let picked = m.baseline.union(hits)
+            selectedClipID = nil
+            selectedClipIDs = picked
+            // The toolbar only switches to the multi one once something is picked (no flicker on an empty drag).
+            isMultiSelectMode = picked.isEmpty ? m.wasMultiple : true
+            updateToolbarState()
+        }
+        marquee = m
+    }
+    
+    private func endMarquee() {
+        guard let m = marquee else { return }
+        marquee = nil
+        let picked = selectedClipIDs
+        if picked.isEmpty {
+            isMultiSelectMode = m.wasMultiple   // nothing was hit: back to how it was
+            selectedClipID = nil
+        } else if picked.count == 1 {
+            // A single clip is a normal selection (its own toolbar), not a multi-selection of one.
+            isMultiSelectMode = false
+            selectedClipID = picked.first
+            selectedClipIDs = []
+            selectedTrackID = nil
+        }
+        updateToolbarState()
     }
     
     // MARK: - Persistence (Android: Timeline.loadTimeline / saveTimeline)
@@ -1405,9 +1485,12 @@ struct TrackingHScrollView<Content: View>: UIViewRepresentable {
     /// decides whether the gesture may begin (false = nothing to drag here); for the other phases
     /// it is ignored.
     var onLongPress: ((ClipLongPressPhase, CGPoint) -> Bool)? = nil
+    /// Asked every frame while a long press is active: true = a finger near an edge scrolls the
+    /// timeline (selection rectangle). The clip ghost drag answers false and keeps its locked scrolling.
+    var edgeScrollEnabled: (() -> Bool)? = nil
     let content: Content
 
-    init(offset: Binding<CGFloat>, contentWidth: CGFloat, contentHeight: CGFloat, onDragBegin: (() -> Void)? = nil, onUserScroll: ((CGFloat) -> Void)? = nil, onUserScrollEnd: (() -> Void)? = nil, onLongPress: ((ClipLongPressPhase, CGPoint) -> Bool)? = nil, @ViewBuilder content: () -> Content) {
+    init(offset: Binding<CGFloat>, contentWidth: CGFloat, contentHeight: CGFloat, onDragBegin: (() -> Void)? = nil, onUserScroll: ((CGFloat) -> Void)? = nil, onUserScrollEnd: (() -> Void)? = nil, onLongPress: ((ClipLongPressPhase, CGPoint) -> Bool)? = nil, edgeScrollEnabled: (() -> Bool)? = nil, @ViewBuilder content: () -> Content) {
         self._offset = offset
         self.contentWidth = contentWidth
         self.contentHeight = contentHeight
@@ -1415,6 +1498,7 @@ struct TrackingHScrollView<Content: View>: UIViewRepresentable {
         self.onUserScroll = onUserScroll
         self.onUserScrollEnd = onUserScrollEnd
         self.onLongPress = onLongPress
+        self.edgeScrollEnabled = edgeScrollEnabled
         self.content = content()
     }
 
@@ -1449,6 +1533,7 @@ struct TrackingHScrollView<Content: View>: UIViewRepresentable {
     func updateUIView(_ uiView: UIScrollView, context: Context) {
         context.coordinator.parent = self
         context.coordinator.longPressHandler.onLongPress = onLongPress
+        context.coordinator.longPressHandler.edgeScrollEnabled = edgeScrollEnabled
         context.coordinator.hostingController?.rootView = content
 
         let size = CGSize(width: contentWidth, height: contentHeight)
@@ -1458,7 +1543,8 @@ struct TrackingHScrollView<Content: View>: UIViewRepresentable {
         }
         // Only push programmatic changes (e.g. playback-driven seeks) into the UIScrollView;
         // avoid fighting the user's own finger during an active drag.
-        if abs(uiView.contentOffset.x - offset) > 0.5 {
+        // Not while a long-press gesture drives the offset itself (edge scrolling): the binding lags a run-loop behind.
+        if !context.coordinator.longPressHandler.isGestureActive && abs(uiView.contentOffset.x - offset) > 0.5 {
             uiView.contentOffset.x = offset
         }
     }
