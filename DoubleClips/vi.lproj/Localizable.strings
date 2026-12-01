@@ -779,3 +779,6 @@
 "Couldn't load your templates" = "Không thể tải mẫu của bạn";
 "You haven't posted a template yet" = "Bạn chưa đăng mẫu nào";
 "Sign in to see how your templates perform." = "Đăng nhập để xem hiệu quả các mẫu của bạn.";
+
+"Delete track?" = "Xóa track?";
+"This track and all of its clips will be removed. You can undo this." = "Track này và tất cả clip trong đó sẽ bị xóa. Bạn có thể hoàn tác.";
