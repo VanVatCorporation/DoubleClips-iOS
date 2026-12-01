@@ -1,10 +1,11 @@
 import Foundation
+import Security
 
 class NetworkClient {
     static let shared = NetworkClient()
     private let baseURL = "https://account.vanvatcorp.com"
     
-    // Cookie Storage using UserDefaults
+    // Cookie storage; the login cookies are persisted in the Keychain (see Cookie Persistence).
     private let cookieStorage = HTTPCookieStorage.shared
     
     private init() {
@@ -41,14 +42,25 @@ class NetworkClient {
             return dict
         }
         
-        UserDefaults.standard.set(cookieData, forKey: cookiesKey)
-        UserDefaults.standard.synchronize()
+        // Session cookies are credentials: they go to the Keychain (encrypted, this device only), never
+        // to UserDefaults, which is a plain-text plist that also ends up in backups.
+        guard let data = try? PropertyListSerialization.data(fromPropertyList: cookieData, format: .binary, options: 0) else { return }
+        CookieKeychain.write(data, account: cookiesKey)
     }
     
     private func loadCookies() {
-        guard let cookieData = UserDefaults.standard.array(forKey: cookiesKey) as? [[String: Any]] else {
-            return
+        var stored: [[String: Any]]?
+        if let data = CookieKeychain.read(account: cookiesKey) {
+            stored = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [[String: Any]]
+        } else if let legacy = UserDefaults.standard.array(forKey: cookiesKey) as? [[String: Any]] {
+            // Builds before the Keychain move kept them in UserDefaults: carry them over once, then wipe the plain copy.
+            stored = legacy
+            if let data = try? PropertyListSerialization.data(fromPropertyList: legacy, format: .binary, options: 0) {
+                CookieKeychain.write(data, account: cookiesKey)
+            }
+            UserDefaults.standard.removeObject(forKey: cookiesKey)
         }
+        guard let cookieData = stored else { return }
         
         for dict in cookieData {
             guard let name = dict["name"] as? String,
@@ -89,8 +101,8 @@ class NetworkClient {
                 cookieStorage.deleteCookie(cookie)
             }
         }
-        UserDefaults.standard.removeObject(forKey: cookiesKey)
-        UserDefaults.standard.synchronize()
+        CookieKeychain.delete(account: cookiesKey)
+        UserDefaults.standard.removeObject(forKey: cookiesKey)   // any copy left by an older build
     }
     
     // MARK: - Network Requests
@@ -163,5 +175,44 @@ class NetworkClient {
         completion: @escaping (Result<ApiResponse<R>, Error>) -> Void
     ) {
         request(endpoint: endpoint, method: "GET", body: nil as EmptyBody?, completion: completion)
+    }
+}
+
+// MARK: - Keychain
+
+/// Minimal generic-password wrapper for the persisted login cookies.
+private enum CookieKeychain {
+    private static let service = "com.vanvatcorporation.doubleclips.auth"
+
+    private static func query(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
+    }
+
+    static func read(account: String) -> Data? {
+        var q = query(account)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        guard SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess else { return nil }
+        return result as? Data
+    }
+
+    static func write(_ data: Data, account: String) {
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let status = SecItemUpdate(query(account) as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            var add = query(account)
+            add.merge(attributes) { _, new in new }
+            SecItemAdd(add as CFDictionary, nil)
+        }
+    }
+
+    static func delete(account: String) {
+        SecItemDelete(query(account) as CFDictionary)
     }
 }
