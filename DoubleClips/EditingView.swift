@@ -63,6 +63,8 @@ struct EditingView: View {
     @State private var showExport = false
     /// Project settings panel (Android: settingsButton) — see EditingView+ProjectSettings.swift.
     @State private var showProjectSettings = false
+    /// Track waiting for the user to confirm its deletion (it still has clips).
+    @State private var pendingTrackDeletion: UUID?
     /// Android: keepPlayingWhenClipSelected. Off = playing with a clip selected plays only that clip.
     @AppStorage(Constants.PREF_KEEP_PLAYING_SELECTION_KEY) private var keepPlayingWithSelection = false
     
@@ -697,6 +699,16 @@ struct EditingView: View {
             }
             .presentationDetents([.medium, .large])
         }
+        .alert("Delete track?", isPresented: Binding(get: { pendingTrackDeletion != nil },
+                                                     set: { if !$0 { pendingTrackDeletion = nil } })) {
+            Button("Delete", role: .destructive) {
+                if let id = pendingTrackDeletion { performDeleteTrack(id: id) }
+                pendingTrackDeletion = nil
+            }
+            Button("Cancel", role: .cancel) { pendingTrackDeletion = nil }
+        } message: {
+            Text("This track and all of its clips will be removed. You can undo this.")
+        }
         .alert("Playback", isPresented: Binding(get: { engine.notice != nil },
                                                 set: { if !$0 { engine.notice = nil } })) {
             Button("OK", role: .cancel) { }
@@ -895,6 +907,8 @@ struct EditingView: View {
               point.y >= 0, point.y < CGFloat(timeline.tracks.count) * ClipGhostMath.rowHeight else { return false }
         engine.pause()                          // Android: stopPlayback(true)
         let wasMultiple = isMultiSelectMode
+        let previousClipID = selectedClipID
+        let previousTrackID = selectedTrackID
         if !wasMultiple {
             // A fresh marquee drops the old selection right away, like a file manager.
             selectedTrackID = nil
@@ -903,7 +917,9 @@ struct EditingView: View {
         }
         marquee = MarqueeState(start: point, current: point,
                                baseline: wasMultiple ? selectedClipIDs : [],
-                               wasMultiple: wasMultiple)
+                               wasMultiple: wasMultiple,
+                               previousClipID: wasMultiple ? nil : previousClipID,
+                               previousTrackID: wasMultiple ? nil : previousTrackID)
         updateToolbarState()
         return true
     }
@@ -930,7 +946,9 @@ struct EditingView: View {
         let picked = selectedClipIDs
         if picked.isEmpty {
             isMultiSelectMode = m.wasMultiple   // nothing was hit: back to how it was
-            selectedClipID = nil
+            let alive = Set(allClips().map(\.id))
+            selectedClipID = m.previousClipID.flatMap { alive.contains($0) ? $0 : nil }
+            selectedTrackID = m.previousTrackID.flatMap { id in timeline.tracks.contains(where: { $0.id == id }) ? id : nil }
         } else if picked.count == 1 {
             // A single clip is a normal selection (its own toolbar), not a multi-selection of one.
             isMultiSelectMode = false
@@ -995,9 +1013,17 @@ struct EditingView: View {
     
     /// Duplicates `source`, placing the clone immediately after it on the same track —
     /// equivalent of Android's `new Clip(selectedClip)` + `cloneClip.startTime = ...`.
-    private func makeClone(of source: EditingView.Clip) -> EditingView.Clip {
+    /// If the space right after the source is taken, the clone goes to the first gap after it that fits,
+    /// so it never covers another clip.
+    private func makeClone(of source: EditingView.Clip, pending: [EditingView.Clip] = []) -> EditingView.Clip {
         let clone = source.copy()
-        clone.startTime = source.startTime + source.duration
+        let wanted = source.startTime + source.duration
+        if timeline.tracks.indices.contains(source.trackIndex) {
+            clone.startTime = timeline.tracks[source.trackIndex]
+                .firstFreeStart(from: wanted, duration: source.duration, extra: pending)
+        } else {
+            clone.startTime = wanted
+        }
         return clone
     }
     
@@ -1018,7 +1044,7 @@ struct EditingView: View {
         let t = Float(engine.currentTime)
         // Matches Android's guard: `affectedClips.contains(selectedClip)` before splitting.
         guard t > clip.startTime && t < clip.startTime + clip.duration else { return }
-        commandManager.execute(SplitClipCommand(timeline: timeline, clip: clip, globalSplitTime: t))
+        commandManager.execute(SplitClipCommand(timeline: timeline, clip: clip, globalSplitTime: t, frameRate: projectFrameRate))
         timeline.recalculateDuration()
         rebuildPreview()
     }
@@ -1275,9 +1301,12 @@ struct EditingView: View {
         let clips = allClips().filter { selectedClipIDs.contains($0.id) }
         guard !clips.isEmpty else { return }
         let batch = BatchCommand("Clone Multiple Clips")
+        var pending: [Int: [EditingView.Clip]] = [:]     // clones already placed, per track
         for clip in clips where clip.trackIndex >= 0 && clip.trackIndex < timeline.tracks.count {
             let track = timeline.tracks[clip.trackIndex]
-            batch.add(AddClipCommand(track: track, clip: makeClone(of: clip)))
+            let clone = makeClone(of: clip, pending: pending[clip.trackIndex] ?? [])
+            pending[clip.trackIndex, default: []].append(clone)
+            batch.add(AddClipCommand(track: track, clip: clone))
         }
         commandManager.execute(batch)
         timeline.recalculateDuration()
@@ -1294,10 +1323,10 @@ struct EditingView: View {
         let t = Float(engine.currentTime)
         let affected = timeline.clipsAtCurrentTime(t)
         if let id = selectedClipID, let clip = affected.first(where: { $0.id == id }) {
-            commandManager.execute(SplitClipCommand(timeline: timeline, clip: clip, globalSplitTime: t))
+            commandManager.execute(SplitClipCommand(timeline: timeline, clip: clip, globalSplitTime: t, frameRate: projectFrameRate))
         } else if !affected.isEmpty {
             let batch = BatchCommand("Split Clips at Playhead")
-            for clip in affected { batch.add(SplitClipCommand(timeline: timeline, clip: clip, globalSplitTime: t)) }
+            for clip in affected { batch.add(SplitClipCommand(timeline: timeline, clip: clip, globalSplitTime: t, frameRate: projectFrameRate)) }
             commandManager.execute(batch)
         } else {
             return
@@ -1306,12 +1335,26 @@ struct EditingView: View {
         rebuildPreview()
     }
     
+    /// Delete-track button: a track that still holds clips asks first (it takes every clip with it).
     private func deleteSelectedTrack() {
         guard let id = selectedTrackID, let track = timeline.tracks.first(where: { $0.id == id }) else { return }
-        timeline.removeTrack(track)
-        selectedTrackID = nil
-        updateToolbarState()
-        timeline.recalculateDuration()
+        if track.clips.isEmpty {
+            performDeleteTrack(id: id)
+        } else {
+            pendingTrackDeletion = id
+        }
+    }
+    
+    /// Goes through the command manager so it can be undone, and so the undo history stays consistent.
+    private func performDeleteTrack(id: UUID) {
+        guard let track = timeline.tracks.first(where: { $0.id == id }) else { return }
+        commandManager.execute(DeleteTrackCommand(timeline: timeline, track: track, onDeselect: {
+            let removed = Set(track.clips.map(\.id))
+            selectedTrackID = nil
+            if let cid = selectedClipID, removed.contains(cid) { selectedClipID = nil }
+            selectedClipIDs.subtract(removed)
+            updateToolbarState()
+        }))
         rebuildPreview()
     }
     
@@ -1321,7 +1364,9 @@ struct EditingView: View {
     /// separately), so the clip appears on the timeline but won't render in the player.
     private func addTextClip() {
         guard let id = selectedTrackID, let trackIndex = timeline.tracks.firstIndex(where: { $0.id == id }) else { return }
-        let clip = Clip(clipName: "TEXT", startTime: Float(engine.currentTime), duration: 3, trackIndex: trackIndex, type: .text, isClipHasAudio: false, width: 0, height: 0)
+        // At the playhead, or the first gap after it that fits, so the text never covers another clip.
+        let start = timeline.tracks[trackIndex].firstFreeStart(from: Float(engine.currentTime), duration: 3)
+        let clip = Clip(clipName: "TEXT", startTime: start, duration: 3, trackIndex: trackIndex, type: .text, isClipHasAudio: false, width: 0, height: 0)
         clip.textContent = "Simple text"
         clip.fontSize = 30
         commandManager.execute(AddClipCommand(track: timeline.tracks[trackIndex], clip: clip))

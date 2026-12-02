@@ -148,6 +148,9 @@ final class DeleteClipCommand: EditCommand {
         guard wasDeleted else { return }
         let insertAt = min(clipIndexInTrack, track.clips.count)
         track.clips.insert(clip, at: insertAt)
+        // The index was taken before any other clip of a batch delete left the track, so on its own it
+        // can put the clip in the wrong slot; neighbour lookups (transitions, snapping) need start order.
+        track.sortClips()
         wasDeleted = false
     }
 }
@@ -166,24 +169,34 @@ final class SplitClipCommand: EditCommand {
     private let originalDuration: Float
     private let originalEndTransition: EditingView.TransitionClip?
     private let originalEndTransitionEnabled: Bool
+    private let originalClipEffect: EditingView.EffectTemplate?
+    private let originalSourceDuration: Float
+    private let originalOutAnimation: EditingView.AnimationClip
+    private let frameRate: Int
     private var wasSplit = false
 
-    init(timeline: EditingView.Timeline, clip: EditingView.Clip, globalSplitTime: Float) {
+    init(timeline: EditingView.Timeline, clip: EditingView.Clip, globalSplitTime: Float, frameRate: Int = 0) {
         self.timeline = timeline
         self.originalClip = clip
         self.track = timeline.tracks[clip.trackIndex]
         self.splitTime = globalSplitTime
+        self.frameRate = frameRate
         self.originalEndClipTrim = clip.endClipTrim
         self.originalDuration = clip.duration
         self.originalEndTransition = clip.endTransition
         self.originalEndTransitionEnabled = clip.endTransitionEnabled
+        // splitClip also cuts the clip's effect window, may derive `originalDuration`, and hands the out
+        // animation to the right half: all of it has to come back on undo.
+        self.originalClipEffect = clip.clipEffect
+        self.originalSourceDuration = clip.originalDuration
+        self.originalOutAnimation = clip.outAnimation
     }
 
     var description: String { "Split Clip: \(originalClip.clipName)" }
 
     func execute() {
         guard !wasSplit else { return }
-        guard let newClip = originalClip.splitClip(timeline: timeline, currentGlobalTime: splitTime) else { return }
+        guard let newClip = originalClip.splitClip(timeline: timeline, currentGlobalTime: splitTime, frameRate: frameRate) else { return }
         secondaryClip = newClip
         wasSplit = true
     }
@@ -195,6 +208,9 @@ final class SplitClipCommand: EditCommand {
         originalClip.duration = originalDuration
         originalClip.endTransition = originalEndTransition
         originalClip.endTransitionEnabled = originalEndTransitionEnabled
+        originalClip.clipEffect = originalClipEffect
+        originalClip.originalDuration = originalSourceDuration
+        originalClip.outAnimation = originalOutAnimation
         wasSplit = false
         self.secondaryClip = nil
     }
@@ -223,6 +239,42 @@ final class AddTrackCommand: EditCommand {
         guard wasAdded else { return }
         timeline.removeTrack(track)
         wasAdded = false
+    }
+}
+
+/// Deleting a whole track, as one undoable step. Undo puts the SAME track object back at its old
+/// position (and re-indexes), so earlier commands on the stack that hold this track or its row
+/// index (delete / split / add / move clip) still point at the right place when they are undone.
+final class DeleteTrackCommand: EditCommand {
+    let timeline: EditingView.Timeline
+    let track: EditingView.Track
+    private var index: Int = 0
+    private var wasDeleted = false
+    var onDeselect: (() -> Void)?
+
+    init(timeline: EditingView.Timeline, track: EditingView.Track, onDeselect: (() -> Void)? = nil) {
+        self.timeline = timeline
+        self.track = track
+        self.onDeselect = onDeselect
+    }
+
+    var description: String { "Delete Track \(track.timelineIndex)" }
+
+    func execute() {
+        guard !wasDeleted, let i = timeline.tracks.firstIndex(where: { $0.id == track.id }) else { return }
+        index = i
+        onDeselect?()
+        timeline.removeTrack(track)
+        timeline.recalculateDuration()
+        wasDeleted = true
+    }
+
+    func undo() {
+        guard wasDeleted else { return }
+        timeline.tracks.insert(track, at: min(index, timeline.tracks.count))
+        timeline.reloadTrackIndex()
+        timeline.recalculateDuration()
+        wasDeleted = false
     }
 }
 

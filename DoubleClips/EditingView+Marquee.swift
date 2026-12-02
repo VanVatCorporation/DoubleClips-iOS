@@ -30,6 +30,10 @@ extension EditingView {
         let baseline: Set<UUID>
         /// Multi-select mode before the gesture: restored when nothing was hit.
         let wasMultiple: Bool
+        /// Single clip / track selection before the gesture: a fresh marquee clears it, and it comes back
+        /// when the rectangle ends without touching any clip.
+        var previousClipID: UUID? = nil
+        var previousTrackID: UUID? = nil
         /// Clips hit by the last update: the selection is only rewritten when this changes.
         var lastHits: Set<UUID> = []
 
