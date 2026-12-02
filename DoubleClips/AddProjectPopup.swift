@@ -101,8 +101,8 @@ struct AddProjectPopup: View {
             projectPath: path,
             projectTitle: title,
             projectTimestamp: timestamp,
-            projectSize: 32767,        // New project starts empty
-            projectDuration: 124
+            projectSize: 0,            // New project starts empty: real values are written on first save
+            projectDuration: 0
         )
         
         onNewProject(newProject)

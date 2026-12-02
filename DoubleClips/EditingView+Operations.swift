@@ -164,6 +164,22 @@ extension EditingView.Track {
     func sortClips() {
         clips.sort { $0.startTime < $1.startTime }
     }
+    
+    /// Earliest start >= `from` where a clip of `duration` fits on this track without covering another
+    /// clip (`extra` = clips about to be added in the same action, e.g. the other clones of a batch).
+    /// Used by clone / add text so a new clip never lands on top of an existing one.
+    func firstFreeStart(from: Float, duration: Float, extra: [EditingView.Clip] = []) -> Float {
+        let epsilon: Float = 0.0005
+        let occupied = (clips + extra)
+            .map { (start: $0.startTime, end: $0.startTime + $0.duration) }
+            .sorted { $0.start < $1.start }
+        var start = max(0, from)
+        for block in occupied where block.end > start + epsilon {
+            if block.start >= start + duration - epsilon { break }   // fits in the gap before this block
+            start = max(start, block.end)
+        }
+        return start
+    }
 }
 
 extension EditingView.Clip {
@@ -178,7 +194,7 @@ extension EditingView.Clip {
     /// Split at a global time. Port of Clip.splitClip / SplitClipCommand: the secondary clip is a
     /// full copy (keyframes, properties, mute, reverse, animations...) and both halves get their
     /// trims re-derived from `originalDuration`, so the source media is never re-cut.
-    func splitClip(timeline: EditingView.Timeline, currentGlobalTime: Float) -> EditingView.Clip? {
+    func splitClip(timeline: EditingView.Timeline, currentGlobalTime: Float, frameRate: Int = 0) -> EditingView.Clip? {
         guard currentGlobalTime > startTime && currentGlobalTime < (startTime + duration) else { return nil }
         guard trackIndex >= 0 && trackIndex < timeline.tracks.count else { return nil }
         
@@ -210,10 +226,35 @@ extension EditingView.Clip {
         clipEffect = effects.left
         secondary.clipEffect = effects.right
         
+        // Keyframe (and mask keyframe) times are local to the clip's start. The right half starts `local`
+        // seconds later, so its keys move back by `local`: the animation carries on across the cut instead
+        // of starting over. Keys that land before 0 are kept on purpose — they still define the value at
+        // the start of the half (the left half likewise keeps the keys past its new end).
+        secondary.keyframes.keyframes = secondary.keyframes.keyframes.map { key in
+            var k = key
+            k.time -= local
+            return k
+        }
+        secondary.keyframes.reassignKeyframes(frameRate: frameRate)
+        secondary.masks = secondary.masks.map { mask in
+            var m = mask
+            m.keys = m.keys.map { key in
+                var k = key
+                k.time -= local
+                return k
+            }
+            return m
+        }
+
+        // An in animation plays at the START of the clip and an out animation at its END: each stays with
+        // the half that owns that edge, so neither replays at the cut.
+        secondary.inAnimation = EditingView.AnimationClip()
+        outAnimation = EditingView.AnimationClip()
+
         // A transition belongs to the END of a clip, so it stays with the right half only.
         endTransition = nil
         endTransitionEnabled = false
-        
+
         let track = timeline.tracks[trackIndex]
         if let idx = track.clips.firstIndex(where: { $0.id == id }) {
             track.clips.insert(secondary, at: idx + 1)
