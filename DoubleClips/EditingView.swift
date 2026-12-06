@@ -64,6 +64,7 @@ struct EditingView: View {
     @State private var isCanvasPaused: Bool = false
     
     // Export sheet (Android: ExportActivity) — see ExportSheetView.swift
+    @State private var fileDrag: FileDrag?
     @State private var showExport = false
     /// Project settings panel (Android: settingsButton) — see EditingView+ProjectSettings.swift.
     @State private var showProjectSettings = false
@@ -280,6 +281,14 @@ struct EditingView: View {
                 
                 // ── EDITING ZONE (300dp) ──────────────────────────────────────
                 // android:id="editingZone" height=300dp, alignParentBottom
+                VStack(spacing: 0) {
+                // Project files: a panel ABOVE the timeline (the preview gives way), so the timeline stays in view and a file can be
+                // dragged onto the track it should go to.
+                if !isPreview, activeOverlay == .projectFiles {
+                    filesPanel
+                        .frame(height: min(Self.filesPanelHeight, max(170, geo.size.height - (300 + Self.homeIndicatorHeight) - 200)))
+                        .transition(.move(edge: .bottom))
+                }
                 ZStack(alignment: .bottom) {
                     VStack(spacing: 0) {
                     
@@ -569,6 +578,7 @@ struct EditingView: View {
                                         onAddTrack: { addTrack() },
                                         onSplit: { splitAtPlayhead() },
                                         onFiles: { openProjectFiles() },
+                                        onImport: { showFileImporter = true },
                                         onPaste: { pasteFromClipboard() },
                                         onCaptions: { openTextAi(.captions) },
                                         onTranslate: { openTextAi(.translate) }
@@ -661,26 +671,7 @@ struct EditingView: View {
                             Color.clear.onAppear { withAnimation { activeOverlay = nil } }
                         }
                     } else if overlayType == .projectFiles {
-                        ProjectFilesPanel(
-                            projectPath: project.projectPath,
-                            timeline: timeline,
-                            commandManager: commandManager,
-                            playhead: Float(engine.currentTime),
-                            selectedTrackID: selectedTrackID,
-                            onAdded: { track, clip in
-                                // Same as the media importer: select the track, park the playhead
-                                // at the end of what was added so the next file chains after it.
-                                selectedTrackID = track.id
-                                engine.seek(to: Double(clip.startTime + clip.duration))
-                            },
-                            onChanged: { rebuildPreview() },
-                            onDeselect: {
-                                selectedClipID = nil
-                                selectedClipIDs = []
-                                updateToolbarState()
-                            },
-                            onClose: { withAnimation { activeOverlay = nil } }
-                        )
+                        EmptyView()     // drawn ABOVE the timeline (see filesPanel), so a file can be dragged onto a track
                     } else {
                         let selectedClip = timeline.tracks.flatMap({ $0.clips }).first(where: { $0.id == selectedClipID })
                         SpecificEditOverlay(
@@ -701,12 +692,31 @@ struct EditingView: View {
             .background(Color(hex: "#111111"))
             // The root ignores every safe area, so the keyboard never moves the panel by itself: lift it while an overlay is open.
             .keyboardLift(enabled: activeOverlay != nil)
+                }
             }
         }
         
         // Like a game: the first swipe up from the bottom edge only shows the home indicator, a second one goes home. Only here, so a
         // sideways swipe on the toolbar or a drag near the bottom edge is not taken for the system gesture by accident.
         .deferBottomSystemGesture(!isPreview)
+        // The chip that follows the finger while a file is dragged out of the Project Files panel.
+        .overlay {
+            ZStack {
+                if let drag = fileDrag {
+                    HStack(spacing: 6) {
+                        Image(systemName: drag.symbol).font(.system(size: 12, weight: .bold))
+                        Text(verbatim: drag.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Capsule().fill(Color.mdPrimary))
+                    .shadow(radius: 4)
+                    .frame(maxWidth: 220)
+                    .position(x: drag.point.x, y: drag.point.y - 44)
+                }
+            }
+            .allowsHitTesting(false)
+        }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .tabBar) // Hide Tab Bar if present
         .edgesIgnoringSafeArea(.all)
@@ -1044,6 +1054,65 @@ struct EditingView: View {
         }
     }
     
+    // MARK: Project files above the timeline
+
+    private static let filesPanelHeight: CGFloat = 270
+
+    /// A file being dragged out of the Project Files panel: the chip that follows the finger.
+    struct FileDrag: Equatable {
+        var name: String
+        var symbol: String
+        var point: CGPoint
+    }
+
+    private var filesPanel: some View {
+        ProjectFilesPanel(
+            projectPath: project.projectPath,
+            timeline: timeline,
+            commandManager: commandManager,
+            playhead: Float(engine.currentTime),
+            selectedTrackID: selectedTrackID,
+            onAdded: { track, clip in
+                // Same as the media importer: select the track, park the playhead
+                // at the end of what was added so the next file chains after it.
+                selectedTrackID = track.id
+                engine.seek(to: Double(clip.startTime + clip.duration))
+            },
+            onChanged: { rebuildPreview() },
+            onDeselect: {
+                selectedClipID = nil
+                selectedClipIDs = []
+                updateToolbarState()
+            },
+            onClose: { withAnimation { activeOverlay = nil } },
+            onFileDrag: { item, point in
+                if let item { fileDrag = FileDrag(name: item.displayName, symbol: item.kind.symbol, point: point) }
+                else { fileDrag = nil }
+            },
+            dropTarget: { point in fileDropTarget(at: point) }
+        )
+    }
+
+    /// Where a file dropped at `global` (window coordinates) lands: the track row (== the track count means a NEW track) and the time
+    /// under the finger. Nil when the finger is not over the tracks.
+    private func fileDropTarget(at global: CGPoint) -> (row: Int, time: Float)? {
+        guard let scroll = TimelineScrollRegistry.scrollView, scroll.window != nil else { return nil }
+        var visible = scroll.convert(scroll.bounds, to: nil)
+        var parent = scroll.superview
+        while let view = parent {                      // the vertical scroll view around the rows clips what can be seen
+            if let outer = view as? UIScrollView { visible = visible.intersection(outer.convert(outer.bounds, to: nil)); break }
+            parent = view.superview
+        }
+        guard visible.contains(global) else { return nil }
+        let local = scroll.convert(global, from: nil)
+        let row = max(0, min(Int(floor(local.y / ClipGhostMath.rowHeight)), timeline.tracks.count))
+        let pps = max(timelinePPS(width: scroll.bounds.width + Constants.TRACK_LABEL_WIDTH), 1)
+        let centerOffset = scroll.bounds.width / 2
+        let fps = Float(max(projectFrameRate, 1))
+        let raw = max(0, Float((local.x - centerOffset) / pps))
+        return (row, (raw * fps).rounded() / fps)
+    }
+
     /// Blank rows to draw below the always-present blank row while a group hangs past the last track (Desktop's phantom
     /// tracks). The real tracks only exist after the drop.
     private var phantomRowCount: Int {
@@ -2069,6 +2138,11 @@ struct EditingView: View {
 ///
 /// `UIScrollView.scrollViewDidScroll(_:)` fires on every scroll frame, guaranteed, so driving
 /// the offset binding from there keeps the ruler/readout in sync with the actual scroll position.
+/// The timeline's horizontal scroll view, for turning a screen point into a (track, time): a file dragged out of Project Files.
+enum TimelineScrollRegistry {
+    static weak var scrollView: UIScrollView?
+}
+
 struct TrackingHScrollView<Content: View>: UIViewRepresentable {
     @Binding var offset: CGFloat
     let contentWidth: CGFloat
@@ -2112,6 +2186,7 @@ struct TrackingHScrollView<Content: View>: UIViewRepresentable {
         scrollView.showsVerticalScrollIndicator = false
         scrollView.delegate = context.coordinator
         scrollView.backgroundColor = .clear
+        TimelineScrollRegistry.scrollView = scrollView
 
         let hosting = UIHostingController(rootView: content)
         hosting.view.backgroundColor = .clear
@@ -2615,19 +2690,22 @@ private struct DefaultToolbarView: View {
     var onAddTrack: () -> Void = {}
     var onSplit: () -> Void = {}
     var onFiles: () -> Void = {}
+    var onImport: () -> Void = {}
     var onPaste: () -> Void = {}
     var onCaptions: () -> Void = {}
     var onTranslate: () -> Void = {}
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
+                // Files and Import first: they are what an empty project needs, and the row scrolls sideways (Files used to be 6th,
+                // off the screen on a narrow phone).
+                ToolbarButton(icon: "folder", label: "Files") { onFiles() }
+                ToolbarButton(icon: "square.and.arrow.down", label: "Import") { onImport() }
                 ToolbarButton(icon: "rectangle.stack.badge.plus", label: "Add Track") { onAddTrack() }
                 ToolbarButton(icon: "scissors", label: "Cut") { onSplit() }
                 ToolbarButton(icon: "doc.on.clipboard", label: "Paste") { onPaste() }
                 ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }
                 ToolbarButton(icon: "character.bubble", label: "Translate") { onTranslate() }
-                ToolbarButton(icon: "folder", label: "Files") { onFiles() }
-                ToolbarButton(icon: "square.and.arrow.down", label: "Import") {}
             }
             .padding(.horizontal, 4)
         }

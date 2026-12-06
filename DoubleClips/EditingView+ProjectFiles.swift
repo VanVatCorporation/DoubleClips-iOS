@@ -109,6 +109,10 @@ extension EditingView {
         /// Clips were removed or replaced: the editor clears a selection that may point at them.
         let onDeselect: () -> Void
         let onClose: () -> Void
+        /// A file is being dragged out of the panel (nil = the drag ended): the editor draws a chip under the finger.
+        var onFileDrag: (ProjectFileItem?, CGPoint) -> Void = { _, _ in }
+        /// Where a file dropped at this window point lands: the track row (the track count = a new track) and the time. Nil = not on the tracks.
+        var dropTarget: (CGPoint) -> (row: Int, time: Float)? = { _ in nil }
         
         @StateObject private var model: ProjectFilesModel
         @State private var filter: FileFilter = .all
@@ -143,7 +147,9 @@ extension EditingView {
              playhead: Float, selectedTrackID: UUID?,
              onAdded: @escaping (EditingView.Track, EditingView.Clip) -> Void,
              onChanged: @escaping () -> Void, onDeselect: @escaping () -> Void,
-             onClose: @escaping () -> Void) {
+             onClose: @escaping () -> Void,
+             onFileDrag: @escaping (ProjectFileItem?, CGPoint) -> Void = { _, _ in },
+             dropTarget: @escaping (CGPoint) -> (row: Int, time: Float)? = { _ in nil }) {
             self.projectPath = projectPath
             self.timeline = timeline
             self.commandManager = commandManager
@@ -153,6 +159,8 @@ extension EditingView {
             self.onChanged = onChanged
             self.onDeselect = onDeselect
             self.onClose = onClose
+            self.onFileDrag = onFileDrag
+            self.dropTarget = dropTarget
             _model = StateObject(wrappedValue: ProjectFilesModel(projectPath: projectPath))
         }
         
@@ -213,7 +221,7 @@ extension EditingView {
                 if filter != .unused && (!currentFolder.isEmpty || !model.folders.isEmpty) { breadcrumb }
                 content(visible: visible, counts: counts)
             }
-            .frame(height: 300)
+            .frame(maxHeight: .infinity)          // the editor decides the height (the panel sits above the timeline)
             .background(Color(hex: "#111111"))
             .overlay(alignment: .bottom) { toastView }
             .overlay { busyView }
@@ -484,6 +492,23 @@ extension EditingView {
             }
             .contentShape(Rectangle())
             .onTapGesture { addToTimeline(item) }
+            // Hold, then drag onto a track: the file goes where it is dropped (a drop below the last track makes a new track).
+            .gesture(
+                LongPressGesture(minimumDuration: 0.3)
+                    .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+                    .onChanged { value in
+                        if case .second(true, let drag?) = value { onFileDrag(item, drag.location) }
+                    }
+                    .onEnded { value in
+                        onFileDrag(nil, .zero)
+                        guard case .second(true, let drag?) = value else { return }
+                        if let target = dropTarget(drag.location) {
+                            addToTimeline(item, row: target.row, at: target.time)
+                        } else {
+                            showToast("Drop it on a track.")
+                        }
+                    }
+            )
             .contextMenu {
                 Button { addToTimeline(item) } label: {
                     Label("Add to timeline", systemImage: "plus.rectangle.on.rectangle")
@@ -546,29 +571,42 @@ extension EditingView {
             !track.clips.contains { $0.startTime < start + length && $0.startTime + $0.duration > start }
         }
         
-        private func addToTimeline(_ item: ProjectFileItem) {
+        private func addToTimeline(_ item: ProjectFileItem, row: Int? = nil, at time: Float? = nil) {
             guard !isAdding, busyText == nil else { return }
             isAdding = true
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             Task { @MainActor in
                 let info = await MediaProbe.probe(item.url)
-                place(item, info: info)
+                place(item, info: info, row: row, at: time)
                 isAdding = false
             }
         }
         
-        private func place(_ item: ProjectFileItem, info: MediaInfo) {
+        private func place(_ item: ProjectFileItem, info: MediaInfo, row: Int? = nil, at dropTime: Float? = nil) {
             guard info.kind != .other else {
                 message = Lf("\"%@\" can't be read as media.", item.name)
                 return
             }
             let type: EditingView.ClipType = info.kind == .audio ? .audio : (info.kind == .image ? .image : .video)
             let length = max(0.5, info.duration)
-            let start = max(0, playhead)
+            var start = max(0, dropTime ?? playhead)
             
             var createdTrack = false
             let track: EditingView.Track
-            if let id = selectedTrackID, let selected = timeline.tracks.first(where: { $0.id == id }) {
+            if let row {
+                // dropped on a track: that track, else (below the last one) a new track
+                if timeline.tracks.indices.contains(row) {
+                    track = timeline.tracks[row]
+                    // not on top of a clip that is already there: it goes after the ones it would overlap
+                    while let blocking = track.clips.filter({ $0.startTime < start + length && $0.startTime + $0.duration > start })
+                        .max(by: { $0.startTime + $0.duration < $1.startTime + $1.duration }) {
+                        start = blocking.startTime + blocking.duration
+                    }
+                } else {
+                    track = EditingView.Track(timelineIndex: timeline.tracks.count)
+                    createdTrack = true
+                }
+            } else if let id = selectedTrackID, let selected = timeline.tracks.first(where: { $0.id == id }) {
                 track = selected
             } else if let free = timeline.tracks.first(where: { isFree($0, from: start, length: length) }) {
                 track = free
