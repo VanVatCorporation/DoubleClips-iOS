@@ -601,6 +601,8 @@ struct EditingView: View {
                                         onBackground: { openBackgroundEditor() },
                                         onMotion: { openMotionEditor() },
                                         onAudio: { openAudioEditor() },
+                                        canDetachAudio: canDetachAudio(selectedClip),
+                                        onDetachAudio: { detachAudioFromSelectedClip() },
                                         onReverse: { reverseSelectedClip() },
                                         onMultiToggle: { toggleMultiSelect() },
                                         onKeyframe: { addKeyframeToSelectedClip() },
@@ -1437,6 +1439,64 @@ struct EditingView: View {
         commandManager.execute(AddClipCommand(track: track, clip: clone))
         timeline.recalculateDuration()
         rebuildPreview()
+    }
+    
+    // MARK: - Detach audio (same as Desktop / Android)
+    
+    /// A video with sound of its own to take out.
+    private func canDetachAudio(_ clip: EditingView.Clip?) -> Bool {
+        guard let c = clip else { return false }
+        return c.type == .video && c.isClipHasAudio && !c.isMute && !c.isReverse && c.duration > 0
+    }
+    
+    /// "Detach audio": the video's sound becomes an audio clip of its own (same file, part, speed, volume and effects, same start) on
+    /// the first track where it fits - or a new one - and the video is muted. ONE undo step.
+    private func detachAudioFromSelectedClip() {
+        guard let video = selectedClip, canDetachAudio(video) else { return }
+        let audio = video.copy()
+        audio.type = .audio
+        audio.isClipHasAudio = true
+        audio.isMute = false
+        audio.groupId = nil
+        // Nothing of the picture comes along.
+        audio.chromaKeys = []
+        audio.masks = []
+        audio.clipEffect = nil
+        audio.removeBackground = false
+        audio.endTransition = nil
+        audio.endTransitionEnabled = false
+        audio.opticalFlow = nil
+        audio.motionBlur = nil
+        
+        var target: EditingView.Track?
+        for t in timeline.tracks where t.timelineIndex != video.trackIndex {
+            let free = t.clips.allSatisfy { other in
+                other.type == .audio
+                    && !(audio.startTime < other.startTime + other.duration - 0.0001 && other.startTime < audio.startTime + audio.duration - 0.0001)
+            }
+            if free { target = t; break }
+        }
+        let existing = target
+        let fresh: EditingView.Track? = existing == nil ? Track(timelineIndex: timeline.tracks.count) : nil
+        let tl = timeline
+        let wasMuted = video.isMute
+        commandManager.execute(GenericCommand(
+            description: "Detach audio: \(video.clipName)",
+            undo: {
+                if let t = fresh { tl.removeTrack(t) } else { existing?.removeClip(audio) }
+                video.isMute = wasMuted
+                tl.recalculateDuration()
+                DispatchQueue.main.async {
+                    if self.selectedClipID == audio.id { self.selectedClipID = nil; self.updateToolbarState() }
+                    self.rebuildPreview()
+                }
+            },
+            redo: {
+                if let t = fresh { t.addClip(audio); tl.addTrack(t) } else { existing?.addClip(audio) }
+                video.isMute = true
+                tl.recalculateDuration()
+                DispatchQueue.main.async { self.rebuildPreview() }
+            }))
     }
     
     // MARK: - Clip editing (ports of the Android toolbarClip / toolbarClips handlers)
@@ -2777,6 +2837,9 @@ private struct ClipToolbarView: View {
     var onBackground: () -> Void = {}
     var onMotion: () -> Void = {}
     var onAudio: () -> Void = {}
+    /// A video with sound is selected: "Detach" splits its sound into an audio clip.
+    var canDetachAudio = false
+    var onDetachAudio: () -> Void = {}
     var onReverse: () -> Void = {}
     var onMultiToggle: () -> Void = {}
     var onKeyframe: () -> Void = {}
@@ -2800,6 +2863,7 @@ private struct ClipToolbarView: View {
                 ToolbarButton(icon: "square.stack.3d.up", label: "Blend") { onBlend() }
                 ToolbarButton(icon: "person.and.background.dotted", label: "Background") { onBackground() }
                 ToolbarButton(icon: "speaker.wave.2", label: "Audio") { onAudio() }
+                if canDetachAudio { ToolbarButton(icon: "speaker.slash", label: "Detach audio") { onDetachAudio() } }
                 ToolbarButton(icon: "wind", label: "Motion") { onMotion() }
                 ToolbarButton(icon: "backward.fill", label: "Reverse") { onReverse() }
                 ToolbarButton(icon: "diamond", label: "Keyframe") { onKeyframe() }
