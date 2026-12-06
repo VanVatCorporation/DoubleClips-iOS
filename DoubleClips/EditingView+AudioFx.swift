@@ -32,7 +32,7 @@ extension EditingView.Clip {
     var hasAudioFx: Bool {
         let v = videoProperties
         return v.valueAudioGain != 0 || v.valueAudioPan != 0 || v.valueAudioLeft != 1 || v.valueAudioRight != 1
-            || AudioFx.channelsKeyed(self) || audioFadeIn > 0 || audioFadeOut > 0
+            || AudioFx.normalizeLinear(self) != 1 || AudioFx.channelsKeyed(self) || audioFadeIn > 0 || audioFadeOut > 0
     }
 }
 
@@ -76,9 +76,15 @@ enum AudioFx {
         return min(max(v, -12), 12)
     }
 
-    /// The left / right multipliers at a global time: gain x balance x channel volume.
+    /// The multiplier of the clip's normalize (1 when it is off or measured nothing to change).
+    static func normalizeLinear(_ clip: EditingView.Clip) -> Float {
+        guard clip.audioNormalize, clip.audioNormalizeDb != 0 else { return 1 }
+        return powf(10, min(max(clip.audioNormalizeDb, gainRange.lowerBound), gainRange.upperBound) / 20)
+    }
+
+    /// The left / right multipliers at a global time: normalize x gain x balance x channel volume.
     static func gains(_ clip: EditingView.Clip, at time: Float) -> (left: Float, right: Float) {
-        let gain = powf(10, min(max(value(clip, .audioGain, at: time), gainRange.lowerBound), gainRange.upperBound) / 20)
+        let gain = normalizeLinear(clip) * powf(10, min(max(value(clip, .audioGain, at: time), gainRange.lowerBound), gainRange.upperBound) / 20)
         let pan = min(max(value(clip, .audioPan, at: time), -1), 1)
         let l = gain * (pan > 0 ? 1 - pan : 1) * min(max(value(clip, .audioLeft, at: time), 0), channelMax)
         let r = gain * (pan < 0 ? 1 + pan : 1) * min(max(value(clip, .audioRight, at: time), 0), channelMax)

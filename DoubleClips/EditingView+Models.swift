@@ -139,6 +139,12 @@ extension EditingView {
         @Published var audioPitchSemitones: Float = 0
         /// Whether the speed also changes the pitch (faster = higher). A project without the key keeps iOS's old sound: off.
         @Published var audioAdjustPitch: Bool = false
+        /// Peak normalize: when on, `audioNormalizeDb` (measured when it was switched on) is added to the gain. Same keys as Android / desktop.
+        @Published var audioNormalize: Bool = false
+        @Published var audioNormalizeDb: Float = 0
+        /// Ducking: this clip lowers every other clip's sound by `audioDuckDb` while it plays (EditingView+AudioDuck.swift).
+        @Published var audioDuck: Bool = false
+        @Published var audioDuckDb: Float = -12
         
         @Published var additionalFFmpegCommand: String?
         @Published var sceneConfig: String?        // SCENE_3D
@@ -202,6 +208,7 @@ extension EditingView {
             case removeBackground
             case audioVolume
             case audioGainDb, audioPan, audioVolumeL, audioVolumeR, audioFadeIn, audioFadeOut, audioPitchSemitones, audioAdjustPitch
+            case audioNormalize, audioNormalizeDb, audioDuck, audioDuckDb
             case additionalFFmpegCommand
             case sceneConfig
             case textureClipName
@@ -279,6 +286,10 @@ extension EditingView {
             self.audioFadeOut = try container.decodeIfPresent(Float.self, forKey: .audioFadeOut) ?? 0
             self.audioPitchSemitones = try container.decodeIfPresent(Float.self, forKey: .audioPitchSemitones) ?? 0
             self.audioAdjustPitch = try container.decodeIfPresent(Bool.self, forKey: .audioAdjustPitch) ?? false
+            self.audioNormalize = try container.decodeIfPresent(Bool.self, forKey: .audioNormalize) ?? false
+            self.audioNormalizeDb = try container.decodeIfPresent(Float.self, forKey: .audioNormalizeDb) ?? 0
+            self.audioDuck = try container.decodeIfPresent(Bool.self, forKey: .audioDuck) ?? false
+            self.audioDuckDb = try container.decodeIfPresent(Float.self, forKey: .audioDuckDb) ?? -12
             self.removeBackground = try container.decodeIfPresent(Bool.self, forKey: .removeBackground) ?? false
             self.additionalFFmpegCommand = try container.decodeIfPresent(String.self, forKey: .additionalFFmpegCommand)
             self.sceneConfig = try container.decodeIfPresent(String.self, forKey: .sceneConfig)
@@ -343,6 +354,10 @@ extension EditingView {
             try container.encode(audioFadeOut, forKey: .audioFadeOut)
             try container.encode(audioPitchSemitones, forKey: .audioPitchSemitones)
             try container.encode(audioAdjustPitch, forKey: .audioAdjustPitch)
+            try container.encode(audioNormalize, forKey: .audioNormalize)
+            try container.encode(audioNormalizeDb, forKey: .audioNormalizeDb)
+            try container.encode(audioDuck, forKey: .audioDuck)
+            try container.encode(audioDuckDb, forKey: .audioDuckDb)
             try container.encodeIfPresent(additionalFFmpegCommand, forKey: .additionalFFmpegCommand)
             try container.encodeIfPresent(sceneConfig, forKey: .sceneConfig)
             try container.encodeIfPresent(textureClipName, forKey: .textureClipName)
