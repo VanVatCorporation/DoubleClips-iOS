@@ -2867,7 +2867,7 @@ private struct ClipToolbarView: View {
                 ToolbarButton(icon: "square.stack.3d.up", label: "Blend") { onBlend() }
                 ToolbarButton(icon: "person.and.background.dotted", label: "Background") { onBackground() }
                 ToolbarButton(icon: "speaker.wave.2", label: "Audio") { onAudio() }
-                if canDetachAudio { ToolbarButton(icon: "speaker.slash", label: "Detach audio") { onDetachAudio() } }
+                if canDetachAudio { ToolbarButton(icon: "waveform", label: "Detach audio") { onDetachAudio() } }
                 ToolbarButton(icon: "wind", label: "Motion") { onMotion() }
                 ToolbarButton(icon: "backward.fill", label: "Reverse") { onReverse() }
                 ToolbarButton(icon: "diamond", label: "Keyframe") { onKeyframe() }
