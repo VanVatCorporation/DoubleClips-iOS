@@ -374,7 +374,7 @@ struct EditingView: View {
                                     // always enough width to scroll to the actual end of the timeline.
                                     let trackContentWidth = max(geo.size.width - Constants.TRACK_LABEL_WIDTH, CGFloat(timeline.duration) * effectivePPS)
                                     let scrollableContentWidth = trackContentWidth + centerOffset * 2
-                                    let contentHeight = CGFloat(timeline.tracks.count + 1) * Constants.TRACK_HEIGHT
+                                    let contentHeight = CGFloat(timeline.tracks.count + 1 + phantomRowCount) * Constants.TRACK_HEIGHT
 
                                     TrackingHScrollView(
                                         offset: Binding(
@@ -464,6 +464,13 @@ struct EditingView: View {
                                             Color(hex: "#222222")
                                                 .frame(width: trackContentWidth, height: Constants.TRACK_HEIGHT)
                                                 .onTapGesture { addTrack() }
+                                            // Rows a dragged group would land on past the last track: blank while it hangs there.
+                                            ForEach(0..<phantomRowCount, id: \.self) { _ in
+                                                Color(hex: "#222222")
+                                                    .frame(width: trackContentWidth, height: Constants.TRACK_HEIGHT)
+                                                    .opacity(0.6)
+                                                    .allowsHitTesting(false)
+                                            }
                                         }
                                         // Ghost lives in the same coordinate space as the rows (origin = time 0
                                         // of the track area), so it is positioned by time + track.
@@ -992,6 +999,14 @@ struct EditingView: View {
         }
     }
     
+    /// Blank rows to draw below the always-present blank row while a group hangs past the last track (Desktop's phantom
+    /// tracks). The real tracks only exist after the drop.
+    private var phantomRowCount: Int {
+        guard let g = clipGhost, !groupGhosts.isEmpty else { return 0 }
+        let lowest = ([g] + groupGhosts).map { $0.trackIndex }.max() ?? 0
+        return max(0, lowest - timeline.tracks.count)    // row index trackCount is the blank row that is always there
+    }
+    
     /// Everything that is drawn as a ghost right now: its real block stays in layout but invisible.
     private var draggingClipIDs: Set<UUID> {
         guard let g = clipGhost else { return [] }
@@ -1026,8 +1041,14 @@ struct EditingView: View {
     private func placeGhosts(_ ghost: ClipGhost, at point: CGPoint, centerOffset: CGFloat,
                              pps: CGFloat) -> (anchor: ClipGhost, companions: [ClipGhost]) {
         let excluded = Set(groupGhosts.map { $0.clip.id })
+        // A group may hang below the last track by as many rows as it is tall (Desktop): the tracks are created on drop.
+        var extraRows = 0
+        if !groupGhosts.isEmpty {
+            let rows = ([ghost] + groupGhosts).map { $0.initialTrackIndex }
+            extraRows = (rows.max() ?? 0) - (rows.min() ?? 0) + 1
+        }
         let anchor = ClipGhostMath.moved(ghost, to: point, timeline: timeline, centerOffset: centerOffset, pps: pps,
-                                         currentTime: Float(engine.currentTime), excluding: excluded)
+                                         currentTime: Float(engine.currentTime), excluding: excluded, maxExtraRows: extraRows)
         if groupGhosts.isEmpty { return (anchor, []) }
         let result = ClipGhostMath.groupMoved(anchor: anchor, companions: groupGhosts, trackCount: timeline.tracks.count)
         return (anchor: result.0, companions: result.1)
