@@ -185,11 +185,12 @@ extension EditingView {
         
         static func moved(_ ghost: ClipGhost, to point: CGPoint, timeline: Timeline,
                           centerOffset: CGFloat, pps: CGFloat, currentTime: Float,
-                          excluding: Set<UUID> = []) -> ClipGhost {
+                          excluding: Set<UUID> = [], maxExtraRows: Int = 0) -> ClipGhost {
             var next = ghost
-            // Track under the finger; staying on the first/last row when the finger leaves the area.
+            // Track under the finger; staying on the first/last row when the finger leaves the area. `maxExtraRows`: rows below
+            // the last track a GROUP may hang over (its tracks are created on drop).
             let row = Int(floor(point.y / rowHeight))
-            next.trackIndex = min(max(row, 0), max(timeline.tracks.count - 1, 0))
+            next.trackIndex = min(max(row, 0), max(timeline.tracks.count - 1, 0) + maxExtraRows)
             
             let proposed = Float((point.x - ghost.grabOffsetX - centerOffset) / max(pps, 1))
             // Android's ACTION_MOVE snapping: clamp at 0 s, playhead, neighbouring tracks (+-1).
@@ -208,8 +209,11 @@ extension EditingView {
             let minTrack = all.map { $0.initialTrackIndex }.min() ?? 0
             let maxTrack = all.map { $0.initialTrackIndex }.max() ?? 0
             let dt = ClipGroupMath.clampTimeDelta(anchor.startTime - anchor.initialStartTime, groupMinStart: minStart)
+            // Like Desktop: the lowest clip may land as far below the last track as the group is tall (maxTrack - minTrack + 1
+            // rows); the missing tracks are created when the group is dropped.
             let dTrack = ClipGroupMath.clampTrackDelta(anchor.trackIndex - anchor.initialTrackIndex,
-                                                       minTrack: minTrack, maxTrack: maxTrack, trackCount: trackCount)
+                                                       minTrack: minTrack, maxTrack: maxTrack, trackCount: trackCount,
+                                                       maxNewRows: maxTrack - minTrack + 1)
             func shifted(_ g: ClipGhost) -> ClipGhost {
                 var n = g
                 n.startTime = g.initialStartTime + dt
