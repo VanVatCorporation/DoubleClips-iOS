@@ -286,8 +286,14 @@ extension EditingView {
             // Images and text add no media, so they'd leave the composition shorter than the timeline.
             // An empty edit on a dummy track stretches the composition to the last clip's end.
             if contentEnd > 0 {
-                let filler = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
-                filler?.insertEmptyTimeRange(CMTimeRange(start: .zero, duration: cm(contentEnd)))
+                // Pictures / text only (no video, no sound): an empty edit is not media, so the player never asked for a frame and
+                // the exporter had nothing to read. A track of real black frames fixes both (BlankVideo.swift).
+                if composition.tracks.isEmpty, BlankVideo.addFiller(to: composition, length: cm(contentEnd)) {
+                    // done: the track covers the whole timeline
+                } else {
+                    let filler = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
+                    filler?.insertEmptyTimeRange(CMTimeRange(start: .zero, duration: cm(contentEnd)))
+                }
             }
             
             let end = composition.duration
