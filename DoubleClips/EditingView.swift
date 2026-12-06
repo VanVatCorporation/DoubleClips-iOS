@@ -71,6 +71,9 @@ struct EditingView: View {
     @State private var textAiSheet: TextAiKind?
     /// Track waiting for the user to confirm its deletion (it still has clips).
     @State private var pendingTrackDeletion: UUID?
+    /// Join (ClipCombiner): a join waiting for the person to pick a look, and the reason a join was refused.
+    @State private var pendingJoin: ClipCombiner.Request?
+    @State private var joinNotice: String?
     /// Android: keepPlayingWhenClipSelected. Off = playing with a clip selected plays only that clip.
     @AppStorage(Constants.PREF_KEEP_PLAYING_SELECTION_KEY) private var keepPlayingWithSelection = false
     
@@ -562,6 +565,8 @@ struct EditingView: View {
                                     ClipToolbarView(
                                         onDelete: { deleteSelectedClip() },
                                         onSplit: { splitSelectedClip() },
+                                        canJoin: joinPairAtPlayhead() != nil,
+                                        onJoin: { joinAtPlayhead() },
                                         onClone: { cloneSelectedClip() },
                                         onCopy: { copySelection() },
                                         onCut: { cutSelection() },
@@ -598,6 +603,8 @@ struct EditingView: View {
                                         canUngroup: !ungroupPlan().isEmpty,
                                         onGroup: { groupSelectedClips() },
                                         onUngroup: { ungroupSelectedClips() },
+                                        canJoin: selectedClipIDs.count == 2,
+                                        onJoin: { joinSelectedClips() },
                                         onDelete: { deleteSelectedClips() },
                                         onClone: { cloneSelectedClips() },
                                         onCopy: { copySelection() },
@@ -612,9 +619,6 @@ struct EditingView: View {
                                 }
                             }
                             .frame(height: 60)
-                            // The whole editor ignores the safe area, so the toolbar would sit ON the home indicator: swiping it
-                            // sideways then grabs the system's "swipe between apps" edge. Keep it above that strip.
-                            .padding(.bottom, Self.homeIndicatorInset)
                             .background(Color(hex: "#1A1A1A"))
                         }
                         
@@ -678,7 +682,7 @@ struct EditingView: View {
                     }
                 }
             }
-            .frame(height: isPreview ? nil : 300 + Self.homeIndicatorInset)
+            .frame(height: isPreview ? nil : 300)
             .background(Color(hex: "#111111"))
             // The root ignores every safe area, so the keyboard never moves the panel by itself: lift it while an overlay is open.
             .keyboardLift(enabled: activeOverlay != nil)
@@ -767,6 +771,9 @@ struct EditingView: View {
         } message: {
             Text(L(engine.notice ?? ""))
         }
+        .modifier(JoinDialogs(request: $pendingJoin, notice: $joinNotice) { request, policy in
+            finishJoin(request.left, request.right, policy)
+        })
         .fileImporter(
             isPresented: $showFileImporter,
             allowedContentTypes: MediaCompat.importTypes,
@@ -1177,13 +1184,24 @@ struct EditingView: View {
     private func performUndo() {
         commandManager.undo()
         timeline.recalculateDuration()
+        dropSelectionOfClipsThatAreGone()
         rebuildPreview()
     }
     
     private func performRedo() {
         commandManager.redo()
         timeline.recalculateDuration()
+        dropSelectionOfClipsThatAreGone()
         rebuildPreview()
+    }
+    
+    /// Undo / redo can take a clip off the timeline (a join's result, a split's other half): it must not stay selected.
+    private func dropSelectionOfClipsThatAreGone() {
+        let alive = Set(allClips().map(\.id))
+        var changed = false
+        if let id = selectedClipID, !alive.contains(id) { selectedClipID = nil; changed = true }
+        if !selectedClipIDs.isSubset(of: alive) { selectedClipIDs.formIntersection(alive); changed = true }
+        if changed { updateToolbarState() }
     }
     
     private func allClips() -> [EditingView.Clip] {
@@ -1214,6 +1232,62 @@ struct EditingView: View {
             selectedClipID = nil
             updateToolbarState()
         }))
+        timeline.recalculateDuration()
+        rebuildPreview()
+    }
+    
+    // MARK: - Join (the opposite of split)
+    // Same rules as Desktop and Android (ClipCombiner.swift). The Split button of the clip toolbar reads "Join" while the playhead sits
+    // on the seam of the selected clip and its other half; two clips selected in multi-select mode can be joined from that toolbar.
+    
+    /// The clips the clip toolbar's button would join right now, or nil (then it splits).
+    private func joinPairAtPlayhead() -> (left: EditingView.Clip, right: EditingView.Clip)? {
+        guard !isMultiSelectMode, let clip = selectedClip else { return nil }
+        return ClipCombiner.pairAtSeam(timeline: timeline, selected: clip, time: Float(engine.currentTime), frameRate: projectFrameRate)
+    }
+    
+    private func joinAtPlayhead() {
+        guard let pair = joinPairAtPlayhead() else { return }
+        startJoin(pair.left, pair.right)
+    }
+    
+    private func joinSelectedClips() {
+        let picked = allClips().filter { selectedClipIDs.contains($0.id) }
+        guard picked.count == 2 else {
+            joinNotice = L("Select exactly two clips to join.")
+            return
+        }
+        startJoin(picked[0], picked[1])
+    }
+    
+    /// Hard rules first (an alert with the reason); then no question when the clips look the same, else one question for all differences.
+    private func startJoin(_ a: EditingView.Clip, _ b: EditingView.Clip) {
+        let (left, right) = ClipCombiner.inTimelineOrder(a, b)
+        let fps = projectFrameRate
+        let plan = ClipCombiner.plan(left, right, frameRate: fps)
+        guard plan.ok else {
+            joinNotice = plan.refusal.message
+            return
+        }
+        guard !plan.differences.isEmpty else {
+            finishJoin(left, right, .same)
+            return
+        }
+        // A look that changes the speed changes the length too: it must not run into the next clip.
+        let firstFits = ClipCombiner.fits(timeline: timeline, left: left, right: right,
+                                          merged: ClipCombiner.combine(left, right, policy: .first, frameRate: fps), frameRate: fps)
+        let secondFits = ClipCombiner.fits(timeline: timeline, left: left, right: right,
+                                           merged: ClipCombiner.combine(left, right, policy: .second, frameRate: fps), frameRate: fps)
+        pendingJoin = ClipCombiner.Request(left: left, right: right, plan: plan, firstFits: firstFits, secondFits: secondFits)
+    }
+    
+    private func finishJoin(_ left: EditingView.Clip, _ right: EditingView.Clip, _ policy: ClipCombiner.Policy) {
+        let merged = ClipCombiner.combine(left, right, policy: policy, frameRate: projectFrameRate)
+        commandManager.execute(CombineClipsCommand(timeline: timeline, left: left, right: right, merged: merged))
+        isMultiSelectMode = false
+        selectedClipIDs.removeAll()
+        selectedClipID = merged.id
+        updateToolbarState()
         timeline.recalculateDuration()
         rebuildPreview()
     }
@@ -1741,13 +1815,6 @@ struct EditingView: View {
         rebuildPreview()
     }
     
-    /// Height of the home-indicator strip at the bottom of the screen (0 on phones with a home button).
-    static var homeIndicatorInset: CGFloat {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let window = scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
-        return window?.safeAreaInsets.bottom ?? 0
-    }
-
     // MARK: - Auto captions and Translate (TextAi/)
 
     /// The Captions / Translate buttons: stop playback and open the sheet.
@@ -2208,9 +2275,8 @@ private struct TrackRowView: View {
                     onDragBegin: onClipDragBegin,
                     onKeyframeTap: onKeyframeTap
                 )
-                // The block places itself (x = startTime * pps, y = the row inset) because only the block observes its clip: an
-                // offset applied HERE is not re-evaluated while a trim handle changes `startTime`, so dragging the left handle moved
-                // the right edge on screen and the block only jumped to its real place on release.
+                // Vertical inset centres the clip block in the row (TRACK_HEIGHT - 2 * inset tall).
+                .offset(x: CGFloat(clip.startTime) * pps, y: Constants.TRACK_CLIP_INSET)
                 .onTapGesture {
                     onClipTap(clip)
                 }
@@ -2453,8 +2519,6 @@ private struct ClipBlockView: View {
         // No drag gesture here on purpose: a plain touch on a clip is a tap (select) or the start of a
         // timeline scrub. Moving a clip is a long-press + ghost, handled at the scroll-view level.
         .opacity(isGhostSource ? 0 : (clip.isCutPending ? 0.4 : 1))   // a pending Cut waits dimmed until it is pasted
-        // Vertical inset centres the clip block in the row (TRACK_HEIGHT - 2 * inset tall).
-        .offset(x: CGFloat(clip.startTime) * pps, y: Constants.TRACK_CLIP_INSET)
     }
 }
 
@@ -2558,6 +2622,9 @@ private struct DefaultToolbarView: View {
 private struct ClipToolbarView: View {
     var onDelete: () -> Void = {}
     var onSplit: () -> Void = {}
+    /// The playhead sits on the seam of this clip and its other half: Split turns into Join.
+    var canJoin = false
+    var onJoin: () -> Void = {}
     var onClone: () -> Void = {}
     var onCopy: () -> Void = {}
     var onCut: () -> Void = {}
@@ -2578,7 +2645,9 @@ private struct ClipToolbarView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
                 ToolbarButton(icon: "trash", label: "Delete") { onDelete() }
-                ToolbarButton(icon: "scissors", label: "Split") { onSplit() }
+                ToolbarButton(icon: canJoin ? "arrow.triangle.merge" : "scissors", label: canJoin ? "Join" : "Split") {
+                    if canJoin { onJoin() } else { onSplit() }
+                }
                 ToolbarButton(icon: "doc.on.doc", label: "Clone") { onClone() }
                 ToolbarButton(icon: "square.on.square", label: "Copy") { onCopy() }
                 ToolbarButton(icon: "scissors", label: "Cut") { onCut() }
@@ -2646,6 +2715,9 @@ private struct ClipsToolbarView: View {
     var canUngroup = false
     var onGroup: () -> Void = {}
     var onUngroup: () -> Void = {}
+    /// Exactly two clips are selected.
+    var canJoin = false
+    var onJoin: () -> Void = {}
     var onDelete: () -> Void = {}
     var onClone: () -> Void = {}
     var onCopy: () -> Void = {}
@@ -2666,6 +2738,7 @@ private struct ClipsToolbarView: View {
                 ToolbarButton(icon: "doc.on.clipboard", label: "Paste") { onPaste() }
                 ToolbarButton(icon: "link", label: "Group", enabled: canGroup) { onGroup() }
                 ToolbarButton(icon: "link", label: "Ungroup", slashed: true, enabled: canUngroup) { onUngroup() }
+                ToolbarButton(icon: "arrow.triangle.merge", label: "Join", enabled: canJoin) { onJoin() }
                 ToolbarButton(icon: "arrow.triangle.merge", label: "AllKey") { onAllKeyframe() }
                 ToolbarButton(icon: "arrow.counterclockwise", label: "Restate") { onRestate() }
                 ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }

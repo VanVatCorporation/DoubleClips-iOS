@@ -168,6 +168,7 @@ final class SplitClipCommand: EditCommand {
     /// Clips Grouping: the group id the RIGHT half must get (set when several clips of one group are cut at once). Applied inside
     /// execute(), so redo, which cuts again, reproduces it. nil = the right half keeps the id it inherits.
     private let rightHalfGroupId: String?
+    private let originalStartClipTrim: Float
     private let originalEndClipTrim: Float
     private let originalDuration: Float
     private let originalEndTransition: EditingView.TransitionClip?
@@ -185,6 +186,7 @@ final class SplitClipCommand: EditCommand {
         self.track = timeline.tracks[clip.trackIndex]
         self.splitTime = globalSplitTime
         self.frameRate = frameRate
+        self.originalStartClipTrim = clip.startClipTrim   // a reversed clip's left half starts later
         self.originalEndClipTrim = clip.endClipTrim
         self.originalDuration = clip.duration
         self.originalEndTransition = clip.endTransition
@@ -209,6 +211,7 @@ final class SplitClipCommand: EditCommand {
     func undo() {
         guard wasSplit, let secondaryClip else { return }
         track.removeClip(secondaryClip)
+        originalClip.startClipTrim = originalStartClipTrim
         originalClip.endClipTrim = originalEndClipTrim
         originalClip.duration = originalDuration
         originalClip.endTransition = originalEndTransition
