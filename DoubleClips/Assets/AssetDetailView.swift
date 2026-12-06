@@ -32,14 +32,32 @@ struct AssetDetailView: View {
     /// Folder assets: what is inside ("12 files · 340 MB"), and which project it is going into.
     @State private var folderSummary: String?
     @State private var folderProject: ProjectData?
+    @State private var folderTree: AssetsClient.FolderTree?
+    /// What the preview area plays or shows now (nil = the cover picture).
+    @State private var previewing: AssetPreviewTarget?
+    @State private var previewingEntryID: String?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                AssetPreviewImage(url: asset.previewUrl, kind: asset.kindValue)
-                    .aspectRatio(16.0 / 10.0, contentMode: .fit)
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                if let previewing {
+                    AssetPreviewPane(target: previewing) { self.previewing = nil; previewingEntryID = nil }
+                } else {
+                    AssetPreviewImage(url: asset.previewUrl, kind: asset.kindValue)
+                        .aspectRatio(16.0 / 10.0, contentMode: .fit)
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .overlay {
+                            // a video or an audio file can be played right here, with controls
+                            if asset.kindValue == .video || asset.kindValue == .audio {
+                                Button { startPreview { try AssetsClient.shared.previewTarget(for: asset) } } label: {
+                                    Image(systemName: "play.circle.fill").font(.system(size: 54)).foregroundColor(.white)
+                                        .shadow(radius: 6)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                }
 
                 Text(asset.title).font(.system(size: 22, weight: .bold))
 
@@ -70,6 +88,12 @@ struct AssetDetailView: View {
                     Text(text).font(.system(size: 14)).foregroundColor(.secondary)
                 }
 
+                if let folderTree {
+                    FolderTreeView(tree: folderTree, selectedID: previewingEntryID) { entry in
+                        startPreview(entryID: entry.id) { try AssetsClient.shared.previewTarget(for: asset, entry: entry) }
+                    }
+                }
+
                 actions
                 Text("Posted by a member of the community. Only use what you have the right to use; report anything that shouldn't be here.")
                     .font(.system(size: 11)).foregroundColor(.secondary)
@@ -92,6 +116,7 @@ struct AssetDetailView: View {
         .task {
             // A folder asset shows what it holds before anything is downloaded.
             guard asset.kindValue == .folder, let tree = try? await AssetsClient.shared.tree(asset) else { return }
+            folderTree = tree
             let files = Lf(tree.fileCount == 1 ? "%lld file" : "%lld files", tree.fileCount)
             folderSummary = files + " · " + ByteCountFormatter.string(fromByteCount: tree.totalSize, countStyle: .file)
         }
@@ -198,6 +223,21 @@ struct AssetDetailView: View {
             }
         } catch {
             errorText = error.localizedDescription
+        }
+    }
+
+    // MARK: preview
+
+    /// Starts the preview (it streams with the login, so signing in comes first).
+    private func startPreview(entryID: String? = nil, _ make: () throws -> AssetPreviewTarget?) {
+        guard DoubleClipsDrive.sessionToken() != nil else { showSignIn = true; return }
+        do {
+            if let target = try make() {
+                previewing = target
+                previewingEntryID = entryID
+            }
+        } catch {
+            errorText = (error as? DriveError)?.message ?? error.localizedDescription
         }
     }
 
