@@ -563,6 +563,10 @@ struct EditingView: View {
                                     )
                                 case .clips:
                                     ClipsToolbarView(
+                                        canGroup: selectedClipIDs.count >= 2,
+                                        canUngroup: !ungroupPlan().isEmpty,
+                                        onGroup: { groupSelectedClips() },
+                                        onUngroup: { ungroupSelectedClips() },
                                         onDelete: { deleteSelectedClips() },
                                         onClone: { cloneSelectedClips() },
                                         onMultiToggle: { toggleMultiSelect() },
@@ -760,7 +764,15 @@ struct EditingView: View {
         updateToolbarState()
     }
     
-    private func selectingClip(_ clip: EditingView.Clip) {
+    private func selectingClip(_ clip: EditingView.Clip, wholeGroup: Bool = true) {
+        // Clips Grouping: a clip that belongs to a group selects / toggles the whole group (see selectingGroupOf).
+        if wholeGroup {
+            let members = ClipGrouping.membersOf(clip, in: allClips(), idOf: { $0.groupId })
+            if members.count > 1 {
+                selectingGroupOf(clip, members: members)
+                return
+            }
+        }
         // Equivalent of Android's `selectingClip(Clip)`: while multi-select is on, a tap
         // toggles the clip in/out of `selectedClips` instead of replacing a single selection.
         if isMultiSelectMode {
@@ -777,6 +789,58 @@ struct EditingView: View {
             selectedTrackID = nil
         }
         updateToolbarState()
+    }
+    
+    /// Touch twin of Desktop's group selection: a tap on a grouped clip selects the whole group; a tap on a member while
+    /// exactly that group is selected narrows to that one clip (Desktop's Alt+click). In multi-select a tap adds / removes
+    /// the whole group (Desktop's Ctrl+click).
+    private func selectingGroupOf(_ clip: EditingView.Clip, members: [EditingView.Clip]) {
+        let ids = Set(members.map(\.id))
+        if isMultiSelectMode {
+            let picked = selectedClipIDs.contains(clip.id)
+            if picked && selectedClipIDs == ids {
+                isMultiSelectMode = false          // narrow to the tapped clip
+                selectedClipIDs = []
+                selectedClipID = clip.id
+                selectedTrackID = nil
+            } else if picked {
+                selectedClipIDs.subtract(ids)
+            } else {
+                selectedClipIDs.formUnion(ids)
+            }
+        } else if selectedClipID == clip.id {
+            selectedClipID = nil                   // a narrowed member tapped again: the normal "tap to deselect"
+        } else {
+            isMultiSelectMode = true
+            selectedClipID = nil
+            selectedTrackID = nil
+            selectedClipIDs = ids
+        }
+        updateToolbarState()
+    }
+    
+    /// Group the selected clips (two or more) — one undo step.
+    private func groupSelectedClips() {
+        let sel = allClips().filter { selectedClipIDs.contains($0.id) }
+        let plan = ClipGrouping.planGroup(sel)
+        guard !plan.isEmpty else { return }
+        commandManager.execute(GroupClipsCommand(name: "Group clips", plan: plan))
+        timeline.objectWillChange.send()
+        scheduleAutosave()
+    }
+    
+    /// Ungroup the grouped clips of the selection — one undo step.
+    private func ungroupSelectedClips() {
+        let plan = ungroupPlan()
+        guard !plan.isEmpty else { return }
+        commandManager.execute(GroupClipsCommand(name: "Ungroup clips", plan: plan))
+        timeline.objectWillChange.send()
+        scheduleAutosave()
+    }
+    
+    private func ungroupPlan() -> [(clip: EditingView.Clip, id: String?)] {
+        let all = allClips()
+        return ClipGrouping.planUngroup(all.filter { selectedClipIDs.contains($0.id) }, all: all, idOf: { $0.groupId })
     }
     
     private func updateToolbarState() {
@@ -841,6 +905,7 @@ struct EditingView: View {
     private func rebuildPreview(markDirty: Bool = true) {
         // Every structural edit comes through here (like Android's reassignClips): keep the clips' edges on whole frames.
         timeline.snapClipsToFrames(frameRate: projectFrameRate)
+        timeline.objectWillChange.send()   // group outlines depend on the other clips too (a delete can leave a lone member)
         engine.rebuildComposition(from: timeline, projectDir: URL(fileURLWithPath: project.projectPath))
         if markDirty { scheduleAutosave() }
     }
@@ -930,7 +995,10 @@ struct EditingView: View {
         let hits = MarqueeMath.hits(in: m.rect, timeline: timeline, centerOffset: centerOffset, pps: pps)
         if hits != m.lastHits {                 // nothing changed: leave the selection alone
             m.lastHits = hits
-            let picked = m.baseline.union(hits)
+            // Touching one member of a group takes the whole group.
+            let everything = allClips()
+            let touched = ClipGrouping.expand(everything.filter { hits.contains($0.id) }, in: everything, idOf: { $0.groupId })
+            let picked = m.baseline.union(touched.map(\.id))
             selectedClipID = nil
             selectedClipIDs = picked
             // The toolbar only switches to the multi one once something is picked (no flicker on an empty drag).
@@ -1053,7 +1121,9 @@ struct EditingView: View {
         guard let id = selectedClipID, let clip = allClips().first(where: { $0.id == id }) else { return }
         guard clip.trackIndex >= 0 && clip.trackIndex < timeline.tracks.count else { return }
         let track = timeline.tracks[clip.trackIndex]
-        commandManager.execute(AddClipCommand(track: track, clip: makeClone(of: clip)))
+        let clone = makeClone(of: clip)
+        clone.groupId = nil   // a clone is a new clip, not another member of the group
+        commandManager.execute(AddClipCommand(track: track, clip: clone))
         timeline.recalculateDuration()
         rebuildPreview()
     }
@@ -1302,12 +1372,16 @@ struct EditingView: View {
         guard !clips.isEmpty else { return }
         let batch = BatchCommand("Clone Multiple Clips")
         var pending: [Int: [EditingView.Clip]] = [:]     // clones already placed, per track
+        var placed: [(track: EditingView.Track, clone: EditingView.Clip)] = []
         for clip in clips where clip.trackIndex >= 0 && clip.trackIndex < timeline.tracks.count {
             let track = timeline.tracks[clip.trackIndex]
             let clone = makeClone(of: clip, pending: pending[clip.trackIndex] ?? [])
             pending[clip.trackIndex, default: []].append(clone)
-            batch.add(AddClipCommand(track: track, clip: clone))
+            placed.append((track: track, clone: clone))
         }
+        // The copies form their own groups: they never join the groups of the originals.
+        ClipGrouping.remapForCopy(placed.map { $0.clone }, idOf: { $0.groupId }, setId: { $0.groupId = $1 })
+        for p in placed { batch.add(AddClipCommand(track: p.track, clip: p.clone)) }
         commandManager.execute(batch)
         timeline.recalculateDuration()
         rebuildPreview()
@@ -1326,7 +1400,11 @@ struct EditingView: View {
             commandManager.execute(SplitClipCommand(timeline: timeline, clip: clip, globalSplitTime: t, frameRate: projectFrameRate))
         } else if !affected.isEmpty {
             let batch = BatchCommand("Split Clips at Playhead")
-            for clip in affected { batch.add(SplitClipCommand(timeline: timeline, clip: clip, globalSplitTime: t, frameRate: projectFrameRate)) }
+            // Several clips of one group cut at once: their right halves form a group of their own (a lone one stays in the group).
+            let rightIds = ClipGrouping.rightHalfIds(affected, idOf: { $0.groupId })
+            for (clip, rightId) in zip(affected, rightIds) {
+                batch.add(SplitClipCommand(timeline: timeline, clip: clip, globalSplitTime: t, frameRate: projectFrameRate, rightHalfGroupId: rightId))
+            }
             commandManager.execute(batch)
         } else {
             return
@@ -1395,7 +1473,8 @@ struct EditingView: View {
         guard let id = selectedTrackID, let track = timeline.tracks.first(where: { $0.id == id }) else { return }
         isMultiSelectMode = true
         selectedClipID = nil
-        selectedClipIDs = Set(track.clips.map { $0.id })
+        // A clip of a group brings the whole group along, even from other tracks.
+        selectedClipIDs = Set(ClipGrouping.expand(track.clips, in: allClips(), idOf: { $0.groupId }).map { $0.id })
         updateToolbarState()
     }
     
@@ -1819,6 +1898,20 @@ private struct ClipBlockView: View {
     
     private var isTinted: Bool { clip.type == .text || clip.type == .effect }
     
+    /// Hue of this clip's group outline, nil when the clip is not in a group (a group needs two or more members).
+    /// Cheap for the common case: a clip without an id returns before any other clip is looked at.
+    private var groupHue: Double? {
+        guard let gid = clip.groupId, !gid.isEmpty else { return nil }
+        var members = 0
+        for track in timeline.tracks {
+            for other in track.clips where other.groupId == gid {
+                members += 1
+                if members >= 2 { return ClipGrouping.hue(for: gid) }
+            }
+        }
+        return nil
+    }
+    
     private var borderColor: Color {
         if isMultiSelected { return .orange }
         if isSelected { return .white }
@@ -1893,6 +1986,14 @@ private struct ClipBlockView: View {
                 .padding(.top, hasMediaVisual ? 4 : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity,
                        alignment: hasMediaVisual ? .topLeading : .leading)
+            
+            // Clips Grouping: a dashed outline, one hue per group, on every clip that really is in a group.
+            if let hue = groupHue {
+                RoundedRectangle(cornerRadius: 4)
+                    .strokeBorder(Color(hue: hue, saturation: 0.55, brightness: 1),
+                                  style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                    .allowsHitTesting(false)
+            }
             
             if isSelected || isMultiSelected {
                 RoundedRectangle(cornerRadius: 4)
@@ -2123,6 +2224,10 @@ private struct TrackToolbarView: View {
 /// applyKeyframeToAllClip, restateButton. Edit/AllKeyframe/Restate for a multi-selection stay
 /// no-ops here (batch keyframe UI is separate work); "Done" exits multi-select mode.
 private struct ClipsToolbarView: View {
+    var canGroup = false
+    var canUngroup = false
+    var onGroup: () -> Void = {}
+    var onUngroup: () -> Void = {}
     var onDelete: () -> Void = {}
     var onClone: () -> Void = {}
     var onMultiToggle: () -> Void = {}
@@ -2133,6 +2238,8 @@ private struct ClipsToolbarView: View {
             HStack(spacing: 0) {
                 ToolbarButton(icon: "trash", label: "Delete") { onDelete() }
                 ToolbarButton(icon: "doc.on.doc", label: "Clone") { onClone() }
+                ToolbarButton(icon: "link", label: "Group", enabled: canGroup) { onGroup() }
+                ToolbarButton(icon: "link", label: "Ungroup", slashed: true, enabled: canUngroup) { onUngroup() }
                 ToolbarButton(icon: "arrow.triangle.merge", label: "AllKey") { onAllKeyframe() }
                 ToolbarButton(icon: "arrow.counterclockwise", label: "Restate") { onRestate() }
                 ToolbarButton(icon: "checkmark.circle", label: "Done") { onMultiToggle() }
@@ -2146,6 +2253,8 @@ private struct ClipsToolbarView: View {
 private struct ToolbarButton: View {
     let icon: String
     let label: String
+    var slashed = false      // a diagonal bar over the icon (Ungroup)
+    var enabled = true
     let action: () -> Void
     
     var body: some View {
@@ -2154,12 +2263,21 @@ private struct ToolbarButton: View {
                 Image(systemName: icon)
                     .font(.system(size: 20))
                     .foregroundColor(.white)
+                    .overlay {
+                        if slashed {
+                            Capsule().fill(Color.white).frame(width: 26, height: 2)
+                                .overlay(Capsule().stroke(Color(hex: "#1A1A1A"), lineWidth: 1))
+                                .rotationEffect(.degrees(-45))
+                        }
+                    }
                 Text(LocalizedStringKey(label))
                     .font(.system(size: 9))
                     .foregroundColor(.white.opacity(0.7))
             }
             .frame(width: 60, height: 56)
         }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
     }
 }
 

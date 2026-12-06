@@ -165,6 +165,9 @@ final class SplitClipCommand: EditCommand {
     let splitTime: Float
 
     private var secondaryClip: EditingView.Clip?
+    /// Clips Grouping: the group id the RIGHT half must get (set when several clips of one group are cut at once). Applied inside
+    /// execute(), so redo, which cuts again, reproduces it. nil = the right half keeps the id it inherits.
+    private let rightHalfGroupId: String?
     private let originalEndClipTrim: Float
     private let originalDuration: Float
     private let originalEndTransition: EditingView.TransitionClip?
@@ -175,8 +178,9 @@ final class SplitClipCommand: EditCommand {
     private let frameRate: Int
     private var wasSplit = false
 
-    init(timeline: EditingView.Timeline, clip: EditingView.Clip, globalSplitTime: Float, frameRate: Int = 0) {
+    init(timeline: EditingView.Timeline, clip: EditingView.Clip, globalSplitTime: Float, frameRate: Int = 0, rightHalfGroupId: String? = nil) {
         self.timeline = timeline
+        self.rightHalfGroupId = rightHalfGroupId
         self.originalClip = clip
         self.track = timeline.tracks[clip.trackIndex]
         self.splitTime = globalSplitTime
@@ -197,6 +201,7 @@ final class SplitClipCommand: EditCommand {
     func execute() {
         guard !wasSplit else { return }
         guard let newClip = originalClip.splitClip(timeline: timeline, currentGlobalTime: splitTime, frameRate: frameRate) else { return }
+        if let gid = rightHalfGroupId { newClip.groupId = gid }
         secondaryClip = newClip
         wasSplit = true
     }
@@ -214,6 +219,25 @@ final class SplitClipCommand: EditCommand {
         wasSplit = false
         self.secondaryClip = nil
     }
+}
+
+/// Group / Ungroup as ONE undo step: sets each clip's `groupId` to the planned value (nil = ungrouped) and puts the old values
+/// back on undo. Same as Android's GroupClipsCommand.
+final class GroupClipsCommand: EditCommand {
+    private let name: String
+    private let after: [(clip: EditingView.Clip, id: String?)]
+    private let before: [(clip: EditingView.Clip, id: String?)]
+
+    init(name: String, plan: [(clip: EditingView.Clip, id: String?)]) {
+        self.name = name
+        self.after = plan
+        self.before = plan.map { (clip: $0.clip, id: $0.clip.groupId) }
+    }
+
+    var description: String { name }
+
+    func execute() { for e in after { e.clip.groupId = e.id } }
+    func undo() { for e in before { e.clip.groupId = e.id } }
 }
 
 /// Equivalent of AddTrackCommand.java

@@ -141,6 +141,10 @@ extension EditingView {
         /// iOS addition, set only in a PUBLISHED template (TemplateGrouping): replaceable clips that share one source carry the
         /// same id, so "Use template" can ask for that media once. nil = the clip stands alone. Never set in a project.
         @Published var templateGroup: String?
+        /// Clips Grouping (same JSON key as Desktop/Android): clips that carry the same id form a group. Selecting one selects all;
+        /// they clone and delete together. A group needs two or more members, an id nobody else shares means "not grouped"
+        /// (see ClipGrouping). Not the same thing as `templateGroup`.
+        @Published var groupId: String?
         /// iOS addition (EditingView+Blend.swift): how the clip mixes with what is drawn below it.
         @Published var blendMode: ClipBlendMode = .normal
         /// The "Background" panel's chroma keys (EditingView+ChromaKey.swift): colours made transparent so what is behind the clip shows
@@ -192,6 +196,7 @@ extension EditingView {
             case mask          // read only: the single mask older builds wrote
             case maskKeys      // read only
             case templateGroup
+            case groupId
             case blendMode
             case clipEffect
             case chromaKeys
@@ -266,6 +271,7 @@ extension EditingView {
             }
             self.masks = Array(loadedMasks.prefix(ClipMask.maxCount))
             self.templateGroup = (try? container.decodeIfPresent(String.self, forKey: .templateGroup)) ?? nil
+            self.groupId = (try? container.decodeIfPresent(String.self, forKey: .groupId)) ?? nil
             self.blendMode = (try? container.decodeIfPresent(ClipBlendMode.self, forKey: .blendMode)) ?? .normal
             // An effect that can't be read must never cost the clip.
             self.clipEffect = (try? container.decodeIfPresent(EffectTemplate.self, forKey: .clipEffect)) ?? nil
@@ -312,6 +318,7 @@ extension EditingView {
             try container.encode(comboAnimation, forKey: .comboAnimation)
             if !masks.isEmpty { try container.encode(masks, forKey: .masks) }
             try container.encodeIfPresent(templateGroup, forKey: .templateGroup)
+            try container.encodeIfPresent(groupId, forKey: .groupId)
             if blendMode != .normal { try container.encode(blendMode, forKey: .blendMode) }
             try container.encodeIfPresent(clipEffect, forKey: .clipEffect)
             if !chromaKeys.isEmpty { try container.encode(chromaKeys, forKey: .chromaKeys) }
