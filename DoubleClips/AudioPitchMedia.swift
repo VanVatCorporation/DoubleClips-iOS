@@ -82,7 +82,9 @@ extension EditingView.Clip {
     var audioPitchTag: String? {
         if let curve = audioPitchCurve { return curve.tag }
         let cents = audioPitchCents
-        return cents == 0 ? nil : "\(cents)"
+        guard cents != 0 else { return nil }
+        // A clip with noise reduction on is pitch-shifted from its cleaned copy: a different file, so a different name.
+        return audioDenoiseTag.map { "\(cents)_dn\($0)" } ?? "\(cents)"
     }
 }
 
@@ -197,12 +199,14 @@ final class AudioPitchManager {
 
     func configure(projectPath: String, timeline: EditingView.Timeline, onChanged: @escaping () -> Void) {
         context = Context(projectPath: projectPath, timeline: timeline, onChanged: onChanged)
+        AudioDenoiseManager.shared.configure(projectPath: projectPath, timeline: timeline, onChanged: onChanged)
         sync()
     }
 
     /// Makes the copies the timeline's clips need and don't have yet (after open, and after every edit).
     func sync() {
         guard let context else { return }
+        AudioDenoiseManager.shared.sync()
         var wanted: [(key: String, name: String, source: URL, cents: Int, curve: AudioPitchCurve?, tag: String)] = []
         var seen = Set<String>()
         for clip in context.timeline.tracks.flatMap({ $0.clips }) {
@@ -211,7 +215,12 @@ final class AudioPitchManager {
             guard seen.insert(key).inserted else { continue }
             let target = AudioPitchMedia.url(projectPath: context.projectPath, clipName: clip.clipName, tag: tag)
             if ProxyMedia.isMade(target) || queue.contains(where: { $0.key == key }) { continue }
-            let source = clip.mediaURL(projectPath: context.projectPath)
+            var source = clip.mediaURL(projectPath: context.projectPath)
+            if let dn = clip.audioDenoiseTag {                   // from the cleaned copy, once it is made
+                let cleaned = AudioDenoiseMedia.url(projectPath: context.projectPath, clipName: clip.clipName, tag: dn)
+                guard ProxyMedia.isMade(cleaned) else { continue }
+                source = cleaned
+            }
             guard FileManager.default.fileExists(atPath: source.path) else { continue }
             wanted.append((key, clip.clipName, source, clip.audioPitchCents, clip.audioPitchCurve, tag))
         }
