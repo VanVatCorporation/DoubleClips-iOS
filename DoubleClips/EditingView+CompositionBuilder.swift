@@ -239,7 +239,9 @@ extension EditingView {
                         
                         // A clip whose pitch is changed plays its pitch-shifted copy (AudioPitchMedia.swift) once it is made.
                         let pitchedSource = reversedCopy == nil ? AudioPitchMedia.asset(for: clip, projectPath: projectDir.path)?.tracks(withMediaType: .audio).first : nil
-                        if clip.isClipHasAudio && !clip.isMute, let audioSource = pitchedSource ?? asset.tracks(withMediaType: .audio).first {
+                        // Noise reduction on: the cleaned copy (AudioDenoiseMedia.swift) once it is made; a pitched copy is made from it.
+                        let cleanedSource = reversedCopy == nil ? AudioDenoiseMedia.asset(for: clip, projectPath: projectDir.path)?.tracks(withMediaType: .audio).first : nil
+                        if clip.isClipHasAudio && !clip.isMute, let audioSource = pitchedSource ?? cleanedSource ?? asset.tracks(withMediaType: .audio).first {
                             if compositionAudioTrack == nil {
                                 compositionAudioTrack = composition.addMutableTrack(withMediaType: .audio,
                                                                                     preferredTrackID: kCMPersistentTrackID_Invalid)

@@ -145,6 +145,9 @@ extension EditingView {
         /// Ducking: this clip lowers every other clip's sound by `audioDuckDb` while it plays (EditingView+AudioDuck.swift).
         @Published var audioDuck: Bool = false
         @Published var audioDuckDb: Float = -12
+        /// Noise reduction by `audioDenoiseDb` dB (AudioDenoiseMedia.swift); 0 = the default 12. Same keys as Desktop / Android.
+        @Published var audioDenoise: Bool = false
+        @Published var audioDenoiseDb: Float = 12
         
         @Published var additionalFFmpegCommand: String?
         @Published var sceneConfig: String?        // SCENE_3D
@@ -208,7 +211,7 @@ extension EditingView {
             case removeBackground
             case audioVolume
             case audioGainDb, audioPan, audioVolumeL, audioVolumeR, audioFadeIn, audioFadeOut, audioPitchSemitones, audioAdjustPitch
-            case audioNormalize, audioNormalizeDb, audioDuck, audioDuckDb
+            case audioNormalize, audioNormalizeDb, audioDuck, audioDuckDb, audioDenoise, audioDenoiseDb
             case additionalFFmpegCommand
             case sceneConfig
             case textureClipName
@@ -290,6 +293,8 @@ extension EditingView {
             self.audioNormalizeDb = try container.decodeIfPresent(Float.self, forKey: .audioNormalizeDb) ?? 0
             self.audioDuck = try container.decodeIfPresent(Bool.self, forKey: .audioDuck) ?? false
             self.audioDuckDb = try container.decodeIfPresent(Float.self, forKey: .audioDuckDb) ?? -12
+            self.audioDenoise = try container.decodeIfPresent(Bool.self, forKey: .audioDenoise) ?? false
+            self.audioDenoiseDb = try container.decodeIfPresent(Float.self, forKey: .audioDenoiseDb) ?? 12
             self.removeBackground = try container.decodeIfPresent(Bool.self, forKey: .removeBackground) ?? false
             self.additionalFFmpegCommand = try container.decodeIfPresent(String.self, forKey: .additionalFFmpegCommand)
             self.sceneConfig = try container.decodeIfPresent(String.self, forKey: .sceneConfig)
@@ -358,6 +363,8 @@ extension EditingView {
             try container.encode(audioNormalizeDb, forKey: .audioNormalizeDb)
             try container.encode(audioDuck, forKey: .audioDuck)
             try container.encode(audioDuckDb, forKey: .audioDuckDb)
+            try container.encode(audioDenoise, forKey: .audioDenoise)
+            try container.encode(audioDenoiseDb, forKey: .audioDenoiseDb)
             try container.encodeIfPresent(additionalFFmpegCommand, forKey: .additionalFFmpegCommand)
             try container.encodeIfPresent(sceneConfig, forKey: .sceneConfig)
             try container.encodeIfPresent(textureClipName, forKey: .textureClipName)

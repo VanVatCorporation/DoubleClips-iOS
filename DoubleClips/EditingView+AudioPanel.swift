@@ -32,6 +32,8 @@ extension EditingView {
             var normalizeDb: Float
             var duck: Bool
             var duckDb: Float
+            var denoise: Bool
+            var denoiseDb: Float
 
             init(_ clip: Clip) {
                 properties = clip.videoProperties
@@ -43,6 +45,8 @@ extension EditingView {
                 normalizeDb = clip.audioNormalizeDb
                 duck = clip.audioDuck
                 duckDb = clip.audioDuckDb
+                denoise = clip.audioDenoise
+                denoiseDb = clip.audioDenoiseDb
             }
 
             func restore(_ clip: Clip) {
@@ -55,6 +59,8 @@ extension EditingView {
                 clip.audioNormalizeDb = normalizeDb
                 clip.audioDuck = duck
                 clip.audioDuckDb = duckDb
+                clip.audioDenoise = denoise
+                clip.audioDenoiseDb = denoiseDb
             }
         }
 
@@ -90,6 +96,7 @@ extension EditingView {
                     .font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 normalizeBlock
+                denoiseBlock
                 duckBlock
                 Button(L("Reset audio effects")) { resetAll() }
                     .disabled(isDefault)
@@ -155,6 +162,39 @@ extension EditingView {
                     after.normalize = true
                     after.normalizeDb = db
                     commit(before: before, after: after)
+                }
+            }
+        }
+
+        private var denoiseBlock: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(L("Noise reduction")).font(.system(size: 13)).foregroundColor(.white.opacity(0.85))
+                    Spacer()
+                    Toggle("", isOn: Binding(get: { clip.audioDenoise }, set: { on in
+                        let before = Snap(clip); var after = before; after.denoise = on
+                        if on && after.denoiseDb <= 0 { after.denoiseDb = 12 }
+                        commit(before: before, after: after)
+                    })).labelsHidden().tint(Color.mdPrimary)
+                }
+                if clip.audioDenoise {
+                    HStack(spacing: 6) {
+                        Text(L("Reduction (dB)"))
+                            .font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
+                            .frame(width: 70, alignment: .leading)
+                        RulerSlider(value: Binding(get: { clip.audioDenoiseStrength },
+                                                   set: { beginDrag(); clip.audioDenoiseDb = min(max(($0.isNaN ? 12 : $0).rounded(), 6), 30) }),
+                                    range: 6...30, unitsPerTick: 1,
+                                    onEditingBegan: beginDrag, onEditingEnded: endDrag)
+                        NumberField(label: "", value: Binding(
+                            get: { clip.audioDenoiseStrength },
+                            set: { v in beginDrag(); clip.audioDenoiseDb = min(max((v.isNaN ? 12 : v).rounded(), 6), 30); endDrag() }
+                        )) {}
+                        .frame(width: 64)
+                        Color.clear.frame(width: 30, height: 30)
+                    }
+                    Text(L("The cleaned copy is made in the background; until it is ready the original plays. The result is close to, not identical to, Desktop and Android."))
+                        .font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
                 }
             }
         }

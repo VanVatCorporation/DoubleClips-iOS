@@ -955,3 +955,8 @@
 "Duck other audio while this plays" = "Hạ âm thanh khác khi đoạn này phát";
 "Duck depth (dB)" = "Độ hạ (dB)";
 "Detach audio" = "Tách âm thanh";
+"Noise reduction" = "Giảm tiếng ồn";
+"Reduction (dB)" = "Mức giảm (dB)";
+"Noise" = "Tiếng ồn";
+"Noise can't be reduced." = "Không thể giảm tiếng ồn.";
+"The cleaned copy is made in the background; until it is ready the original plays. The result is close to, not identical to, Desktop and Android." = "Bản đã lọc được tạo ngầm; trong lúc chờ sẽ phát bản gốc. Kết quả gần giống, không hoàn toàn giống Desktop và Android.";
