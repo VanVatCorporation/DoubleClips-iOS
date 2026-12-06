@@ -41,6 +41,11 @@ extension EditingView.VideoProperties {
         case .strength: return valueStrength
         case .motionBlur: return valueMotionBlur
         case .motionBlend: return valueMotionBlend
+        case .audioGain: return valueAudioGain
+        case .audioPan: return valueAudioPan
+        case .audioLeft: return valueAudioLeft
+        case .audioRight: return valueAudioRight
+        case .audioPitch: return valueAudioPitch
         default:
             // The chroma-key sliders (EditingView+ChromaKey.swift).
             guard let slot = type.chromaSlot else { return 0 }
@@ -68,6 +73,11 @@ extension EditingView.VideoProperties {
         case .strength: valueStrength = v
         case .motionBlur: valueMotionBlur = v
         case .motionBlend: valueMotionBlend = v
+        case .audioGain: valueAudioGain = v
+        case .audioPan: valueAudioPan = v
+        case .audioLeft: valueAudioLeft = v
+        case .audioRight: valueAudioRight = v
+        case .audioPitch: valueAudioPitch = v
         default:
             guard let slot = type.chromaSlot else { return }
             if valueChroma == nil {
@@ -222,7 +232,8 @@ extension EditingView.AnimatedProperty {
         // The chroma sliders only take part when some keyframe holds one (most clips never do): that keeps the 24 extra
         // channels off the path every preview frame takes.
         let anyChroma = keyframes.contains { $0.channels?.contains { $0.isChroma } == true }
-        for type in EditingView.VideoProperties.ValueType.allCases where type != .rotInRadians && (anyChroma || !type.isChroma) {
+        let anyAudio = keyframes.contains { $0.channels?.contains { $0.isAudio } == true }
+        for type in EditingView.VideoProperties.ValueType.allCases where type != .rotInRadians && (anyChroma || !type.isChroma) && (anyAudio || !type.isAudio) {
             out.setValue(value(for: type, base: base, clipStartTime: clipStartTime, at: playheadTime), type)
         }
         return out

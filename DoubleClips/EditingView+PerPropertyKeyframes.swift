@@ -23,7 +23,7 @@ extension EditingView.VideoProperties {
     /// The properties an "all properties" keyframe (`channels == nil`: what Android / desktop write) holds. `rotInRadians` is only Rot in
     /// radians; `strength` (an effect clip's strength, iOS only) and the chroma-key sliders are held only by a keyframe that lists them explicitly, so an old-style
     /// keyframe never pins one to its default.
-    static let channels: [ValueType] = ValueType.allCases.filter { $0 != .rotInRadians && $0 != .strength && !$0.isMotion && !$0.isChroma }
+    static let channels: [ValueType] = ValueType.allCases.filter { $0 != .rotInRadians && $0 != .strength && !$0.isMotion && !$0.isChroma && !$0.isAudio }
     
     private static let channelKeyPaths: [(ValueType, WritableKeyPath<EditingView.VideoProperties, Float>)] = [
         (.posX, \.valuePosX), (.posY, \.valuePosY), (.rot, \.valueRot),
@@ -33,7 +33,9 @@ extension EditingView.VideoProperties {
         (.hue, \.valueHue), (.saturation, \.valueSaturation),
         (.brightness, \.valueBrightness), (.temperature, \.valueTemperature),
         (.strength, \.valueStrength),
-        (.motionBlur, \.valueMotionBlur), (.motionBlend, \.valueMotionBlend)
+        (.motionBlur, \.valueMotionBlur), (.motionBlend, \.valueMotionBlend),
+        (.audioGain, \.valueAudioGain), (.audioPan, \.valueAudioPan), (.audioLeft, \.valueAudioLeft),
+        (.audioRight, \.valueAudioRight), (.audioPitch, \.valueAudioPitch)
     ]
     
     static func channel(for keyPath: WritableKeyPath<EditingView.VideoProperties, Float>) -> ValueType? {
@@ -59,6 +61,11 @@ extension EditingView.VideoProperties {
         case .strength: return "Strength"
         case .motionBlur: return "Motion blur"
         case .motionBlend: return "Motion blend"
+        case .audioGain: return "Audio gain"
+        case .audioPan: return "Audio pan"
+        case .audioLeft: return "Audio left volume"
+        case .audioRight: return "Audio right volume"
+        case .audioPitch: return "Audio pitch"
         default:
             // "Key 2 Intensity" (EditingView+ChromaKey.swift)
             guard let key = type.chromaKey, let param = type.chromaParam else { return "" }
@@ -72,7 +79,7 @@ extension EditingView.Keyframe {
     /// Does this keyframe hold `type`? (Old keyframes, `channels == nil`, hold everything.)
     func animates(_ type: EditingView.VideoProperties.ValueType) -> Bool {
         // `strength` and the chroma sliders are held only by a keyframe that lists them.
-        channels?.contains(type) ?? (type != .strength && !type.isMotion && !type.isChroma)
+        channels?.contains(type) ?? (type != .strength && !type.isMotion && !type.isChroma && !type.isAudio)
     }
     
     var channelList: [EditingView.VideoProperties.ValueType] {

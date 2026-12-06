@@ -64,7 +64,7 @@ extension EditingView {
                             case .motion:
                                 MotionPanel(clip: clip, commandManager: commandManager, playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                             case .audio:
-                                AudioPanel(clip: clip, commandManager: commandManager, onChanged: onChanged)
+                                AudioPanel(clip: clip, commandManager: commandManager, playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                             case .effectEdit:
                                 EffectClipEditor(clip: clip, commandManager: commandManager,
                                                  playhead: playhead, frameRate: frameRate, onChanged: onChanged)
