@@ -202,6 +202,29 @@ struct AssetsClient {
         return try await drive.downloadFile(req, id: "asset-\(asset.id)-\(entry.id)", name: (entry.path as NSString).lastPathComponent)
     }
 
+    // MARK: Preview (streamed, login needed; only the bytes played are charged, and it isn't a download)
+
+    /// The request that streams an asset's file to a player or an image view, or nil for a kind that isn't media.
+    func previewTarget(for asset: CommunityAsset) throws -> AssetPreviewTarget? {
+        let media: MediaKind
+        switch asset.kindValue {
+        case .video: media = .video
+        case .audio: media = .audio
+        case .image: media = .image
+        default: return nil
+        }
+        let req = try drive.makeRequest("GET", "/assets/\(asset.id)/content", query: ["inline": "1", "preview": "1"])
+        return AssetPreviewTarget(title: asset.title, kind: media, request: req)
+    }
+
+    /// The same for one file of a folder asset.
+    func previewTarget(for asset: CommunityAsset, entry: FolderEntry) throws -> AssetPreviewTarget? {
+        let media = MediaKind(pathExtension: (entry.path as NSString).pathExtension)
+        guard media != .other, !entry.isFolder else { return nil }
+        let req = try drive.makeRequest("GET", "/assets/\(asset.id)/entries/\(entry.id)/content", query: ["inline": "1"])
+        return AssetPreviewTarget(title: (entry.path as NSString).lastPathComponent, kind: media, request: req)
+    }
+
     // MARK: Mine
 
     func mine() async throws -> [MyAsset] {
