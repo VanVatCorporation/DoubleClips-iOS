@@ -3,11 +3,11 @@ import AVFoundation
 
 // MARK: - Noise reduction (the clip's `audioDenoise` / `audioDenoiseDb`)
 //
-// Desktop and Android pass the sound through FFmpeg's afftdn; iOS has no FFmpeg, so a clip with noise reduction on gets a cleaned COPY
-// of its sound (PreviewClips/<name>_dn<dB>.caf), made here with a spectral gate, and the composition reads the copy instead of the
-// original - for the preview and for the export. The copy has the same length as the source. A clip whose copy isn't made yet plays
-// its original, and the editor makes the missing ones ("Applying N features" badge), like the pitch copies. The result is close to,
-// not identical to, the other two platforms' filter.
+// A clip with noise reduction on gets a cleaned COPY of its sound (PreviewClips/<name>_dn<dB>.caf) and the composition reads the copy
+// instead of the original - for the preview and for the export. The copy is made with FFmpeg's afftdn, the SAME filter and settings
+// Desktop and Android use (FFmpegKit, Media/FFmpegBackend.swift), so all three sound the same. Only a build without FFmpegKit falls back
+// to the spectral gate below (close, not identical). The copy has the same length as the source. A clip whose copy isn't made yet plays
+// its original, and the editor makes the missing ones ("Applying N features" badge), like the pitch copies.
 
 extension EditingView.Clip {
     /// The strength in dB (the same range as the other platforms: 6...30; 0 stored = the default 12).
@@ -48,9 +48,34 @@ enum AudioDenoiseRenderer {
     private static let n = 1024
     private static let hop = 256
 
+    /// The filter Desktop and Android use (their AudioDenoise.ffmpegStage): keep the three in step.
+    static func ffmpegFilter(reductionDb: Float) -> String {
+        String(format: "afftdn=nr=%.1f:nf=-35:tn=1", locale: Locale(identifier: "en_US_POSIX"), Double(reductionDb))
+    }
+
     /// Writes `output` (16-bit PCM CAF): `source`'s sound with the steady noise taken down by up to `reductionDb`, the same length.
-    /// Blocking: run it off the main thread.
+    /// FFmpeg's afftdn when FFmpegKit is in the build (as on Desktop / Android), else the spectral gate. Blocking: run it off the main thread.
     static func run(source: URL, output: URL, reductionDb: Float, progress: @escaping (Double) -> Void, isCancelled: @escaping () -> Bool) throws {
+        if FFmpegBackend.isAvailable {
+            try? FileManager.default.removeItem(at: output)
+            let length = AVURLAsset(url: source).duration.seconds
+            let command = "-y -hide_banner -i \(FFmpegBackend.quote(source.path)) -vn -map 0:a:0 -af \(ffmpegFilter(reductionDb: reductionDb))"
+                + " -c:a pcm_s16le -f caf \(FFmpegBackend.quote(output.path))"
+            switch FFmpegBackend.run(command, duration: length.isFinite ? length : 0, progress: progress, isCancelled: isCancelled) {
+            case .success:
+                progress(1)
+                return
+            case .failure(let error):
+                try? FileManager.default.removeItem(at: output)
+                if isCancelled() { throw Failure(message: "Cancelled") }
+                throw Failure(message: L("Noise can't be reduced.") + " " + error.message)
+            }
+        }
+        try runSpectralGate(source: source, output: output, reductionDb: reductionDb, progress: progress, isCancelled: isCancelled)
+    }
+
+    /// The fallback for a build without FFmpegKit: close to afftdn, not identical.
+    private static func runSpectralGate(source: URL, output: URL, reductionDb: Float, progress: @escaping (Double) -> Void, isCancelled: @escaping () -> Bool) throws {
         let file = try AVAudioFile(forReading: source)
         let format = file.processingFormat
         let total = Int(file.length)

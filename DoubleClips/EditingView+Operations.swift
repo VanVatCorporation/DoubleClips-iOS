@@ -206,7 +206,7 @@ extension EditingView.Clip {
         // How much source the speed has consumed by the cut (= `local` at speed 1).
         let consumed = Float(timeMap.sourceOffset(atLocal: Double(local)))
         // A reversed video plays its used range backwards: its left edge is the source's END (Android's ClipSplitMath does the same).
-        let backwards = type == .video && isReverse
+        let backwards = (type == .video || type == .audio) && isReverse   // a reversed audio clip: a detached reversed video
         // Clips decoded from partial JSON can have originalDuration == 0; derive it instead.
         let base = originalDuration > 0 ? originalDuration : (oldStartTrim + duration + oldEndTrim)
         

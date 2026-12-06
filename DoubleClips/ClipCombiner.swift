@@ -84,7 +84,7 @@ enum ClipCombiner {
     private static func joinable(_ t: EditingView.ClipType) -> Bool { t == .video || t == .audio || t == .image }
 
     /// A reversed video plays its used range backwards: its left edge is the source's END.
-    private static func playsBackwards(_ c: Clip) -> Bool { c.type == .video && c.isReverse }
+    private static func playsBackwards(_ c: Clip) -> Bool { (c.type == .video || c.type == .audio) && c.isReverse }
 
     /// The source's full length (a clip decoded from partial JSON can have originalDuration == 0: derive it, as splitClip does).
     private static func sourceLength(_ c: Clip) -> Float {

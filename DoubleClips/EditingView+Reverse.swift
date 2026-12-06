@@ -491,6 +491,12 @@ extension EditingView {
             context?.timeline.tracks.flatMap { $0.clips }.filter { $0.type == .video } ?? []
         }
 
+        /// The clips that can use a reversed copy: videos, and audio clips detached from a reversed video (they play its reversed sound).
+        /// A copy is kept while any of them is flagged, so un-reversing the video leaves its detached sound as it is.
+        private func copyUsers() -> [Clip] {
+            context?.timeline.tracks.flatMap { $0.clips }.filter { $0.type == .video || $0.type == .audio } ?? []
+        }
+
         // MARK: opening the editor
 
         /// Brings the project up to date: clips made by the first version of Reverse go back to their original footage with the flag on,
@@ -498,7 +504,7 @@ extension EditingView {
         func syncAll() {
             guard context != nil else { return }
             for clip in videoClips() where clip.reverseSource != nil { migrateLegacy(clip) }
-            for clip in videoClips() where clip.isReverse { ensureCache(for: clip, userInitiated: false) }
+            for clip in copyUsers() where clip.isReverse { ensureCache(for: clip, userInitiated: false) }
         }
 
         private func migrateLegacy(_ clip: Clip) {
@@ -552,7 +558,7 @@ extension EditingView {
             let source = clip.clipName
             let name = Self.cacheName(for: source)
             if FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) {
-                for c in videoClips() where c.isReverse && c.clipName == source && c.reversedCopy != name { c.reversedCopy = name }
+                for c in copyUsers() where c.isReverse && c.clipName == source && c.reversedCopy != name { c.reversedCopy = name }
                 return
             }
             if clip.reversedCopy != nil { clip.reversedCopy = nil }          // it was deleted from Project Files
@@ -605,7 +611,7 @@ extension EditingView {
         private func finished(_ job: ProcessingTracker.Job, source: String, name: String) {
             guard let context, let folder else { return }
             let tracker = ProcessingTracker.shared
-            let flagged = videoClips().filter { $0.isReverse && $0.clipName == source }
+            let flagged = copyUsers().filter { $0.isReverse && $0.clipName == source }
             // nobody needs it any more (un-reversed while it was made, or the clips are gone): not kept
             guard !job.isCancelled, !flagged.isEmpty else {
                 try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
@@ -628,7 +634,7 @@ extension EditingView {
         /// The copy of `source` is not needed by any flagged clip (any more): stop making it, or delete it.
         private func releaseCache(source: String) {
             guard let folder else { return }
-            if videoClips().contains(where: { $0.isReverse && $0.clipName == source }) { return }
+            if copyUsers().contains(where: { $0.isReverse && $0.clipName == source }) { return }
             if let job = ProcessingTracker.shared.job(source: source, feature: Self.feature) { ProcessingTracker.shared.cancel(job) }
             let name = Self.cacheName(for: source)
             try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
