@@ -712,6 +712,7 @@ extension EditingView.Clip {
     var timelineLabel: String {
         if let job = ProcessingTracker.shared.job(source: clipName) {
             if job.feature == ConvertManager.feature { return "\(L("Converting"))… \(job.percentText)" }
+            if job.feature == AudioPitchManager.feature { return "\(L("Pitch"))… \(job.percentText)" }
             if job.feature == ProxyManager.feature { return "\(L("Proxy"))… \(job.percentText)" }
             if isReverse { return "\(L("Applying")) \(L(job.feature))… \(job.percentText)" }
         }
