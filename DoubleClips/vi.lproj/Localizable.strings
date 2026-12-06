@@ -930,3 +930,13 @@
 "This clip is too short." = "Clip này quá ngắn.";
 "The proxy can't be made." = "Không thể tạo proxy.";
 "The proxy came out wrong." = "Proxy tạo ra bị lỗi.";
+
+/* Audio effects */
+"Gain (dB)" = "Khuếch đại (dB)";
+"Left %" = "Trái %";
+"Right %" = "Phải %";
+"Fade out" = "Mờ dần ra";
+"Reset audio effects" = "Đặt lại hiệu ứng âm thanh";
+"Gain, pan, left/right volume and fades are applied on top of the clip's volume. Pan: -100 is all left, 100 is all right." = "Khuếch đại, cân bằng, âm lượng trái/phải và mờ dần được áp dụng thêm lên âm lượng của clip. Cân bằng: -100 là hoàn toàn bên trái, 100 là hoàn toàn bên phải.";
+"Pan" = "Cân bằng";
+"Fade in" = "Mờ dần vào";

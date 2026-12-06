@@ -234,6 +234,10 @@ extension EditingView.Clip {
         duration = local
         secondary.duration = oldDuration - local
         
+        // The fade-in stays with the left half and the fade-out goes to the right half: the cut itself is a plain join.
+        secondary.audioFadeIn = 0
+        audioFadeOut = 0
+        
         // The effect window of the clip's own effect is cut with the clip.
         let effects = EditingView.Clip.splitClipEffect(clipEffect, atLocal: Double(local))
         clipEffect = effects.left

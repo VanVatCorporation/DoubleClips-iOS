@@ -11,6 +11,7 @@ extension EditingView {
         case blend
         case background
         case motion
+        case audio
         case projectFiles
         case transition
     }
@@ -62,6 +63,8 @@ extension EditingView {
                                                 playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                             case .motion:
                                 MotionPanel(clip: clip, commandManager: commandManager, playhead: playhead, frameRate: frameRate, onChanged: onChanged)
+                            case .audio:
+                                AudioPanel(clip: clip, commandManager: commandManager, onChanged: onChanged)
                             case .effectEdit:
                                 EffectClipEditor(clip: clip, commandManager: commandManager,
                                                  playhead: playhead, frameRate: frameRate, onChanged: onChanged)
@@ -91,6 +94,7 @@ extension EditingView {
             case .blend: return "Blend"
             case .background: return "Background"
             case .motion: return "Motion"
+            case .audio: return "Audio"
             case .projectFiles: return "Project Files"
             case .transition: return "Transition"
             }

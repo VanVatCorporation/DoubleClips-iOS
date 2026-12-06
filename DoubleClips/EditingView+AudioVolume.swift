@@ -26,6 +26,8 @@ extension EditingView {
         let duration: Float
         let baseProperties: VideoProperties
         let keyframes: AnimatedProperty
+        /// Gain, pan, left / right volume and fades (EditingView+AudioFx.swift), applied by the track's audio tap.
+        var fx: AudioFx.Segment? = nil
         
         /// Plain volume 1 and nothing animated: this clip needs no instruction of its own.
         var isTrivial: Bool {
@@ -60,9 +62,13 @@ extension EditingView {
             for (trackID, list) in Dictionary(grouping: entries, by: { $0.trackID }) {
                 // A track where every clip is plain needs no instructions. As soon as one clip changes the level, EVERY clip
                 // of the track gets one, or a quiet clip's level would carry on into the plain clip after it.
-                guard list.contains(where: { !$0.isTrivial }),
+                let segments = list.compactMap { $0.fx }
+                let tap = AudioFx.makeTap(segments: segments)
+                guard list.contains(where: { !$0.isTrivial }) || tap != nil,
                       let track = composition.track(withTrackID: trackID) else { continue }
                 let input = AVMutableAudioMixInputParameters(track: track)
+                input.audioTapProcessor = tap
+                guard list.contains(where: { !$0.isTrivial }) else { parameters.append(input); continue }   // only the tap
                 
                 // AVFoundation throws when two ramps of a track overlap, even by a rounding sliver. So every break point is
                 // converted to a CMTime ONCE and shared: the end of one ramp IS the start of the next, and nothing may start

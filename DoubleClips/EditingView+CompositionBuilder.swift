@@ -244,7 +244,8 @@ extension EditingView {
                             if let audioTrack = compositionAudioTrack, insertFootage(of: audioSource, into: audioTrack) {
                                 audioVolumes.append(AudioVolumeEntry(trackID: audioTrack.trackID, startTime: clip.startTime,
                                                                      duration: clip.duration, baseProperties: clip.videoProperties,
-                                                                     keyframes: clip.keyframes))
+                                                                     keyframes: clip.keyframes,
+                                                                     fx: clip.hasAudioFx ? AudioFx.Segment(clip: clip) : nil))
                             }
                             // Same clips, same condition as the composition's audio: what scrubbing
                             // plays is exactly what playback would.
