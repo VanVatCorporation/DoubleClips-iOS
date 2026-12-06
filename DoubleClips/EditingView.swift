@@ -600,6 +600,7 @@ struct EditingView: View {
                                         onBlend: { openBlendEditor() },
                                         onBackground: { openBackgroundEditor() },
                                         onMotion: { openMotionEditor() },
+                                        onAudio: { openAudioEditor() },
                                         onReverse: { reverseSelectedClip() },
                                         onMultiToggle: { toggleMultiSelect() },
                                         onKeyframe: { addKeyframeToSelectedClip() },
@@ -1555,6 +1556,13 @@ struct EditingView: View {
         guard let clip = selectedClip, clip.type == .video else { return }
         engine.pause()
         ReverseManager.shared.toggle(clip)
+    }
+    
+    /// Toolbar "Audio": gain, pan, left / right volume and fades of the selected video or audio clip (EditingView+AudioPanel.swift).
+    private func openAudioEditor() {
+        guard let clip = selectedClip, clip.type == .audio || (clip.type == .video && clip.isClipHasAudio) else { return }
+        engine.pause()
+        withAnimation { activeOverlay = .audio }
     }
     
     /// Toolbar "Motion": optical flow and motion blur of the selected video clip (EditingView+MotionPanel.swift).
@@ -2766,6 +2774,7 @@ private struct ClipToolbarView: View {
     var onBlend: () -> Void = {}
     var onBackground: () -> Void = {}
     var onMotion: () -> Void = {}
+    var onAudio: () -> Void = {}
     var onReverse: () -> Void = {}
     var onMultiToggle: () -> Void = {}
     var onKeyframe: () -> Void = {}
@@ -2788,6 +2797,7 @@ private struct ClipToolbarView: View {
                 ToolbarButton(icon: "theatermasks", label: "Mask") { onMask() }
                 ToolbarButton(icon: "square.stack.3d.up", label: "Blend") { onBlend() }
                 ToolbarButton(icon: "person.and.background.dotted", label: "Background") { onBackground() }
+                ToolbarButton(icon: "speaker.wave.2", label: "Audio") { onAudio() }
                 ToolbarButton(icon: "wind", label: "Motion") { onMotion() }
                 ToolbarButton(icon: "backward.fill", label: "Reverse") { onReverse() }
                 ToolbarButton(icon: "diamond", label: "Keyframe") { onKeyframe() }

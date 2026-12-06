@@ -126,6 +126,15 @@ extension EditingView {
         /// Desktop-only field (ClipRenderer / AudioUtils apply it). Android has no such field.
         /// When missing: 1 for clips with audio, like the desktop constructor, instead of Gson's 0.
         @Published var audioVolume: Float = 1
+        /// Audio effects (EditingView+AudioFx.swift), the same keys as Android and Desktop; the defaults change nothing.
+        @Published var audioGainDb: Float = 0
+        /// -1 (left) ... 1 (right), a balance: 0 keeps both channels.
+        @Published var audioPan: Float = 0
+        @Published var audioVolumeL: Float = 1
+        @Published var audioVolumeR: Float = 1
+        /// Fade lengths in seconds of the clip's own (timeline) time.
+        @Published var audioFadeIn: Float = 0
+        @Published var audioFadeOut: Float = 0
         
         @Published var additionalFFmpegCommand: String?
         @Published var sceneConfig: String?        // SCENE_3D
@@ -188,6 +197,7 @@ extension EditingView {
             case isReverse
             case removeBackground
             case audioVolume
+            case audioGainDb, audioPan, audioVolumeL, audioVolumeR, audioFadeIn, audioFadeOut
             case additionalFFmpegCommand
             case sceneConfig
             case textureClipName
@@ -257,6 +267,12 @@ extension EditingView {
             self.isLockedForTemplate = try container.decodeIfPresent(Bool.self, forKey: .isLockedForTemplate) ?? false
             self.isReverse = try container.decodeIfPresent(Bool.self, forKey: .isReverse) ?? false
             self.audioVolume = try container.decodeIfPresent(Float.self, forKey: .audioVolume) ?? (self.isClipHasAudio ? 1 : 0)
+            self.audioGainDb = try container.decodeIfPresent(Float.self, forKey: .audioGainDb) ?? 0
+            self.audioPan = try container.decodeIfPresent(Float.self, forKey: .audioPan) ?? 0
+            self.audioVolumeL = try container.decodeIfPresent(Float.self, forKey: .audioVolumeL) ?? 1
+            self.audioVolumeR = try container.decodeIfPresent(Float.self, forKey: .audioVolumeR) ?? 1
+            self.audioFadeIn = try container.decodeIfPresent(Float.self, forKey: .audioFadeIn) ?? 0
+            self.audioFadeOut = try container.decodeIfPresent(Float.self, forKey: .audioFadeOut) ?? 0
             self.removeBackground = try container.decodeIfPresent(Bool.self, forKey: .removeBackground) ?? false
             self.additionalFFmpegCommand = try container.decodeIfPresent(String.self, forKey: .additionalFFmpegCommand)
             self.sceneConfig = try container.decodeIfPresent(String.self, forKey: .sceneConfig)
@@ -312,6 +328,12 @@ extension EditingView {
             try container.encode(isReverse, forKey: .isReverse)
             try container.encode(removeBackground, forKey: .removeBackground)
             try container.encode(audioVolume, forKey: .audioVolume)
+            try container.encode(audioGainDb, forKey: .audioGainDb)
+            try container.encode(audioPan, forKey: .audioPan)
+            try container.encode(audioVolumeL, forKey: .audioVolumeL)
+            try container.encode(audioVolumeR, forKey: .audioVolumeR)
+            try container.encode(audioFadeIn, forKey: .audioFadeIn)
+            try container.encode(audioFadeOut, forKey: .audioFadeOut)
             try container.encodeIfPresent(additionalFFmpegCommand, forKey: .additionalFFmpegCommand)
             try container.encodeIfPresent(sceneConfig, forKey: .sceneConfig)
             try container.encodeIfPresent(textureClipName, forKey: .textureClipName)

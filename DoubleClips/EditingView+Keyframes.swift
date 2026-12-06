@@ -250,6 +250,12 @@ extension EditingView.Clip {
         c.isReverse = isReverse
         c.removeBackground = removeBackground
         c.audioVolume = audioVolume
+        c.audioGainDb = audioGainDb
+        c.audioPan = audioPan
+        c.audioVolumeL = audioVolumeL
+        c.audioVolumeR = audioVolumeR
+        c.audioFadeIn = audioFadeIn
+        c.audioFadeOut = audioFadeOut
         c.isLockedForTemplate = isLockedForTemplate
         c.additionalFFmpegCommand = additionalFFmpegCommand
         c.endTransition = endTransition

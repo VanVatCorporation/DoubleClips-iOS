@@ -273,12 +273,18 @@ enum ClipCombiner {
 
         let m = left.copy()
         m.startTime = left.startTime
+        // the joined clip fades in like the first piece and out like the second
+        m.audioFadeOut = right.audioFadeOut
         m.trackIndex = left.trackIndex
 
         // Everything that is "how the clip looks" comes from the clip the person picked (the first one unless told otherwise).
         if fromRight {
             m.videoProperties = right.videoProperties
             m.isMute = right.isMute
+            m.audioGainDb = right.audioGainDb
+            m.audioPan = right.audioPan
+            m.audioVolumeL = right.audioVolumeL
+            m.audioVolumeR = right.audioVolumeR
             m.audioVolume = right.audioVolume
             m.blendMode = right.blendMode
             m.chromaKeys = right.chromaKeys
