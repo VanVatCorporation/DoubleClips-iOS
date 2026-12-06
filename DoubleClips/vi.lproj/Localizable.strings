@@ -710,6 +710,11 @@
 "Posting shares the file with \"anyone with the link\" (view only) and lists it in the Assets tab for everyone. You can restrict it any time from My assets, Drive or OpenEditz." = "Đăng sẽ chia sẻ tệp cho \"bất kỳ ai có đường liên kết\" (chỉ xem) và hiển thị trong tab Tài nguyên cho mọi người. Bạn có thể hạn chế bất cứ lúc nào trong Tài nguyên của tôi, Drive hoặc OpenEditz.";
 "Post" = "Đăng";
 "Posting…" = "Đang đăng…";
+"Full screen" = "Toàn màn hình";
+"Choose a folder from Files" = "Chọn thư mục từ Tệp";
+"That folder has no video, image or audio files." = "Thư mục này không có video, ảnh hay âm thanh nào.";
+"The server doesn't know folder assets yet. Update the OpenEditz server, then try again." = "Máy chủ chưa hỗ trợ tài nguyên dạng thư mục. Hãy cập nhật máy chủ OpenEditz rồi thử lại.";
+"%@ — %d / %d" = "%@ — %d / %d";
 "Uploading to OpenEditz…" = "Đang tải lên OpenEditz…";
 "Nothing here" = "Trống";
 "This effect file is too big." = "Tệp hiệu ứng này quá lớn.";

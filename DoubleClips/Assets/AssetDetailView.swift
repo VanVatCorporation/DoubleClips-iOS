@@ -43,9 +43,7 @@ struct AssetDetailView: View {
                 if let previewing {
                     AssetPreviewPane(target: previewing) { self.previewing = nil; previewingEntryID = nil }
                 } else {
-                    AssetPreviewImage(url: asset.previewUrl, kind: asset.kindValue)
-                        .aspectRatio(16.0 / 10.0, contentMode: .fit)
-                        .frame(maxWidth: .infinity)
+                    AssetCoverView(url: asset.previewUrl, kind: asset.kindValue)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                         .overlay {
                             // a video or an audio file can be played right here, with controls
