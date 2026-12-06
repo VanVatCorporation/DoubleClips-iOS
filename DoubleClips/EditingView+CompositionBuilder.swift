@@ -51,6 +51,7 @@ extension EditingView {
             var scrubSources: [ScrubSource] = []
             var audioVolumes: [AudioVolumeEntry] = []
             
+            let duckZones = AudioDuck.zones(in: timeline)
             for trackModel in timeline.tracks.sorted(by: { $0.timelineIndex < $1.timelineIndex }) {
                 /// Video lanes of this track (see the header). Reused whenever they are free.
                 var lanes: [AVMutableCompositionTrack] = []
@@ -247,7 +248,8 @@ extension EditingView {
                                 audioVolumes.append(AudioVolumeEntry(trackID: audioTrack.trackID, startTime: clip.startTime,
                                                                      duration: clip.duration, baseProperties: clip.videoProperties,
                                                                      keyframes: clip.keyframes,
-                                                                     fx: clip.hasAudioFx ? AudioFx.Segment(clip: clip) : nil))
+                                                                     fx: clip.hasAudioFx ? AudioFx.Segment(clip: clip) : nil,
+                                                                     duck: clip.audioDuck ? [] : AudioDuck.near(duckZones, from: Double(clip.startTime), to: Double(clip.startTime + clip.duration))))
                             }
                             // Same clips, same condition as the composition's audio: what scrubbing
                             // plays is exactly what playback would.

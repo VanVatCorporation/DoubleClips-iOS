@@ -28,10 +28,12 @@ extension EditingView {
         let keyframes: AnimatedProperty
         /// Gain, pan, left / right volume and fades (EditingView+AudioFx.swift), applied by the track's audio tap.
         var fx: AudioFx.Segment? = nil
+        /// The ducking zones that lower this clip (none for a clip that ducks others itself).
+        var duck: [AudioDuck.Zone] = []
         
         /// Plain volume 1 and nothing animated: this clip needs no instruction of its own.
         var isTrivial: Bool {
-            !keyframes.isAnimated(.volume) && abs(baseProperties.valueVolume - 1) < 0.0005
+            !keyframes.isAnimated(.volume) && abs(baseProperties.valueVolume - 1) < 0.0005 && duck.isEmpty
         }
     }
     
@@ -77,11 +79,12 @@ extension EditingView {
                 
                 for entry in list.sorted(by: { $0.startTime < $1.startTime }) where entry.duration > 0 {
                     func gain(at local: Float) -> Float {
-                        Self.gain(entry.baseProperties, entry.keyframes, clipStart: entry.startTime,
-                                  at: entry.startTime + local)
+                        let base = Self.gain(entry.baseProperties, entry.keyframes, clipStart: entry.startTime,
+                                             at: entry.startTime + local)
+                        return base * AudioDuck.factor(entry.duck, Double(entry.startTime + local))
                     }
                     
-                    guard entry.keyframes.isAnimated(.volume) else {
+                    guard entry.keyframes.isAnimated(.volume) || !entry.duck.isEmpty else {
                         let at = max(time(entry.startTime), lastEnd)
                         input.setVolume(gain(at: 0), at: at)
                         lastEnd = at
@@ -92,6 +95,12 @@ extension EditingView {
                     var points: [Float] = [0, entry.duration]
                     for key in entry.keyframes.keyframes where key.animates(.volume) && key.time > 0 && key.time < entry.duration {
                         points.append(key.time)
+                    }
+                    for zone in entry.duck {
+                        for edge in [zone.start - Double(AudioDuck.attack), zone.start, zone.end, zone.end + Double(AudioDuck.release)] {
+                            let local = Float(edge) - entry.startTime
+                            if local > 0, local < entry.duration { points.append(local) }
+                        }
                     }
                     points.sort()
                     let step = max(stepSeconds, entry.duration / Float(maxStepsPerClip))

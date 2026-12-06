@@ -269,6 +269,10 @@ extension EditingView.Clip {
         c.audioFadeOut = audioFadeOut
         c.audioPitchSemitones = audioPitchSemitones
         c.audioAdjustPitch = audioAdjustPitch
+        c.audioNormalize = audioNormalize
+        c.audioNormalizeDb = audioNormalizeDb
+        c.audioDuck = audioDuck
+        c.audioDuckDb = audioDuckDb
         c.isLockedForTemplate = isLockedForTemplate
         c.additionalFFmpegCommand = additionalFFmpegCommand
         c.endTransition = endTransition

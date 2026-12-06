@@ -17,6 +17,9 @@ extension EditingView {
         let onChanged: () -> Void
         @State private var dragBefore: Snap?
         @State private var confirmPitchKey = false
+        @State private var measuring = false
+        @State private var nothingToMeasure = false
+        let projectPath: String
 
         /// What one undo step puts back.
         struct Snap: Equatable {
@@ -25,6 +28,10 @@ extension EditingView {
             var fadeIn: Float
             var fadeOut: Float
             var adjust: Bool
+            var normalize: Bool
+            var normalizeDb: Float
+            var duck: Bool
+            var duckDb: Float
 
             init(_ clip: Clip) {
                 properties = clip.videoProperties
@@ -32,6 +39,10 @@ extension EditingView {
                 fadeIn = clip.audioFadeIn
                 fadeOut = clip.audioFadeOut
                 adjust = clip.audioAdjustPitch
+                normalize = clip.audioNormalize
+                normalizeDb = clip.audioNormalizeDb
+                duck = clip.audioDuck
+                duckDb = clip.audioDuckDb
             }
 
             func restore(_ clip: Clip) {
@@ -40,6 +51,10 @@ extension EditingView {
                 clip.audioFadeIn = fadeIn
                 clip.audioFadeOut = fadeOut
                 clip.audioAdjustPitch = adjust
+                clip.audioNormalize = normalize
+                clip.audioNormalizeDb = normalizeDb
+                clip.audioDuck = duck
+                clip.audioDuckDb = duckDb
             }
         }
 
@@ -74,6 +89,8 @@ extension EditingView {
                 Text(L("Off: speed does not change the pitch. On: faster is higher, slower is lower."))
                     .font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
                     .frame(maxWidth: .infinity, alignment: .leading)
+                normalizeBlock
+                duckBlock
                 Button(L("Reset audio effects")) { resetAll() }
                     .disabled(isDefault)
                     .frame(maxWidth: .infinity)
@@ -92,9 +109,88 @@ extension EditingView {
             }
         }
 
+        // MARK: normalize and ducking
+
+        private var normalizeBlock: some View {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(L("Normalize (peak)")).font(.system(size: 13)).foregroundColor(.white.opacity(0.85))
+                    Spacer()
+                    if measuring { ProgressView().scaleEffect(0.7) }
+                    Toggle("", isOn: Binding(get: { clip.audioNormalize }, set: { setNormalize($0) }))
+                        .labelsHidden().tint(Color.mdPrimary).disabled(measuring)
+                }
+                if clip.audioNormalize {
+                    Text(String(format: "%+.1f dB", clip.audioNormalizeDb))
+                        .font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
+                }
+                if nothingToMeasure {
+                    Text(L("Nothing to measure (no preview sound or silence)."))
+                        .font(.system(size: 11)).foregroundColor(.orange)
+                }
+            }
+        }
+
+        private func setNormalize(_ on: Bool) {
+            nothingToMeasure = false
+            let before = Snap(clip)
+            guard on != before.normalize else { return }
+            if !on {
+                var after = before
+                after.normalize = false
+                after.normalizeDb = 0
+                commit(before: before, after: after)
+                return
+            }
+            measuring = true
+            let url = clip.mediaURL(projectPath: projectPath)
+            let from = Double(clip.startClipTrim)
+            let seconds = clip.timeMap.sourceOffset(atLocal: Double(clip.duration))
+            DispatchQueue.global(qos: .userInitiated).async {
+                let db = AudioNormalize.measureGainDb(url: url, from: from, seconds: seconds)
+                DispatchQueue.main.async {
+                    measuring = false
+                    guard let db else { nothingToMeasure = true; return }
+                    var after = before
+                    after.normalize = true
+                    after.normalizeDb = db
+                    commit(before: before, after: after)
+                }
+            }
+        }
+
+        private var duckBlock: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(L("Duck other audio while this plays")).font(.system(size: 13)).foregroundColor(.white.opacity(0.85))
+                    Spacer()
+                    Toggle("", isOn: Binding(get: { clip.audioDuck }, set: { on in
+                        let before = Snap(clip); var after = before; after.duck = on; commit(before: before, after: after)
+                    })).labelsHidden().tint(Color.mdPrimary)
+                }
+                if clip.audioDuck {
+                    HStack(spacing: 6) {
+                        Text(L("Duck depth (dB)"))
+                            .font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
+                            .frame(width: 70, alignment: .leading)
+                        RulerSlider(value: Binding(get: { clip.audioDuckDb },
+                                                   set: { beginDrag(); clip.audioDuckDb = min(max((($0.isNaN ? 0 : $0) * 2).rounded() / 2, AudioDuck.depthRange.lowerBound), AudioDuck.depthRange.upperBound) }),
+                                    range: AudioDuck.depthRange, unitsPerTick: 0.5,
+                                    onEditingBegan: beginDrag, onEditingEnded: endDrag)
+                        NumberField(label: "", value: Binding(
+                            get: { clip.audioDuckDb },
+                            set: { v in beginDrag(); clip.audioDuckDb = min(max(v.isNaN ? 0 : v, AudioDuck.depthRange.lowerBound), AudioDuck.depthRange.upperBound); endDrag() }
+                        )) {}
+                        .frame(width: 64)
+                        Color.clear.frame(width: 30, height: 30)
+                    }
+                }
+            }
+        }
+
         private var isDefault: Bool {
             let v = clip.videoProperties
-            return v.valueAudioGain == 0 && v.valueAudioPan == 0 && v.valueAudioLeft == 1 && v.valueAudioRight == 1 && v.valueAudioPitch == 0
+            return !clip.audioNormalize && v.valueAudioGain == 0 && v.valueAudioPan == 0 && v.valueAudioLeft == 1 && v.valueAudioRight == 1 && v.valueAudioPitch == 0
                 && !AudioFx.channelsKeyed(clip) && !AudioFx.isKeyed(clip, .audioPitch) && clip.audioFadeIn <= 0 && clip.audioFadeOut <= 0
         }
 
