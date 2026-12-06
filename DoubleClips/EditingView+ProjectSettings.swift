@@ -8,8 +8,8 @@ import SwiftUI
 //   Advanced         hardware acceleration, export preset, export tune, stretch media to fit
 //   Preview Playback preview fps <-> playback speed, reverse playback, keep playing with chosen clip
 //   Thumbnail Preview audio bar width / gap
-// Left out on purpose: the last Android section, "Preview" (GPU preview / use proxy). iOS has one
-// rendering engine for preview and export, so there is nothing to switch.
+// Left out on purpose: the GPU preview switch of Android's "Preview" section (iOS has one rendering
+// engine for preview and export). "Use proxy clips" IS here (Advanced): ProxyMedia.swift / ProxyManager.
 //
 // Like Android, the encoding fields are applied when the panel closes; the playback and thumbnail
 // fields act live while typing / toggling. Fields that only FFmpeg exports use (CRF, preset, tune,
@@ -32,6 +32,7 @@ struct ProjectSettingsSheet: View {
     @State private var bitrate: String
     @State private var clipCap: String
     @State private var useHardwareAccel: Bool
+    @State private var useProxy: Bool
     @State private var preset: String
     @State private var tune: String
     @State private var stretch: Bool
@@ -68,6 +69,7 @@ struct ProjectSettingsSheet: View {
         _bitrate = State(initialValue: String(initial.bitrate))
         _clipCap = State(initialValue: String(initial.clipCap))
         _useHardwareAccel = State(initialValue: initial.useHardwareAccel)
+        _useProxy = State(initialValue: !initial.noProxyPreview)
         _preset = State(initialValue: initial.preset.lowercased())
         _tune = State(initialValue: initial.tune.lowercased())
         _stretch = State(initialValue: initial.isStretchToFull)
@@ -183,6 +185,10 @@ struct ProjectSettingsSheet: View {
             VStack(spacing: 0) {
                 SettingRow(icon: "cpu", label: "Hardware Acceleration") {
                     Toggle("", isOn: $useHardwareAccel).labelsHidden()
+                }
+                RowDivider()
+                SettingRow(icon: "speedometer", label: "Use proxy clips") {
+                    Toggle("", isOn: $useProxy).labelsHidden()
                 }
                 RowDivider()
                 SettingRow(icon: "hare", label: "Export preset") {
@@ -324,6 +330,7 @@ struct ProjectSettingsSheet: View {
         edited.bitrate = parse(bitrate, initial.bitrate, Constants.EXPORT_MIN_BITRATE_MBPS, Constants.EXPORT_MAX_BITRATE_MBPS)
         edited.clipCap = parse(clipCap, initial.clipCap, Constants.PROJECT_CLIP_CAP_MIN, Constants.PROJECT_CLIP_CAP_MAX)
         edited.useHardwareAccel = useHardwareAccel
+        edited.noProxyPreview = !useProxy
         edited.preset = preset
         edited.tune = tune
         edited.isStretchToFull = stretch
@@ -341,13 +348,14 @@ extension EditingView.VideoSettings {
         videoWidth == other.videoWidth && videoHeight == other.videoHeight
             && frameRate == other.frameRate && crf == other.crf && bitrate == other.bitrate
             && clipCap == other.clipCap && useHardwareAccel == other.useHardwareAccel
+            && noProxyPreview == other.noProxyPreview
             && preset.lowercased() == other.preset.lowercased()
             && tune.lowercased() == other.tune.lowercased()
             && isStretchToFull == other.isStretchToFull
     }
     
     /// Writes only the fields the panel owns into project.settings, keeping every other key in the
-    /// file as is (renderEngine, legacyPreview, useProxyPreview, anything a newer build added).
+    /// file as is (renderEngine, legacyPreview, anything a newer build added).
     func persistProjectEdits(projectPath: String) {
         let path = IOHelper.combinePath(projectPath, Constants.DEFAULT_VIDEO_SETTINGS_FILENAME)
         var dict: [String: Any] = [:]
@@ -365,6 +373,7 @@ extension EditingView.VideoSettings {
         dict["bitrate"] = bitrate
         dict["clipCap"] = clipCap
         dict["useHardwareAccel"] = useHardwareAccel
+        dict["noProxyPreview"] = noProxyPreview
         dict["preset"] = preset.lowercased()
         dict["tune"] = tune.lowercased()
         dict["isStretchToFull"] = isStretchToFull

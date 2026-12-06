@@ -39,6 +39,8 @@ struct EditingView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var hasLoadedProject = false
     @State private var loadNote: String?
+    /// "Process proxy clips on N clips?" (files, clips) while it is asked.
+    @State private var proxyPrompt: (files: Int, clips: Int)?
     @State private var autosaveWork: DispatchWorkItem?
     @State private var selectedToolbar: ToolbarMode = .default
     @State private var selectedTrackID: UUID?
@@ -737,6 +739,10 @@ struct EditingView: View {
                 ReverseManager.shared.syncAll()      // flagged clips without their reversed copy get it made
                 ConvertManager.shared.configure(projectPath: project.projectPath, timeline: timeline, onChanged: { rebuildPreview() })
                 ConvertManager.shared.syncAll()      // .mkv / .avi ... clips without their playable copy get it made
+                ProxyManager.shared.configure(projectPath: project.projectPath, timeline: timeline,
+                                              isEnabled: { !engine.settings.noProxyPreview },
+                                              onChanged: { rebuildPreview(markDirty: false) })
+                askAboutProxies()                    // "Use proxy clips" on and proxies missing (an imported project): ask first
             }
             if hasLoadedProject, !timeline.tracks.isEmpty, !isPreview { rebuildPreview(markDirty: false) }   // the Home preview has no canvas
         }
@@ -755,6 +761,12 @@ struct EditingView: View {
         }
         .onChange(of: scenePhase) { phase in
             if phase != .active { saveNow() }   // Android saves in onPause/onStop too
+        }
+        .alert("Process proxy clips?", isPresented: Binding(get: { proxyPrompt != nil }, set: { if !$0 { proxyPrompt = nil } })) {
+            Button("Process") { proxyPrompt = nil; ProxyManager.shared.processMissing() }
+            Button("Don't use proxy", role: .cancel) { proxyPrompt = nil; turnProxyOff() }
+        } message: {
+            Text(Lf("Proxy clips will be made for %d clip(s) so the preview plays smoothly. Without them \"Use proxy clips\" is turned off.", Int32(proxyPrompt?.clips ?? 0)))
         }
         .alert("Project recovered", isPresented: Binding(get: { loadNote != nil }, set: { if !$0 { loadNote = nil } })) {
             Button("OK", role: .cancel) { }
@@ -977,8 +989,31 @@ struct EditingView: View {
     /// rebuild so the preview canvas, ruler and gesture geometry follow resolution / fps / stretch.
     private func applyProjectSettings(_ edited: VideoSettings) {
         guard !edited.sameProjectFields(as: engine.settings) else { return }
+        let proxyChanged = edited.noProxyPreview != engine.settings.noProxyPreview
         engine.settings = edited
         edited.persistProjectEdits(projectPath: project.projectPath)
+        if proxyChanged {
+            if edited.noProxyPreview { ProxyManager.shared.stopAll() } else { askAboutProxies() }
+        }
+        if !timeline.tracks.isEmpty { rebuildPreview(markDirty: false) }
+    }
+    
+    /// "Use proxy clips" is on: when some video files have no proxy (a project that came from a ZIP, an Android/Desktop project, a first open)
+    /// ask whether to make them. Nothing starts without the answer.
+    private func askAboutProxies() {
+        guard !engine.settings.noProxyPreview else { return }
+        ProxyManager.shared.scan { files, clips in
+            if files > 0 { proxyPrompt = (files, clips) }
+        }
+    }
+    
+    /// The user declined the proxies: the switch goes off (project.settings too) and the preview plays the originals.
+    private func turnProxyOff() {
+        var edited = engine.settings
+        edited.noProxyPreview = true
+        engine.settings = edited
+        edited.persistProjectEdits(projectPath: project.projectPath)
+        ProxyManager.shared.stopAll()
         if !timeline.tracks.isEmpty { rebuildPreview(markDirty: false) }
     }
     
@@ -990,6 +1025,7 @@ struct EditingView: View {
         timeline.snapClipsToFrames(frameRate: projectFrameRate)
         timeline.objectWillChange.send()   // group outlines depend on the other clips too (a delete can leave a lone member)
         engine.rebuildComposition(from: timeline, projectDir: URL(fileURLWithPath: project.projectPath))
+        if !isPreview { ProxyManager.shared.syncNew() }      // a clip added now gets its proxy (the user already agreed)
         if markDirty { scheduleAutosave() }
     }
     

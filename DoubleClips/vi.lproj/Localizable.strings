@@ -918,3 +918,15 @@
 "Masks" = "Mặt nạ";
 "Custom FFmpeg command" = "Lệnh FFmpeg tùy chỉnh";
 "Combo animation" = "Hoạt ảnh kết hợp";
+
+/* Proxy clips */
+"Use proxy clips" = "Dùng clip proxy";
+"Proxy" = "Proxy";
+"Process proxy clips?" = "Xử lý clip proxy?";
+"Process" = "Xử lý";
+"Don't use proxy" = "Không dùng proxy";
+"Proxy clips will be made for %d clip(s) so the preview plays smoothly. Without them \"Use proxy clips\" is turned off." = "Sẽ tạo clip proxy cho %d clip để xem trước mượt hơn. Nếu không đồng ý, \"Dùng clip proxy\" sẽ được tắt.";
+"This file has no video." = "Tệp này không có video.";
+"This clip is too short." = "Clip này quá ngắn.";
+"The proxy can't be made." = "Không thể tạo proxy.";
+"The proxy came out wrong." = "Proxy tạo ra bị lỗi.";
