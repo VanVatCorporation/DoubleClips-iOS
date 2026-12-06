@@ -9,12 +9,17 @@ import VanVatDriveKit
 /// It appears for users who have not accepted yet and again for everyone whenever new terms are published.
 ///
 /// The view knows nothing about the app: it gets closures, so the Drive app and OpenEditz use this same file.
+/// OpenEditz's sign-in popup passes `onDecline`: a second button "Decline and sign out" (the user may refuse; the app then signs them out).
 struct TermsGateView: View {
     let status: LegalStatus
     let loadDocument: (_ key: String, _ lang: String?) async throws -> LegalDocument
     let accept: (_ versions: [String: String], _ lang: String) async throws -> LegalStatus
     let pageURL: (_ slug: String, _ lang: String?) -> URL
     let onAccepted: () async -> Void
+    /// Own subtitle (OpenEditz says "to use your OpenEditz account"); nil = the Van Vat Drive one.
+    var subtitle: String? = nil
+    /// Non-nil = the user may decline: a button answers "no" (OpenEditz signs them out). nil = no way out but accepting (the Drive popup).
+    var onDecline: (() async -> Void)? = nil
 
     @State private var doc: LegalDocument?
     @State private var lang: String?                     // nil = the device language
@@ -47,7 +52,7 @@ struct TermsGateView: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(tr("Terms of Service", "Điều khoản dịch vụ")).font(.title2.bold())
-                Text(tr("Please read and accept the Terms of Service and Privacy Policy to keep using Van Vat Drive.",
+                Text(subtitle ?? tr("Please read and accept the Terms of Service and Privacy Policy to keep using Van Vat Drive.",
                         "Vui lòng đọc và chấp nhận Điều khoản dịch vụ và Chính sách bảo mật để tiếp tục sử dụng Van Vat Drive."))
                     .font(.subheadline).foregroundStyle(.secondary)
             }
@@ -111,6 +116,13 @@ struct TermsGateView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .disabled(!checked || busy || doc == nil)
+            if let onDecline {
+                Button(role: .destructive) { Task { busy = true; await onDecline() } } label: {
+                    Text(tr("Decline and sign out", "Từ chối và đăng xuất")).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(busy)
+            }
         }
     }
 

@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 struct StorageView: View {
     @EnvironmentObject private var model: StorageModel
     @ObservedObject private var auth = AuthRepository.shared
+    /// The OpenEditz terms popup goes first; the Drive one waits (two popups cannot be on screen at once).
+    @ObservedObject private var openEditzTerms = OpenEditzTerms.shared
 
     @State private var showFolderAlert = false
     @State private var folderName = ""
@@ -30,7 +32,7 @@ struct StorageView: View {
             .task(id: auth.currentUser?.username) { await model.reload() }
             .refreshable { await model.reload() }
             // The Terms of Service popup: not dismissable, the only way on is accepting (the server records it).
-            .fullScreenCover(isPresented: Binding(get: { model.legalRequired != nil }, set: { _ in })) {
+            .fullScreenCover(isPresented: Binding(get: { model.legalRequired != nil && openEditzTerms.pending == nil }, set: { _ in })) {
                 if let legal = model.legalRequired {
                     TermsGateView(
                         status: legal,

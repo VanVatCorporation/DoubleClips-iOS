@@ -23,6 +23,7 @@ class AuthRepository: ObservableObject {
             case .success(let response):
                 if response.success, let user = response.user {
                     self?.cacheUser(user)
+                    self?.askTerms()
                     completion(.success(user))
                 } else {
                     let error = NSError(
@@ -46,6 +47,7 @@ class AuthRepository: ObservableObject {
             case .success(let response):
                 if response.success, let user = response.user {
                     self?.cacheUser(user)
+                    self?.askTerms()
                     completion(.success(user))
                 } else {
                     let error = NSError(
@@ -103,6 +105,7 @@ class AuthRepository: ObservableObject {
             case .success(let response):
                 if let user = response.user {
                     self?.cacheUser(user)
+                    self?.askTerms()
                     completion(.success(user))
                 } else {
                     self?.clearUser()
@@ -142,6 +145,12 @@ class AuthRepository: ObservableObject {
     
     private func cacheUser(_ user: User) {
         self.currentUser = user
+    }
+    
+    /// A user is signed in (login, Google login, or a restored session): if the account has not accepted the current OpenEditz
+    /// Terms of Service, the popup shows (OpenEditzTerms.swift). Not for registration: that is handled on the web.
+    private func askTerms() {
+        Task { await OpenEditzTerms.shared.ensureAccepted() }
     }
     
     private func clearUser() {
