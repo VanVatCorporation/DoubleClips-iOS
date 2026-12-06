@@ -302,6 +302,147 @@ final class DeleteTrackCommand: EditCommand {
     }
 }
 
+/// Moves several clips in ONE undo step (group drag, paste after a cut). Each clip goes to its own start time and track; tracks that
+/// do not exist yet (a paste may need rows below the timeline) are created, and removed again on undo.
+final class MoveClipsCommand: EditCommand {
+    struct Entry {
+        let clip: EditingView.Clip
+        let fromStart: Float
+        let toStart: Float
+        let fromTrack: Int
+        let toTrack: Int
+    }
+    
+    let timeline: EditingView.Timeline
+    let entries: [Entry]
+    private var createdTracks: [EditingView.Track] = []
+    
+    init(timeline: EditingView.Timeline, entries: [Entry]) {
+        self.timeline = timeline
+        self.entries = entries
+    }
+    
+    var description: String { "Move \(entries.count) Clips" }
+    
+    func execute() {
+        let needed = (entries.map { $0.toTrack }.max() ?? -1) + 1
+        while timeline.tracks.count < needed {
+            let t = EditingView.Track(timelineIndex: timeline.tracks.count)
+            timeline.tracks.append(t)
+            createdTracks.append(t)
+        }
+        apply(toEnd: true)
+    }
+    
+    func undo() {
+        apply(toEnd: false)
+        if !createdTracks.isEmpty {
+            let ids = Set(createdTracks.map { $0.id })
+            timeline.tracks.removeAll { ids.contains($0.id) && $0.clips.isEmpty }
+            createdTracks = []
+            timeline.reloadTrackIndex()
+        }
+    }
+    
+    private func apply(toEnd: Bool) {
+        for e in entries {
+            e.clip.startTime = toEnd ? e.toStart : e.fromStart
+            timeline.moveClip(e.clip, toTrackIndex: toEnd ? e.toTrack : e.fromTrack)
+        }
+        for t in timeline.tracks { t.sortClips() }
+        timeline.recalculateDuration()
+    }
+}
+
+/// Adds several clips in ONE undo step (paste). Tracks that do not exist yet are created, and removed again on undo.
+final class AddClipsCommand: EditCommand {
+    struct Entry {
+        let clip: EditingView.Clip
+        let trackIndex: Int
+    }
+    
+    let timeline: EditingView.Timeline
+    let entries: [Entry]
+    /// Called on undo so the caller can drop the removed clips from the selection.
+    var onUndo: (() -> Void)?
+    private var createdTracks: [EditingView.Track] = []
+    private var wasAdded = false
+    
+    init(timeline: EditingView.Timeline, entries: [Entry], onUndo: (() -> Void)? = nil) {
+        self.timeline = timeline
+        self.entries = entries
+        self.onUndo = onUndo
+    }
+    
+    var description: String { "Paste \(entries.count) Clips" }
+    
+    func execute() {
+        guard !wasAdded else { return }
+        let needed = (entries.map { $0.trackIndex }.max() ?? -1) + 1
+        while timeline.tracks.count < needed {
+            let t = EditingView.Track(timelineIndex: timeline.tracks.count)
+            timeline.tracks.append(t)
+            createdTracks.append(t)
+        }
+        for e in entries { timeline.tracks[e.trackIndex].addClip(e.clip) }
+        for t in timeline.tracks { t.sortClips() }
+        timeline.recalculateDuration()
+        wasAdded = true
+    }
+    
+    func undo() {
+        guard wasAdded else { return }
+        for e in entries {
+            if timeline.tracks.indices.contains(e.clip.trackIndex) { timeline.tracks[e.clip.trackIndex].removeClip(e.clip) }
+        }
+        if !createdTracks.isEmpty {
+            let ids = Set(createdTracks.map { $0.id })
+            timeline.tracks.removeAll { ids.contains($0.id) && $0.clips.isEmpty }
+            createdTracks = []
+            timeline.reloadTrackIndex()
+        }
+        timeline.recalculateDuration()
+        onUndo?()
+        wasAdded = false
+    }
+}
+
+/// Puts a whole track (duplicate / paste track) into the timeline at `index`, as one undo step. Undo takes the SAME track object
+/// out again; redo puts it back, so later commands that hold its clips still point at the right objects.
+final class InsertTrackCommand: EditCommand {
+    let timeline: EditingView.Timeline
+    let track: EditingView.Track
+    let index: Int
+    var onUndo: (() -> Void)?
+    private var wasInserted = false
+    
+    init(timeline: EditingView.Timeline, track: EditingView.Track, at index: Int, onUndo: (() -> Void)? = nil) {
+        self.timeline = timeline
+        self.track = track
+        self.index = index
+        self.onUndo = onUndo
+    }
+    
+    var description: String { "Insert Track \(index + 1)" }
+    
+    func execute() {
+        guard !wasInserted else { return }
+        timeline.tracks.insert(track, at: max(0, min(index, timeline.tracks.count)))
+        timeline.reloadTrackIndex()
+        timeline.recalculateDuration()
+        wasInserted = true
+    }
+    
+    func undo() {
+        guard wasInserted else { return }
+        onUndo?()
+        timeline.tracks.removeAll { $0.id == track.id }
+        timeline.reloadTrackIndex()
+        timeline.recalculateDuration()
+        wasInserted = false
+    }
+}
+
 /// Equivalent of BatchCommand.java — groups several commands so multi-select
 /// delete/clone undoes and redoes as one user-visible action.
 final class BatchCommand: EditCommand {

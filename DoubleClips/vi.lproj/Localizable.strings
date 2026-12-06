@@ -782,3 +782,8 @@
 
 "Delete track?" = "Xóa track?";
 "This track and all of its clips will be removed. You can undo this." = "Track này và tất cả clip trong đó sẽ bị xóa. Bạn có thể hoàn tác.";
+
+/* Clipboard */
+"Copy" = "Sao chép";
+"Paste" = "Dán";
+"Duplicate" = "Nhân đôi";

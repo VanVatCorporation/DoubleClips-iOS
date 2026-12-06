@@ -17,6 +17,10 @@ struct EditingView: View {
     @StateObject private var previewSession = PreviewEditSession()
     /// Ghost of the clip being long-press-dragged (nil = no drag). See EditingView+ClipDrag.swift.
     @State private var clipGhost: ClipGhost?
+    /// Group drag: the OTHER clips dragged together with `clipGhost` (the rest of a group / of a multi-selection).
+    @State private var groupGhosts: [ClipGhost] = []
+    /// What Cut wrote to the pasteboard: a paste of exactly that text moves the cut clips instead of copying them.
+    @State private var pendingCutPayload: String?
     /// Track reorder (EditingView+TrackReorder.swift): grips shown / the track being dragged.
     /// The clip (A) whose end transition the transition panel is editing.
     @State private var transitionClipID: UUID?
@@ -427,7 +431,7 @@ struct EditingView: View {
                                                     rowWidth: trackContentWidth,
                                                     timeline: timeline,
                                                     currentTime: Float(engine.currentTime),
-                                                    draggingClipID: clipGhost?.clip.id,
+                                                    draggingClipIDs: draggingClipIDs,
                                                     media: ClipMediaContext(projectPath: project.projectPath,
                                                                             scrollOffset: timelineScrollOffset,
                                                                             viewportWidth: geo.size.width - Constants.TRACK_LABEL_WIDTH,
@@ -466,6 +470,13 @@ struct EditingView: View {
                                         .overlay(alignment: .topLeading) {
                                             if let ghost = clipGhost {
                                                 ClipGhostView(ghost: ghost, pps: effectivePPS,
+                                                              media: ClipMediaContext(projectPath: project.projectPath,
+                                                                                      scrollOffset: timelineScrollOffset,
+                                                                                      viewportWidth: geo.size.width - Constants.TRACK_LABEL_WIDTH,
+                                                                                      centerOffset: centerOffset))
+                                            }
+                                            ForEach(Array(groupGhosts.enumerated()), id: \.offset) { _, companion in
+                                                ClipGhostView(ghost: companion, pps: effectivePPS,
                                                               media: ClipMediaContext(projectPath: project.projectPath,
                                                                                       scrollOffset: timelineScrollOffset,
                                                                                       viewportWidth: geo.size.width - Constants.TRACK_LABEL_WIDTH,
@@ -533,13 +544,17 @@ struct EditingView: View {
                                     DefaultToolbarView(
                                         onAddTrack: { addTrack() },
                                         onSplit: { splitAtPlayhead() },
-                                        onFiles: { openProjectFiles() }
+                                        onFiles: { openProjectFiles() },
+                                        onPaste: { pasteFromClipboard() }
                                     )
                                 case .clip:
                                     ClipToolbarView(
                                         onDelete: { deleteSelectedClip() },
                                         onSplit: { splitSelectedClip() },
                                         onClone: { cloneSelectedClip() },
+                                        onCopy: { copySelection() },
+                                        onCut: { cutSelection() },
+                                        onPaste: { pasteFromClipboard() },
                                         onEdit: { openClipEditor() },
                                         onMask: { openMaskEditor() },
                                         onBlend: { openBlendEditor() },
@@ -559,7 +574,10 @@ struct EditingView: View {
                                         onAddText: { addTextClip() },
                                         onAddEffect: { addEffectClip() },
                                         onSelectAll: { selectAllInTrack() },
-                                        onAutoSnap: { autoSnapTrack() }
+                                        onAutoSnap: { autoSnapTrack() },
+                                        onCopy: { copySelection() },
+                                        onPaste: { pasteFromClipboard() },
+                                        onDuplicate: { duplicateSelectedTrack() }
                                     )
                                 case .clips:
                                     ClipsToolbarView(
@@ -569,6 +587,9 @@ struct EditingView: View {
                                         onUngroup: { ungroupSelectedClips() },
                                         onDelete: { deleteSelectedClips() },
                                         onClone: { cloneSelectedClips() },
+                                        onCopy: { copySelection() },
+                                        onCut: { cutSelection() },
+                                        onPaste: { pasteFromClipboard() },
                                         onMultiToggle: { toggleMultiSelect() },
                                         onAllKeyframe: { applyKeyframesToAllClips(selectedOnly: true) },
                                         onRestate: { restateSelectedClips() }
@@ -925,6 +946,7 @@ struct EditingView: View {
             }
             engine.pause()                      // Android: stopPlayback when a clip drag starts
             clipGhost = ghost
+            groupGhosts = dragCompanions(for: ghost.clip)
             return true
             
         case .moved:
@@ -933,8 +955,9 @@ struct EditingView: View {
                 return true
             }
             guard let ghost = clipGhost else { return false }
-            clipGhost = ClipGhostMath.moved(ghost, to: point, timeline: timeline, centerOffset: centerOffset,
-                                            pps: pps, currentTime: Float(engine.currentTime))
+            let placed = placeGhosts(ghost, at: point, centerOffset: centerOffset, pps: pps)
+            clipGhost = placed.anchor
+            groupGhosts = placed.companions
             return true
             
         case .ended:
@@ -944,13 +967,18 @@ struct EditingView: View {
                 return true
             }
             guard let ghost = clipGhost else { return false }
-            let final = ClipGhostMath.moved(ghost, to: point, timeline: timeline, centerOffset: centerOffset,
-                                            pps: pps, currentTime: Float(engine.currentTime))
-            if ClipGhostMath.commit(final, timeline: timeline, commandManager: commandManager,
-                                    frameRate: projectFrameRate) {
-                rebuildPreview()
+            let final = placeGhosts(ghost, at: point, centerOffset: centerOffset, pps: pps)
+            let moved: Bool
+            if final.companions.isEmpty {
+                moved = ClipGhostMath.commit(final.anchor, timeline: timeline, commandManager: commandManager,
+                                             frameRate: projectFrameRate)
+            } else {
+                moved = ClipGhostMath.commitGroup(anchor: final.anchor, companions: final.companions, timeline: timeline,
+                                                  commandManager: commandManager, frameRate: projectFrameRate)
             }
+            if moved { rebuildPreview() }
             clipGhost = nil
+            groupGhosts = []
             return true
             
         case .cancelled:
@@ -959,8 +987,50 @@ struct EditingView: View {
                 return true
             }
             clipGhost = nil                     // nothing was ever applied to the clip
+            groupGhosts = []
             return true
         }
+    }
+    
+    /// Everything that is drawn as a ghost right now: its real block stays in layout but invisible.
+    private var draggingClipIDs: Set<UUID> {
+        guard let g = clipGhost else { return [] }
+        return Set([g.clip.id] + groupGhosts.map { $0.clip.id })
+    }
+    
+    /// Group drag (Desktop: activeDrag.members). Grabbing a member of a multi-selection drags the whole selection; grabbing one
+    /// member of a group takes the whole group (and selects it). Any other clip drags alone, as before.
+    private func dragCompanions(for anchor: EditingView.Clip) -> [ClipGhost] {
+        let all = allClips()
+        var members: [EditingView.Clip]
+        if isMultiSelectMode && selectedClipIDs.count > 1 && selectedClipIDs.contains(anchor.id) {
+            members = all.filter { selectedClipIDs.contains($0.id) }
+        } else {
+            members = ClipGrouping.membersOf(anchor, in: all, idOf: { $0.groupId })
+            if members.count > 1 {
+                isMultiSelectMode = true
+                selectedClipID = nil
+                selectedTrackID = nil
+                selectedClipIDs = Set(members.map { $0.id })
+                updateToolbarState()
+            }
+        }
+        return members.filter { $0.id != anchor.id }.map {
+            ClipGhost(clip: $0, grabOffsetX: 0, initialStartTime: $0.startTime, initialTrackIndex: $0.trackIndex,
+                      startTime: $0.startTime, trackIndex: $0.trackIndex)
+        }
+    }
+    
+    /// The grabbed ghost goes where the finger is (snapping to the playhead and to clips that are NOT part of the drag);
+    /// the companions follow it by the same time and track delta.
+    private func placeGhosts(_ ghost: ClipGhost, at point: CGPoint, centerOffset: CGFloat,
+                             pps: CGFloat) -> (anchor: ClipGhost, companions: [ClipGhost]) {
+        let excluded = Set(groupGhosts.map { $0.clip.id })
+        let anchor = ClipGhostMath.moved(ghost, to: point, timeline: timeline, centerOffset: centerOffset, pps: pps,
+                                         currentTime: Float(engine.currentTime), excluding: excluded)
+        if groupGhosts.isEmpty { return (anchor, []) }
+        let result = ClipGhostMath.groupMoved(anchor: anchor, companions: groupGhosts, trackCount: timeline.tracks.count)
+        return (anchor: result.0, companions: result.1)
     }
     
     // MARK: - Marquee (Android: beginMarquee / updateMarquee / endMarquee)
@@ -1387,6 +1457,200 @@ struct EditingView: View {
         rebuildPreview()
     }
     
+    // MARK: - Clipboard: copy / cut / paste / duplicate track (Desktop: handleCopy / handleCut / handlePaste / pasteTrack)
+    //
+    // Copy writes the selected clips to the pasteboard as a JSON ARRAY of clips (the same format Desktop and Android write; with no
+    // clip selected, the selected track as one track object). Cut writes the same and dims the clips: they are only MOVED when pasted.
+    // Paste puts the group at the playhead keeping its layout (gaps in time, spacing between tracks): the earliest pasted clip starts
+    // at the playhead (right after the selection when the playhead sits on its start), the topmost clip goes on the topmost selected
+    // track (or the selected track, else its own track). Missing tracks are created. One undo step each.
+    
+    private var selectedTrack: EditingView.Track? {
+        guard let id = selectedTrackID else { return nil }
+        return timeline.tracks.first(where: { $0.id == id })
+    }
+    
+    /// The selected clips (single or multi) in timeline order: track, then start time.
+    private func orderedSelectionClips() -> [EditingView.Clip] {
+        let ids: Set<UUID> = selectedClipID.map { Set([$0]) } ?? selectedClipIDs
+        return allClips().filter { ids.contains($0.id) }.sorted { ($0.trackIndex, $0.startTime) < ($1.trackIndex, $1.startTime) }
+    }
+    
+    private func writePasteboard<T: Encodable>(_ value: T) -> String? {
+        guard let data = try? JSONEncoder().encode(value), let json = String(data: data, encoding: .utf8) else { return nil }
+        UIPasteboard.general.string = json
+        return json
+    }
+    
+    private func copySelection() {
+        let clips = orderedSelectionClips()
+        if !clips.isEmpty {
+            cancelPendingCut()                  // a new copy replaces the cut
+            _ = writePasteboard(clips)
+        } else if let track = selectedTrack {
+            cancelPendingCut()
+            _ = writePasteboard(track)
+        }
+    }
+    
+    private func cutSelection() {
+        let clips = orderedSelectionClips()
+        guard !clips.isEmpty else { return }
+        cancelPendingCut()
+        guard let json = writePasteboard(clips) else { return }
+        pendingCutPayload = json
+        for c in clips { c.isCutPending = true }
+    }
+    
+    private func cancelPendingCut() {
+        for c in allClips() where c.isCutPending { c.isCutPending = false }
+        pendingCutPayload = nil
+    }
+    
+    private func pasteFromClipboard() {
+        guard let text = UIPasteboard.general.string, let data = text.data(using: .utf8) else { return }
+        let cutClips = allClips().filter { $0.isCutPending }
+        if !cutClips.isEmpty {
+            if text == pendingCutPayload { pasteCut(cutClips); return }     // moves the cut clips
+            cancelPendingCut()                  // the pasteboard moved on: a normal paste
+        }
+        guard let root = try? JSONSerialization.jsonObject(with: data) else { return }   // not JSON: ignored
+        if let obj = root as? [String: Any], obj["clips"] != nil, obj["type"] == nil {
+            pasteTrack(data)
+            return
+        }
+        var pasted: [EditingView.Clip] = []
+        if root is [Any] {
+            pasted = (try? JSONDecoder().decode([EditingView.Clip].self, from: data)) ?? []
+        } else if let one = try? JSONDecoder().decode(EditingView.Clip.self, from: data) {
+            pasted = [one]
+        }
+        guard !pasted.isEmpty else { return }
+        pasteClips(pasted)
+    }
+    
+    /// A clip read from the pasteboard may come from another project or platform: derive what a loaded clip needs.
+    private func prepareForPaste(_ clips: [EditingView.Clip]) {
+        for c in clips where c.originalDuration <= 0 {
+            c.originalDuration = c.startClipTrim + c.duration + c.endClipTrim
+        }
+        // The copies form their own groups: they never join the groups of the originals.
+        ClipGrouping.remapForCopy(clips, idOf: { $0.groupId }, setId: { $0.groupId = $1 })
+    }
+    
+    private func pasteClips(_ pasted: [EditingView.Clip]) {
+        prepareForPaste(pasted)
+        let plan = computePastePlan(pasted)
+        var entries: [AddClipsCommand.Entry] = []
+        for c in pasted {
+            let newTrack = max(0, c.trackIndex + plan.trackShift)
+            let newStart = max(0, c.startTime + plan.timeShift)
+            let shift = newStart - c.startTime
+            if c.endTransition != nil {         // keep its settings, move it along with the clip
+                c.endTransition?.trackIndex = newTrack
+                c.endTransition?.startTime += shift
+            }
+            c.startTime = newStart
+            c.trackIndex = newTrack
+            entries.append(AddClipsCommand.Entry(clip: c, trackIndex: newTrack))
+        }
+        let ids = Set(pasted.map { $0.id })
+        commandManager.execute(AddClipsCommand(timeline: timeline, entries: entries, onUndo: {
+            if let cid = selectedClipID, ids.contains(cid) { selectedClipID = nil }
+            selectedClipIDs.subtract(ids)
+            updateToolbarState()
+        }))
+        selectAfterPaste(pasted)
+        timeline.recalculateDuration()
+        rebuildPreview()
+    }
+    
+    /// Paste after a cut: the SAME clips are moved to the paste position (keeping their identity and settings) instead of being
+    /// copied and the old ones deleted. The cut is then used up: pasting again inserts copies as usual.
+    private func pasteCut(_ group: [EditingView.Clip]) {
+        let ordered = group.sorted { ($0.trackIndex, $0.startTime) < ($1.trackIndex, $1.startTime) }
+        let plan = computePastePlan(ordered, ignoring: Set(ordered.map { $0.id }))
+        let entries = ordered.map {
+            MoveClipsCommand.Entry(clip: $0, fromStart: $0.startTime, toStart: max(0, $0.startTime + plan.timeShift),
+                                   fromTrack: $0.trackIndex, toTrack: max(0, $0.trackIndex + plan.trackShift))
+        }
+        let nothingChanges = entries.allSatisfy { abs($0.toStart - $0.fromStart) < 1e-6 && $0.toTrack == $0.fromTrack }
+        cancelPendingCut()
+        guard !nothingChanges else { return }
+        commandManager.execute(MoveClipsCommand(timeline: timeline, entries: entries))
+        selectAfterPaste(ordered)
+        timeline.recalculateDuration()
+        rebuildPreview()
+    }
+    
+    /// Where a pasted (or cut-and-pasted) group lands — Desktop's computePastePlan.
+    /// - Parameter ignoring: clips that must not count as "the selection" (the cut clips, which are about to move).
+    private func computePastePlan(_ group: [EditingView.Clip], ignoring: Set<UUID> = []) -> (timeShift: Float, trackShift: Int) {
+        let groupMinStart = group.map { $0.startTime }.min() ?? 0
+        let groupMinTrack = max(0, group.map { $0.trackIndex }.min() ?? 0)
+        let current = Float(engine.currentTime)
+        var anchorStart = max(0, current)
+        var baseTrack = groupMinTrack
+        let selection = orderedSelectionClips().filter { !ignoring.contains($0.id) }
+        if !selection.isEmpty {
+            baseTrack = selection.map { $0.trackIndex }.min() ?? baseTrack
+            let selMinStart = selection.map { $0.startTime }.min() ?? 0
+            let selMaxEnd = selection.map { $0.startTime + $0.duration }.max() ?? 0
+            if abs(current - selMinStart) < 0.001 { anchorStart = selMaxEnd }
+        } else if let track = selectedTrack {
+            baseTrack = track.timelineIndex     // a track is selected, no clip: paste onto that track
+        }
+        return ClipGroupMath.planPaste(groupMinStart: groupMinStart, groupMinTrack: groupMinTrack,
+                                       anchorStart: anchorStart, baseTrack: baseTrack)
+    }
+    
+    /// The pasted clips become the selection (one clip: a normal selection with its own toolbar).
+    private func selectAfterPaste(_ clips: [EditingView.Clip]) {
+        selectedTrackID = nil
+        if clips.count == 1 {
+            isMultiSelectMode = false
+            selectedClipIDs = []
+            selectedClipID = clips[0].id
+        } else {
+            isMultiSelectMode = true
+            selectedClipID = nil
+            selectedClipIDs = Set(clips.map { $0.id })
+        }
+        updateToolbarState()
+    }
+    
+    /// A copied track goes right below the selected track (or at the end); one undo step.
+    private func pasteTrack(_ data: Data) {
+        guard let copy = try? JSONDecoder().decode(EditingView.Track.self, from: data) else { return }
+        insertTrackCopy(copy)
+    }
+    
+    /// Duplicate track: a deep copy of the selected track (new clips, groups of its own) right below it.
+    private func duplicateSelectedTrack() {
+        guard let track = selectedTrack,
+              let data = try? JSONEncoder().encode(track),
+              let copy = try? JSONDecoder().decode(EditingView.Track.self, from: data) else { return }
+        insertTrackCopy(copy)
+    }
+    
+    private func insertTrackCopy(_ copy: EditingView.Track) {
+        prepareForPaste(copy.clips)
+        var at = timeline.tracks.count
+        if let sel = selectedTrack, let i = timeline.tracks.firstIndex(where: { $0.id == sel.id }) { at = i + 1 }
+        let copyID = copy.id
+        commandManager.execute(InsertTrackCommand(timeline: timeline, track: copy, at: at, onUndo: {
+            if selectedTrackID == copyID { selectedTrackID = nil }
+            updateToolbarState()
+        }))
+        selectedTrackID = copy.id
+        selectedClipID = nil
+        selectedClipIDs = []
+        isMultiSelectMode = false
+        updateToolbarState()
+        timeline.recalculateDuration()
+        rebuildPreview()
+    }
+    
     // MARK: - Default / Track Toolbar Actions
     
     /// "Cut" on the Default toolbar and "Cut" on the Track toolbar both call this — Android
@@ -1768,7 +2032,7 @@ private struct TrackRowView: View {
     var currentTime: Float
     var trackRowHeight: CGFloat = Constants.TRACK_HEIGHT
     /// The clip whose ghost is being dragged: its real block is hidden meanwhile (Android: INVISIBLE).
-    var draggingClipID: UUID? = nil
+    var draggingClipIDs: Set<UUID> = []
     /// Project path + scroll window: lets each block build only the thumbnails/bars on screen.
     var media: ClipMediaContext = .empty
     /// Project frame rate: a trim handle drag ends on whole frames. 0 = no snapping.
@@ -1804,7 +2068,7 @@ private struct TrackRowView: View {
                     timeline: timeline,
                     isSelected: selectedClipID == clip.id,
                     isMultiSelected: selectedClipIDs.contains(clip.id),
-                    isGhostSource: draggingClipID == clip.id,
+                    isGhostSource: draggingClipIDs.contains(clip.id),
                     media: media,
                     frameRate: frameRate,
                     pps: pps,
@@ -2058,7 +2322,7 @@ private struct ClipBlockView: View {
         .clipped()
         // No drag gesture here on purpose: a plain touch on a clip is a tap (select) or the start of a
         // timeline scrub. Moving a clip is a long-press + ghost, handled at the scroll-view level.
-        .opacity(isGhostSource ? 0 : 1)
+        .opacity(isGhostSource ? 0 : (clip.isCutPending ? 0.4 : 1))   // a pending Cut waits dimmed until it is pasted
     }
 }
 
@@ -2137,11 +2401,13 @@ private struct DefaultToolbarView: View {
     var onAddTrack: () -> Void = {}
     var onSplit: () -> Void = {}
     var onFiles: () -> Void = {}
+    var onPaste: () -> Void = {}
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
                 ToolbarButton(icon: "rectangle.stack.badge.plus", label: "Add Track") { onAddTrack() }
                 ToolbarButton(icon: "scissors", label: "Cut") { onSplit() }
+                ToolbarButton(icon: "doc.on.clipboard", label: "Paste") { onPaste() }
                 ToolbarButton(icon: "folder", label: "Files") { onFiles() }
                 ToolbarButton(icon: "square.and.arrow.down", label: "Import") {}
             }
@@ -2157,6 +2423,9 @@ private struct ClipToolbarView: View {
     var onDelete: () -> Void = {}
     var onSplit: () -> Void = {}
     var onClone: () -> Void = {}
+    var onCopy: () -> Void = {}
+    var onCut: () -> Void = {}
+    var onPaste: () -> Void = {}
     var onEdit: () -> Void = {}
     var onMask: () -> Void = {}
     var onBlend: () -> Void = {}
@@ -2173,6 +2442,9 @@ private struct ClipToolbarView: View {
                 ToolbarButton(icon: "trash", label: "Delete") { onDelete() }
                 ToolbarButton(icon: "scissors", label: "Split") { onSplit() }
                 ToolbarButton(icon: "doc.on.doc", label: "Clone") { onClone() }
+                ToolbarButton(icon: "square.on.square", label: "Copy") { onCopy() }
+                ToolbarButton(icon: "scissors", label: "Cut") { onCut() }
+                ToolbarButton(icon: "doc.on.clipboard", label: "Paste") { onPaste() }
                 ToolbarButton(icon: "pencil.and.outline", label: "Edit") { onEdit() }
                 ToolbarButton(icon: "theatermasks", label: "Mask") { onMask() }
                 ToolbarButton(icon: "square.stack.3d.up", label: "Blend") { onBlend() }
@@ -2202,6 +2474,9 @@ private struct TrackToolbarView: View {
     var onAddEffect: () -> Void = {}
     var onSelectAll: () -> Void = {}
     var onAutoSnap: () -> Void = {}
+    var onCopy: () -> Void = {}
+    var onPaste: () -> Void = {}
+    var onDuplicate: () -> Void = {}
     
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -2213,6 +2488,9 @@ private struct TrackToolbarView: View {
                 ToolbarButton(icon: "wand.and.stars", label: "Effect") { onAddEffect() }
                 ToolbarButton(icon: "checklist", label: "Select All") { onSelectAll() }
                 ToolbarButton(icon: "arrow.left.and.line.vertical.and.arrow.right", label: "Auto-snap") { onAutoSnap() }
+                ToolbarButton(icon: "square.on.square", label: "Copy") { onCopy() }
+                ToolbarButton(icon: "doc.on.clipboard", label: "Paste") { onPaste() }
+                ToolbarButton(icon: "plus.square.on.square", label: "Duplicate") { onDuplicate() }
             }
             .padding(.horizontal, 4)
         }
@@ -2230,6 +2508,9 @@ private struct ClipsToolbarView: View {
     var onUngroup: () -> Void = {}
     var onDelete: () -> Void = {}
     var onClone: () -> Void = {}
+    var onCopy: () -> Void = {}
+    var onCut: () -> Void = {}
+    var onPaste: () -> Void = {}
     var onMultiToggle: () -> Void = {}
     var onAllKeyframe: () -> Void = {}
     var onRestate: () -> Void = {}
@@ -2238,6 +2519,9 @@ private struct ClipsToolbarView: View {
             HStack(spacing: 0) {
                 ToolbarButton(icon: "trash", label: "Delete") { onDelete() }
                 ToolbarButton(icon: "doc.on.doc", label: "Clone") { onClone() }
+                ToolbarButton(icon: "square.on.square", label: "Copy") { onCopy() }
+                ToolbarButton(icon: "scissors", label: "Cut") { onCut() }
+                ToolbarButton(icon: "doc.on.clipboard", label: "Paste") { onPaste() }
                 ToolbarButton(icon: "link", label: "Group", enabled: canGroup) { onGroup() }
                 ToolbarButton(icon: "link", label: "Ungroup", slashed: true, enabled: canUngroup) { onUngroup() }
                 ToolbarButton(icon: "arrow.triangle.merge", label: "AllKey") { onAllKeyframe() }

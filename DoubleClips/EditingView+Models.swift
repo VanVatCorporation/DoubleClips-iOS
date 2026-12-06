@@ -145,6 +145,8 @@ extension EditingView {
         /// they clone and delete together. A group needs two or more members, an id nobody else shares means "not grouped"
         /// (see ClipGrouping). Not the same thing as `templateGroup`.
         @Published var groupId: String?
+        /// Not saved: set while this clip waits to be moved by a paste (Cut). The block is drawn dimmed meanwhile.
+        @Published var isCutPending = false
         /// iOS addition (EditingView+Blend.swift): how the clip mixes with what is drawn below it.
         @Published var blendMode: ClipBlendMode = .normal
         /// The "Background" panel's chroma keys (EditingView+ChromaKey.swift): colours made transparent so what is behind the clip shows
