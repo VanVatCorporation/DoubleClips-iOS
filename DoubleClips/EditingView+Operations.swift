@@ -203,8 +203,10 @@ extension EditingView.Clip {
         let oldStartTrim = startClipTrim
         let oldEndTrim = endClipTrim
         let oldDuration = duration
-        // Where in the source the cut falls: the trim plus what the speed has consumed by then (= `local` at speed 1).
-        let sourceAtCut = oldStartTrim + Float(timeMap.sourceOffset(atLocal: Double(local)))
+        // How much source the speed has consumed by the cut (= `local` at speed 1).
+        let consumed = Float(timeMap.sourceOffset(atLocal: Double(local)))
+        // A reversed video plays its used range backwards: its left edge is the source's END (Android's ClipSplitMath does the same).
+        let backwards = type == .video && isReverse
         // Clips decoded from partial JSON can have originalDuration == 0; derive it instead.
         let base = originalDuration > 0 ? originalDuration : (oldStartTrim + duration + oldEndTrim)
         
@@ -212,14 +214,24 @@ extension EditingView.Clip {
         secondary.startTime = currentGlobalTime
         secondary.originalDuration = base
         
-        // Primary (left) half
         originalDuration = base
-        endClipTrim = base - sourceAtCut
+        if backwards {
+            // Where in the source the cut falls, counted down from the used end. The LEFT half plays the source's later part (it keeps
+            // the end trim and now starts at the cut); the right half plays what lies before the cut.
+            let cutInSource = (base - oldEndTrim) - consumed
+            startClipTrim = cutInSource
+            secondary.startClipTrim = oldStartTrim
+            secondary.endClipTrim = base - cutInSource
+        } else {
+            // Where in the source the cut falls: the trim plus what the speed has consumed by then.
+            let sourceAtCut = oldStartTrim + consumed
+            // Primary (left) half
+            endClipTrim = base - sourceAtCut
+            // Secondary (right) half
+            secondary.startClipTrim = sourceAtCut
+            secondary.endClipTrim = oldEndTrim
+        }
         duration = local
-        
-        // Secondary (right) half
-        secondary.startClipTrim = sourceAtCut
-        secondary.endClipTrim = oldEndTrim
         secondary.duration = oldDuration - local
         
         // The effect window of the clip's own effect is cut with the clip.

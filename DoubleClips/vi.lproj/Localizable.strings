@@ -883,3 +883,32 @@
 "This folder is empty.\nTap + to import files here." = "Thư mục này trống.\nChạm + để nhập tệp vào đây.";
 "Use this folder" = "Dùng thư mục này";
 "“%@” was added to the files of “%@” (%lld files)." = "Đã thêm “%@” vào tệp của “%@” (%lld tệp).";
+
+/* Join clips (ClipCombiner) */
+"Join" = "Nối";
+"Only video, audio and image clips can be joined." = "Chỉ nối được clip video, âm thanh và ảnh.";
+"The two clips are on different tracks." = "Hai clip nằm trên các track khác nhau.";
+"The two clips are not the same kind of clip." = "Hai clip không cùng loại.";
+"The two clips come from different files." = "Hai clip đến từ các tệp khác nhau.";
+"One clip is reversed and the other is not." = "Một clip bị đảo ngược còn clip kia thì không.";
+"Some footage between the two clips was cut out, and joining them would bring it back." = "Một đoạn giữa hai clip đã bị cắt bỏ, nối lại sẽ làm đoạn đó hiện về.";
+"The two clips don't touch on the timeline." = "Hai clip không liền nhau trên dòng thời gian.";
+"There is a transition between the two clips. Remove it to join them." = "Giữa hai clip có chuyển cảnh. Hãy xóa nó rồi nối.";
+"Select exactly two clips to join." = "Hãy chọn đúng hai clip để nối.";
+"These clips can't be joined" = "Không nối được các clip này";
+"The two clips look different" = "Hai clip có giao diện khác nhau";
+"These differ where the two clips meet:" = "Những điểm khác nhau tại chỗ hai clip gặp nhau:";
+"Which look should the joined clip have?" = "Clip sau khi nối nên theo giao diện nào?";
+"Use the first clip" = "Theo clip thứ nhất";
+"Use the second clip" = "Theo clip thứ hai";
+"Hold at the cut" = "Giữ nguyên đến điểm cắt";
+"The joined clip would run into the next clip." = "Clip sau khi nối sẽ đè lên clip kế tiếp.";
+"Only things that can be keyframed (position, scale, opacity, volume, speed...) can be held." = "Chỉ giữ được những thứ có thể tạo keyframe (vị trí, tỉ lệ, độ mờ, âm lượng, tốc độ...).";
+"Pos X" = "Vị trí X";
+"Pos Y" = "Vị trí Y";
+"Mute" = "Tắt tiếng";
+"Clip volume" = "Âm lượng clip";
+"Blend mode" = "Chế độ hòa trộn";
+"Masks" = "Mặt nạ";
+"Custom FFmpeg command" = "Lệnh FFmpeg tùy chỉnh";
+"Combo animation" = "Hoạt ảnh kết hợp";
