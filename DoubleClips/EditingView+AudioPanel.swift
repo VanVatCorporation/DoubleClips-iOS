@@ -16,17 +16,19 @@ extension EditingView {
 
         /// The six values, in the units the rows show.
         struct Values: Equatable {
-            var gainDb: Float, pan: Float, left: Float, right: Float, fadeIn: Float, fadeOut: Float
+            var gainDb: Float, pan: Float, left: Float, right: Float, fadeIn: Float, fadeOut: Float, pitch: Float, adjust: Bool
 
-            static let defaults = Values(gainDb: 0, pan: 0, left: 100, right: 100, fadeIn: 0, fadeOut: 0)
+            static let defaults = Values(gainDb: 0, pan: 0, left: 100, right: 100, fadeIn: 0, fadeOut: 0, pitch: 0, adjust: false)
 
-            init(gainDb: Float, pan: Float, left: Float, right: Float, fadeIn: Float, fadeOut: Float) {
+            init(gainDb: Float, pan: Float, left: Float, right: Float, fadeIn: Float, fadeOut: Float, pitch: Float, adjust: Bool) {
+                self.pitch = pitch; self.adjust = adjust
                 self.gainDb = gainDb; self.pan = pan; self.left = left; self.right = right; self.fadeIn = fadeIn; self.fadeOut = fadeOut
             }
 
             init(_ clip: Clip) {
                 self.init(gainDb: clip.audioGainDb, pan: clip.audioPan * 100, left: clip.audioVolumeL * 100,
-                          right: clip.audioVolumeR * 100, fadeIn: clip.audioFadeIn, fadeOut: clip.audioFadeOut)
+                          right: clip.audioVolumeR * 100, fadeIn: clip.audioFadeIn, fadeOut: clip.audioFadeOut,
+                          pitch: clip.audioPitchSemitones, adjust: clip.audioAdjustPitch)
             }
 
             func apply(_ clip: Clip) {
@@ -36,6 +38,8 @@ extension EditingView {
                 clip.audioVolumeR = min(max(right, 0), 200) / 100
                 clip.audioFadeIn = max(fadeIn, 0)
                 clip.audioFadeOut = max(fadeOut, 0)
+                clip.audioPitchSemitones = min(max(pitch, -12), 12)
+                clip.audioAdjustPitch = adjust
             }
         }
 
@@ -47,8 +51,19 @@ extension EditingView {
                 row("Right %", \.right, 0...200, unitsPerTick: 1, decimals: 0)
                 row("Fade in", \.fadeIn, 0...max(0.1, clip.duration), unitsPerTick: 0.05, decimals: 2)
                 row("Fade out", \.fadeOut, 0...max(0.1, clip.duration), unitsPerTick: 0.05, decimals: 2)
-                Button(L("Reset audio effects")) { commit(before: Values(clip), after: .defaults) }
-                    .disabled(Values(clip) == .defaults)
+                row("Pitch", \.pitch, -12...12, unitsPerTick: 0.5, decimals: 1)
+                HStack {
+                    Text(L("Adjust pitch with speed")).font(.system(size: 13)).foregroundColor(.white.opacity(0.85))
+                    Spacer()
+                    Toggle("", isOn: Binding(get: { clip.audioAdjustPitch },
+                                             set: { on in var v = Values(clip); v.adjust = on; commit(before: Values(clip), after: v) }))
+                        .labelsHidden().tint(Color.mdPrimary)
+                }
+                Text(L("Off: speed does not change the pitch. On: faster is higher, slower is lower."))
+                    .font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(L("Reset audio effects")) { var v = Values.defaults; v.adjust = clip.audioAdjustPitch; commit(before: Values(clip), after: v) }
+                    .disabled({ var v = Values.defaults; v.adjust = clip.audioAdjustPitch; return Values(clip) == v }())
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                     .background(Color.white.opacity(0.08)).cornerRadius(8)

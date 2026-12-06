@@ -135,6 +135,10 @@ extension EditingView {
         /// Fade lengths in seconds of the clip's own (timeline) time.
         @Published var audioFadeIn: Float = 0
         @Published var audioFadeOut: Float = 0
+        /// Pitch shift in semitones (-12 ... 12), the duration kept (AudioPitchMedia.swift).
+        @Published var audioPitchSemitones: Float = 0
+        /// Whether the speed also changes the pitch (faster = higher). A project without the key keeps iOS's old sound: off.
+        @Published var audioAdjustPitch: Bool = false
         
         @Published var additionalFFmpegCommand: String?
         @Published var sceneConfig: String?        // SCENE_3D
@@ -197,7 +201,7 @@ extension EditingView {
             case isReverse
             case removeBackground
             case audioVolume
-            case audioGainDb, audioPan, audioVolumeL, audioVolumeR, audioFadeIn, audioFadeOut
+            case audioGainDb, audioPan, audioVolumeL, audioVolumeR, audioFadeIn, audioFadeOut, audioPitchSemitones, audioAdjustPitch
             case additionalFFmpegCommand
             case sceneConfig
             case textureClipName
@@ -273,6 +277,8 @@ extension EditingView {
             self.audioVolumeR = try container.decodeIfPresent(Float.self, forKey: .audioVolumeR) ?? 1
             self.audioFadeIn = try container.decodeIfPresent(Float.self, forKey: .audioFadeIn) ?? 0
             self.audioFadeOut = try container.decodeIfPresent(Float.self, forKey: .audioFadeOut) ?? 0
+            self.audioPitchSemitones = try container.decodeIfPresent(Float.self, forKey: .audioPitchSemitones) ?? 0
+            self.audioAdjustPitch = try container.decodeIfPresent(Bool.self, forKey: .audioAdjustPitch) ?? false
             self.removeBackground = try container.decodeIfPresent(Bool.self, forKey: .removeBackground) ?? false
             self.additionalFFmpegCommand = try container.decodeIfPresent(String.self, forKey: .additionalFFmpegCommand)
             self.sceneConfig = try container.decodeIfPresent(String.self, forKey: .sceneConfig)
@@ -334,6 +340,8 @@ extension EditingView {
             try container.encode(audioVolumeR, forKey: .audioVolumeR)
             try container.encode(audioFadeIn, forKey: .audioFadeIn)
             try container.encode(audioFadeOut, forKey: .audioFadeOut)
+            try container.encode(audioPitchSemitones, forKey: .audioPitchSemitones)
+            try container.encode(audioAdjustPitch, forKey: .audioAdjustPitch)
             try container.encodeIfPresent(additionalFFmpegCommand, forKey: .additionalFFmpegCommand)
             try container.encodeIfPresent(sceneConfig, forKey: .sceneConfig)
             try container.encodeIfPresent(textureClipName, forKey: .textureClipName)

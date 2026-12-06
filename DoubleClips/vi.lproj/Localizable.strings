@@ -940,3 +940,8 @@
 "Gain, pan, left/right volume and fades are applied on top of the clip's volume. Pan: -100 is all left, 100 is all right." = "Khuếch đại, cân bằng, âm lượng trái/phải và mờ dần được áp dụng thêm lên âm lượng của clip. Cân bằng: -100 là hoàn toàn bên trái, 100 là hoàn toàn bên phải.";
 "Pan" = "Cân bằng";
 "Fade in" = "Mờ dần vào";
+"Pitch" = "Cao độ";
+"Adjust pitch with speed" = "Điều chỉnh cao độ theo tốc độ";
+"Off: speed does not change the pitch. On: faster is higher, slower is lower." = "Tắt: tốc độ không đổi cao độ. Bật: nhanh hơn thì cao hơn, chậm hơn thì trầm hơn.";
+"This file has no audio." = "Tệp này không có âm thanh.";
+"The pitch can't be changed." = "Không thể đổi cao độ.";

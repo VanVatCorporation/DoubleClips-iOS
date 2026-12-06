@@ -743,6 +743,8 @@ struct EditingView: View {
                 ProxyManager.shared.configure(projectPath: project.projectPath, timeline: timeline,
                                               isEnabled: { !engine.settings.noProxyPreview },
                                               onChanged: { rebuildPreview(markDirty: false) })
+                AudioPitchManager.shared.configure(projectPath: project.projectPath, timeline: timeline,
+                                                   onChanged: { rebuildPreview(markDirty: false) })   // pitch-shifted copies are made
                 askAboutProxies()                    // "Use proxy clips" on and proxies missing (an imported project): ask first
             }
             if hasLoadedProject, !timeline.tracks.isEmpty, !isPreview { rebuildPreview(markDirty: false) }   // the Home preview has no canvas
@@ -1026,7 +1028,7 @@ struct EditingView: View {
         timeline.snapClipsToFrames(frameRate: projectFrameRate)
         timeline.objectWillChange.send()   // group outlines depend on the other clips too (a delete can leave a lone member)
         engine.rebuildComposition(from: timeline, projectDir: URL(fileURLWithPath: project.projectPath))
-        if !isPreview { ProxyManager.shared.syncNew() }      // a clip added now gets its proxy (the user already agreed)
+        if !isPreview { ProxyManager.shared.syncNew(); AudioPitchManager.shared.sync() }      // a clip added now gets its proxy (the user already agreed)
         if markDirty { scheduleAutosave() }
     }
     

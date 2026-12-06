@@ -236,7 +236,9 @@ extension EditingView {
                             }
                         }
                         
-                        if clip.isClipHasAudio && !clip.isMute, let audioSource = asset.tracks(withMediaType: .audio).first {
+                        // A clip whose pitch is changed plays its pitch-shifted copy (AudioPitchMedia.swift) once it is made.
+                        let pitchedSource = reversedCopy == nil ? AudioPitchMedia.asset(for: clip, projectPath: projectDir.path)?.tracks(withMediaType: .audio).first : nil
+                        if clip.isClipHasAudio && !clip.isMute, let audioSource = pitchedSource ?? asset.tracks(withMediaType: .audio).first {
                             if compositionAudioTrack == nil {
                                 compositionAudioTrack = composition.addMutableTrack(withMediaType: .audio,
                                                                                     preferredTrackID: kCMPersistentTrackID_Invalid)
