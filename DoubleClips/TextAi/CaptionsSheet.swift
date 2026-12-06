@@ -1,0 +1,425 @@
+import SwiftUI
+
+/// Auto captions: sends the audio of the timeline (or of the selected clips) to the speech-to-text service, optionally has the
+/// transcript translated, and puts the result on ONE new track of text clips that share one group id (so the whole transcript moves
+/// as one). The same flow as the Android and desktop editors' Captions.
+@MainActor
+final class CaptionsModel: ObservableObject {
+    /// Caption clips share a group id with this prefix: "delete current captions" finds them by it.
+    static let groupPrefix = "cap-"
+    static let auto = "auto"
+    private static let captionOffsetY: Float = 0.30
+    private static let minClipDuration: Float = 0.1
+    private static let prefLanguage = "captions_language"
+
+    let host: TextAiHost
+    private let stt = OpenEditzServices.stt
+
+    // What the user chose
+    @Published var selectedRange = false                 // false = the whole timeline
+    @Published var spoken = CaptionsModel.auto {
+        didSet { if languagesReady { UserDefaults.standard.set(spoken, forKey: Self.prefLanguage) } }
+    }
+    @Published var translateTo = ""                      // "" = don't translate (translation always starts off: it costs credits)
+    @Published var keepOriginal = false
+    @Published var useLook = false
+    @Published var deleteOld = false
+
+    // What is known
+    @Published private(set) var languages: [ServiceLanguage] = []
+    @Published private(set) var languagesReady = false
+    @Published private(set) var me: SttClient.Me?
+
+    // The run
+    @Published private(set) var status = ""
+    @Published private(set) var statusIsError = false
+    @Published private(set) var running = false
+    @Published private(set) var canceling = false
+    @Published private(set) var progress: Double?
+    @Published private(set) var transcript = ""
+    /// A refusal for lack of quota: the alert offers "Get more resources".
+    @Published var quotaMessage: String?
+
+    private let cancelFlag = CancelFlag()
+    private var jobId: String?
+
+    init(host: TextAiHost) { self.host = host }
+
+    // MARK: - State
+
+    var signedIn: Bool { SttClient.hasSession }
+    var translating: Bool { !translateTo.isEmpty }
+
+    /// {start, end} in timeline seconds of what will be transcribed; nil when there is nothing to do.
+    var range: (start: Double, end: Double)? {
+        if selectedRange { return CaptionAudio.rangeOf(host.selectedClips()) }
+        let end = Double(host.timeline.duration)
+        return end > 0 ? (0, end) : nil
+    }
+
+    var selectedTextClip: EditingView.Clip? { host.selectedClips().first { $0.type == .text } }
+
+    /// Why Generate is off, or nil.
+    var problem: String? {
+        guard signedIn else { return L("Sign in from the Profile tab to use this.") }
+        if let m = me, !m.ready { return L("Auto captions are offline right now. Try again in a little while.") }
+        if translating, let m = me, !m.translateReady { return L("Translation is offline right now. Try again in a little while.") }
+        guard let r = range else {
+            return selectedRange ? L("Select the clips to caption on the timeline.") : L("The timeline is empty.")
+        }
+        if let m = me, m.maxAudioSeconds > 0, r.end - r.start > Double(m.maxAudioSeconds) {
+            return Lf("That is longer than the %lld minutes one run can take. Choose a shorter part.", Int((Double(m.maxAudioSeconds) / 60).rounded(.up)))
+        }
+        return nil
+    }
+
+    var estimate: Double? {
+        guard let m = me, let r = range else { return nil }
+        return SttPricing.estimate(seconds: max(0, r.end - r.start), creditsPerAudioMinute: m.creditsPerAudioMinute,
+                                   minBilledSeconds: m.minBilledSeconds, autoDetectSurcharge: m.autoDetectSurchargeCredits,
+                                   wordTimestampsMultiplier: m.wordTimestampsMultiplier, autoDetect: spoken == Self.auto, words: false,
+                                   translateCreditsPerAudioMinute: m.translateCreditsPerAudioMinute, translate: translating)
+    }
+
+    var canGenerate: Bool { !running && problem == nil && me != nil && languagesReady }
+
+    /// What the status line shows: the progress / result of the run, or the reason Generate is off.
+    var line: (text: String, isError: Bool) {
+        if running { return (status, statusIsError) }
+        if let p = problem { return (p, false) }
+        return (status, statusIsError)
+    }
+
+    // MARK: - Loading
+
+    func onAppear() {
+        Task { await loadMe() }
+        Task { await loadLanguages() }
+    }
+
+    func loadMe() async {
+        guard signedIn else { me = nil; return }
+        do { me = try await stt.me() }
+        catch { if !running { setStatus(describeServiceError(error), error: true) } }
+    }
+
+    private func loadLanguages() async {
+        guard !languagesReady, signedIn else { return }
+        do {
+            let all = try await stt.languages().sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            languages = all
+            let saved = UserDefaults.standard.string(forKey: Self.prefLanguage) ?? Self.auto
+            spoken = (saved == Self.auto || all.contains { $0.code == saved }) ? saved : Self.auto
+            languagesReady = true
+        } catch {
+            // the sheet stays on auto-detect with Generate disabled: reopening it retries
+        }
+    }
+
+    private func setStatus(_ text: String, error: Bool = false) {
+        status = text
+        statusIsError = error
+    }
+
+    // MARK: - The job
+
+    func requestCancel() {
+        cancelFlag.set(true)
+        canceling = true
+        setStatus(L("Canceling…"))
+        if let id = jobId { Task { try? await stt.cancel(id: id) } }       // the final read tells how it ended
+    }
+
+    func generate() {
+        guard canGenerate, let r = range else { return }
+        let code: String? = spoken == Self.auto ? nil : spoken
+        let target: String? = translating ? translateTo : nil
+        let bothLines = target != nil && keepOriginal
+        let replace = deleteOld
+        let ids = Set(host.selectedClips().map { $0.id })
+        let mix = selectedRange ? CaptionAudio.onlyClips(of: host.timeline, ids: ids) : host.timeline
+        // The look is fixed NOW, so editing the clip while the job runs changes nothing.
+        let pattern: EditingView.Clip? = useLook ? selectedTextClip?.copy() : nil
+
+        cancelFlag.set(false)
+        canceling = false
+        jobId = nil
+        running = true
+        progress = nil
+        transcript = ""
+        setStatus(L("Preparing the audio…"))
+        Task { await run(rangeStart: r.start, rangeEnd: r.end, code: code, target: target, bothLines: bothLines,
+                         replaceOld: replace, mix: mix, pattern: pattern) }
+    }
+
+    private func run(rangeStart: Double, rangeEnd: Double, code: String?, target: String?, bothLines: Bool, replaceOld: Bool,
+                     mix: EditingView.Timeline, pattern: EditingView.Clip?) async {
+        let flag = cancelFlag
+        var audio: URL?
+        var heard: [SttClient.Segment] = []
+        var translated: [Int: String] = [:]          // segment id -> its translation
+        var translatedCount = 0                       // how many items the server has sent (translationSince)
+        var last: SttClient.Job?
+        var failure: String?
+        var quotaRefusal: ServiceError?
+        do {
+            let file = try await CaptionAudio.extract(timeline: mix, projectPath: host.projectPath,
+                                                      rangeStart: rangeStart, rangeEnd: rangeEnd, isCancelled: { flag.isSet })
+            audio = file
+            if flag.isSet { throw CancellationError() }
+
+            setStatus(L("Sending the audio…"))
+            var job = try await stt.submit(audio: file, language: code, wordTimestamps: false, translateTo: target)
+            let id = job.id
+            jobId = id
+            last = job
+            if flag.isSet { try? await stt.cancel(id: id) }
+            var errors = 0
+            while true {
+                do {
+                    job = try await stt.job(id: id, since: heard.count, translationSince: translatedCount)
+                    errors = 0
+                } catch let e as ServiceError where e.code == "not_found" || e.isUnauthorized {
+                    throw e
+                } catch {
+                    errors += 1
+                    if errors >= 5 { throw error }
+                    try await Task.sleep(nanoseconds: 2_000_000_000)
+                    continue
+                }
+                last = job
+                let fresh = job.segments
+                heard.append(contentsOf: fresh)
+                if let t = job.translation {
+                    translatedCount += t.items.count
+                    for item in t.items { translated[item.id] = item.text }
+                }
+                showProgress(job, fresh)
+                if job.isOver { break }
+                try await Task.sleep(nanoseconds: 1_500_000_000)
+            }
+        } catch is CancellationError {
+            cancelFlag.set(true)
+        } catch let e as CaptionAudio.Failure {
+            failure = e.message
+        } catch let e as ServiceError {
+            if e.isQuota {
+                quotaRefusal = e
+                failure = L("Not enough compute quota for this.")
+            } else if e.isTosRequired {
+                // The popup was shown (and the call repeated if accepted): getting here means the user declined, or could not be asked.
+                failure = L("Accept the Terms of Service to use auto captions. Signing in again will ask you.")
+            } else {
+                failure = describeServiceError(e)
+            }
+        } catch {
+            failure = describeServiceError(error)
+        }
+        if let audio { try? FileManager.default.removeItem(at: audio) }
+        if let quotaRefusal { quotaMessage = quotaRefusalText(quotaRefusal) }
+        finish(last: last, heard: heard, translated: translated, target: target, bothLines: bothLines, failure: failure,
+               rangeStart: rangeStart, rangeEnd: rangeEnd, pattern: pattern, replaceOld: replaceOld)
+    }
+
+    private func showProgress(_ job: SttClient.Job, _ fresh: [SttClient.Segment]) {
+        guard running else { return }
+        if job.phase == "queued" || job.status == "queued" {
+            setStatus(job.position > 0 ? Lf("Waiting in line (%lld ahead)…", job.position) : L("Waiting for a free slot…"))
+            progress = nil
+        } else {
+            setStatus(job.phase == "translating" ? L("Translating…") : L("Listening…"))
+            progress = job.progress
+        }
+        if !fresh.isEmpty {
+            let added = fresh.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: "\n")
+            transcript += (transcript.isEmpty ? "" : "\n") + added
+        }
+    }
+
+    // MARK: - The result
+
+    private func finish(last: SttClient.Job?, heard: [SttClient.Segment], translated: [Int: String], target: String?, bothLines: Bool,
+                        failure: String?, rangeStart: Double, rangeEnd: Double, pattern: EditingView.Clip?, replaceOld: Bool) {
+        let canceled = cancelFlag.isSet
+        let jobFailed = last?.isFailed ?? false
+        let jobError = last?.errorMessage
+        let charged = last?.chargedCredits ?? 0
+        let detected = last?.language
+        var message: String
+        var error = false
+
+        if canceled {
+            message = L("Canceled. The part that was not processed is refunded.")
+        } else if let failure {
+            message = failure
+            error = true
+        } else {
+            // done, or failed half way: whatever was heard is kept.
+            // What each caption says: the original, or (when translating) the translation of the same segment, falling back to the
+            // original wherever a segment has none. Both lists have the same times, so they plan into the same clips.
+            let useTranslation = target != nil && !translated.isEmpty
+            var originalSegs: [CaptionPlanner.Seg] = []
+            var segs: [CaptionPlanner.Seg] = []
+            for sg in heard {
+                originalSegs.append(.init(start: sg.start, end: sg.end, text: sg.text))
+                let t = useTranslation ? translated[sg.id] : nil
+                let shown = (t == nil || t!.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ? sg.text : t!
+                segs.append(.init(start: sg.start, end: sg.end, text: shown))
+            }
+            let fps = host.frameRate > 0 ? host.frameRate : 30
+            let specs = CaptionPlanner.plan(segs, offset: rangeStart, limit: rangeEnd, fps: fps, minDuration: Self.minClipDuration)
+            var texts: [String]?                          // two-line captions: the original, then the translation
+            if useTranslation && bothLines {
+                let originals = CaptionPlanner.plan(originalSegs, offset: rangeStart, limit: rangeEnd, fps: fps, minDuration: Self.minClipDuration)
+                var same = originals.count == specs.count
+                if same { for i in specs.indices where originals[i].start != specs[i].start { same = false; break } }
+                if same {
+                    texts = specs.indices.map { i -> String in
+                        let a = originals[i].text, b = specs[i].text
+                        return a == b ? b : a + "\n" + b
+                    }
+                }
+            }
+            if specs.isEmpty {
+                message = (jobFailed && jobError != nil) ? jobError! : L("No speech was found in that part.")
+                error = jobFailed
+            } else {
+                let group = Self.groupPrefix + String(ClipGrouping.newId().dropFirst(2))
+                var clips: [EditingView.Clip] = []
+                for (i, spec) in specs.enumerated() {
+                    clips.append(makeClip(spec, text: texts?[i] ?? spec.text, group: group, pattern: pattern))
+                }
+                host.placeCaptions(clips, replaceOld)
+                message = Lf("%lld captions added", clips.count)
+                if let detected, !detected.isEmpty { message += " • " + detected }
+                if useTranslation, let target { message += " → " + target }
+                if charged > 0 { message += " • " + Lf("%@ credits", creditsText(charged)) }
+                if target != nil, let note = translationNote(last?.translation, translatedSome: useTranslation) { message += "\n" + note }
+                if jobFailed {
+                    message += "\n" + L("The run stopped early, so these captions may be incomplete.")
+                    error = true
+                }
+            }
+        }
+        running = false
+        canceling = false
+        progress = nil
+        transcript = ""
+        setStatus(message, error: error)
+        Task { await loadMe() }
+    }
+
+    /// One line about the translation when it did not (fully) happen; nil when all is well. The transcript is always kept.
+    private func translationNote(_ tr: SttClient.Translation?, translatedSome: Bool) -> String? {
+        guard let tr else { return translatedSome ? nil : L("The translation did not run, so the captions are in the original language.") }
+        if tr.isSkipped {
+            if tr.skipReason == "same_language" { return L("The speech is already in that language, so nothing was translated.") }
+            if tr.skipReason == "unknown_source" { return L("The spoken language could not be told, so nothing was translated. Choose the spoken language and try again.") }
+            return L("There was nothing to translate.")
+        }
+        if tr.isFailed && translatedSome { return L("The translation stopped early, so some captions are in the original language.") }
+        if tr.isFailed || !translatedSome { return L("The translation failed, so the captions are in the original language.") }
+        return nil
+    }
+
+    private func makeClip(_ spec: CaptionPlanner.Spec, text: String, group: String, pattern: EditingView.Clip?) -> EditingView.Clip {
+        let c: EditingView.Clip
+        if let pattern {
+            // The selected text clip is the pattern: everything of it (look, place, animations) except time, words and grouping.
+            c = pattern.copy()
+            c.startTime = spec.start
+            c.duration = spec.duration
+            c.originalDuration = spec.duration
+            c.startClipTrim = 0
+            c.endClipTrim = 0
+            c.endTransition = nil
+            c.endTransitionEnabled = false
+            c.templateGroup = nil
+            c.isLockedForTemplate = false
+        } else {
+            c = EditingView.Clip(clipName: "Caption", startTime: spec.start, duration: spec.duration, trackIndex: 0,
+                                 type: .text, isClipHasAudio: false, width: 0, height: 0)
+            c.fontSize = 36
+            if host.videoHeight > 0 { c.videoProperties.valuePosY = Self.captionOffsetY * Float(host.videoHeight) }
+        }
+        c.textContent = text
+        c.groupId = group
+        return c
+    }
+}
+
+struct CaptionsSheet: View {
+    @StateObject private var model: CaptionsModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    init(host: TextAiHost) {
+        _model = StateObject(wrappedValue: CaptionsModel(host: host))
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(header: Text("Which audio")) {
+                    Picker("Which audio", selection: $model.selectedRange) {
+                        Text("Whole timeline").tag(false)
+                        Text("Selected clips").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+                Section {
+                    Picker("Spoken language", selection: $model.spoken) {
+                        Text("Auto-detect").tag(CaptionsModel.auto)
+                        ForEach(model.languages) { l in Text(verbatim: l.name).tag(l.code) }
+                    }
+                    Picker("Translate to", selection: $model.translateTo) {
+                        Text("Don't translate").tag("")
+                        ForEach(model.languages) { l in Text(verbatim: l.name).tag(l.code) }
+                    }
+                    if model.translating {
+                        Toggle("Also show the original text (two lines)", isOn: $model.keepOriginal)
+                    }
+                }
+                Section {
+                    Toggle("Use the selected text clip as the look", isOn: $model.useLook)
+                        .disabled(model.selectedTextClip == nil)
+                    Toggle("Delete current captions", isOn: $model.deleteOld)
+                }
+                if model.running && !model.transcript.isEmpty {
+                    Section {
+                        Text(model.transcript).font(.caption).foregroundStyle(.secondary).lineLimit(6)
+                    }
+                }
+                Section {
+                    TextAiFooter(status: model.line.text, statusIsError: model.line.isError, running: model.running,
+                                 progress: model.progress, creditsUsed: model.me?.creditsUsed ?? 0,
+                                 creditsLimit: model.me?.creditsLimit ?? 0, signedIn: model.signedIn, cost: model.estimate)
+                }
+                Section {
+                    if model.running {
+                        Button(role: .cancel) { model.requestCancel() } label: { Text("Cancel").frame(maxWidth: .infinity) }
+                            .disabled(model.canceling)
+                    }
+                    Button { model.generate() } label: { Text("Generate captions").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!model.canGenerate)
+                }
+            }
+            .navigationTitle("Auto captions")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }.disabled(model.running)
+                }
+            }
+        }
+        .interactiveDismissDisabled(model.running)       // a job keeps running only while the sheet is locked open (use Cancel)
+        .onAppear { model.onAppear() }
+        .alert("Compute quota", isPresented: Binding(get: { model.quotaMessage != nil }, set: { if !$0 { model.quotaMessage = nil } })) {
+            Button("Get more resources") { openURL(Plans.url) }
+            Button("OK", role: .cancel) {}
+        } message: { Text(model.quotaMessage ?? "") }
+        .openEditzTerms()
+    }
+}

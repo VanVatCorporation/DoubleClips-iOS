@@ -58,6 +58,12 @@ struct SettingsView: View {
                      : "Sign in from the Profile tab to change this."))
             }
 
+            // OpenEditz's own terms (the ones asked after signing in): the pages on the web, in the app's language
+            Section {
+                Link(destination: OpenEditzTerms.pageURL(slug: "terms", lang: AppLanguage.currentCode)) { Label("Terms of Service", systemImage: "doc.text") }
+                Link(destination: OpenEditzTerms.pageURL(slug: "privacy", lang: AppLanguage.currentCode)) { Label("Privacy Policy", systemImage: "hand.raised") }
+            } header: { Text("OpenEditz") }
+
             // Hidden content: asset authors (Assets tab) and templates the user hid on this phone, with a way back
             Section {
                 NavigationLink {

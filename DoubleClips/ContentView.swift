@@ -58,6 +58,13 @@ struct ContentView: View {
         }
         // A download blocks the whole app (tab bar included) until it ends or is cancelled.
         .overlay { DownloadPopup(model: storageModel) }
+        // The OpenEditz Terms of Service popup (sign-in / saved session / new terms): see Auth/OpenEditzTerms.swift.
+        .openEditzTerms()
+        // A saved session is restored here: the account is read again, and the terms popup follows if there is something to accept.
+        .task {
+            _ = AuthRepository.shared      // creates the network client, which loads the saved login cookies
+            if DoubleClipsDrive.sessionToken() != nil { AuthRepository.shared.checkSession { _ in } }
+        }
         // A project ZIP opened from Files is imported by HomeView: make sure it is on screen.
         .onChange(of: incoming.pendingZip) { _, newValue in
             if newValue != nil { selection = .home }

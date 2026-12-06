@@ -67,6 +67,8 @@ struct EditingView: View {
     @State private var showExport = false
     /// Project settings panel (Android: settingsButton) — see EditingView+ProjectSettings.swift.
     @State private var showProjectSettings = false
+    /// Auto captions / Translate sheets (TextAi/): speech-to-text and translation of text clips, for signed-in accounts.
+    @State private var textAiSheet: TextAiKind?
     /// Track waiting for the user to confirm its deletion (it still has clips).
     @State private var pendingTrackDeletion: UUID?
     /// Android: keepPlayingWhenClipSelected. Off = playing with a clip selected plays only that clip.
@@ -552,7 +554,9 @@ struct EditingView: View {
                                         onAddTrack: { addTrack() },
                                         onSplit: { splitAtPlayhead() },
                                         onFiles: { openProjectFiles() },
-                                        onPaste: { pasteFromClipboard() }
+                                        onPaste: { pasteFromClipboard() },
+                                        onCaptions: { openTextAi(.captions) },
+                                        onTranslate: { openTextAi(.translate) }
                                     )
                                 case .clip:
                                     ClipToolbarView(
@@ -571,7 +575,9 @@ struct EditingView: View {
                                         onMultiToggle: { toggleMultiSelect() },
                                         onKeyframe: { addKeyframeToSelectedClip() },
                                         onAllKeyframe: { applyKeyframesToAllClips(selectedOnly: false) },
-                                        onRestate: { restateSelectedClip() }
+                                        onRestate: { restateSelectedClip() },
+                                        onCaptions: { openTextAi(.captions) },
+                                        onTranslate: { openTextAi(.translate) }
                                     )
                                 case .track:
                                     TrackToolbarView(
@@ -599,7 +605,9 @@ struct EditingView: View {
                                         onPaste: { pasteFromClipboard() },
                                         onMultiToggle: { toggleMultiSelect() },
                                         onAllKeyframe: { applyKeyframesToAllClips(selectedOnly: true) },
-                                        onRestate: { restateSelectedClips() }
+                                        onRestate: { restateSelectedClips() },
+                                        onCaptions: { openTextAi(.captions) },
+                                        onTranslate: { openTextAi(.translate) }
                                     )
                                 }
                             }
@@ -731,6 +739,15 @@ struct EditingView: View {
             }
             .presentationDetents([.medium, .large])
         }
+        // Auto captions / Translate (TextAi/): the sheet shows the OpenEditz terms popup itself when a service asks for it.
+        .sheet(item: $textAiSheet) { kind in
+            switch kind {
+            case .captions: CaptionsSheet(host: textAiHost())
+            case .translate: TranslateSheet(host: textAiHost())
+            }
+        }
+        // The OpenEditz terms popup, when it is asked for while only the editor is on screen (OpenEditzTerms.swift).
+        .openEditzTerms()
         .alert("Delete track?", isPresented: Binding(get: { pendingTrackDeletion != nil },
                                                      set: { if !$0 { pendingTrackDeletion = nil } })) {
             Button("Delete", role: .destructive) {
@@ -1721,6 +1738,87 @@ struct EditingView: View {
         rebuildPreview()
     }
     
+    // MARK: - Auto captions and Translate (TextAi/)
+
+    /// The Captions / Translate buttons: stop playback and open the sheet.
+    private func openTextAi(_ kind: TextAiKind) {
+        engine.pause()
+        textAiSheet = kind
+    }
+
+    /// What the two sheets need from the editor. Every change they make is ONE undo step (and rebuilds the preview).
+    private func textAiHost() -> TextAiHost {
+        TextAiHost(
+            timeline: timeline,
+            projectPath: project.projectPath,
+            frameRate: projectFrameRate,
+            videoHeight: engine.settings.videoHeight,
+            selectedClips: {
+                let ids = selectedClipIDs.union(selectedClipID.map { [$0] } ?? [])
+                return allClips().filter { ids.contains($0.id) }
+            },
+            placeCaptions: { clips, replaceOld in placeCaptionClips(clips, replaceOld: replaceOld) },
+            replaceTexts: { pairs in applyTranslatedTexts(pairs) },
+            addTranslatedCopies: { pairs in placeTranslatedCopies(pairs) })
+    }
+
+    /// Puts the generated captions on ONE new track (or, replacing the previous captions, on the track they were on), as a single undo
+    /// step. They already share one group id, so the whole transcript moves as one.
+    private func placeCaptionClips(_ clips: [EditingView.Clip], replaceOld: Bool) {
+        guard !clips.isEmpty else { return }
+        let batch = BatchCommand("Generate captions")
+        var track = timeline.tracks.count                 // a new track on top
+        if replaceOld {
+            let old = allClips().filter { ($0.groupId ?? "").hasPrefix(CaptionsModel.groupPrefix) }
+            if !old.isEmpty {
+                if let first = old.first?.trackIndex, old.allSatisfy({ $0.trackIndex == first }) { track = first }
+                for c in old {
+                    batch.add(DeleteClipCommand(timeline: timeline, clip: c, onDeselect: { clearSelectionAfterTextAi() }))
+                }
+            }
+        }
+        let entries = clips.map { AddClipsCommand.Entry(clip: $0, trackIndex: track) }
+        batch.add(AddClipsCommand(timeline: timeline, entries: entries, onUndo: { clearSelectionAfterTextAi() }))
+        commandManager.execute(batch)
+        timeline.recalculateDuration()
+        rebuildPreview()
+    }
+
+    /// Replaces the text of the clips in one undo step.
+    private func applyTranslatedTexts(_ pairs: [(clip: EditingView.Clip, text: String)]) {
+        guard !pairs.isEmpty else { return }
+        let batch = BatchCommand("Translate text")
+        for p in pairs {
+            batch.add(ClipPropertyCommand<String?>(clip: p.clip, propertyName: "text", oldValue: p.clip.textContent,
+                                                   newValue: p.text, setter: { clip, value in clip.textContent = value }))
+        }
+        commandManager.execute(batch)
+        rebuildPreview()
+    }
+
+    /// Adds each translated twin at the time of its original, as one undo step. The twins of one track go on one new track above
+    /// everything (so twins never overlap each other), the twins of another track on the next new track.
+    private func placeTranslatedCopies(_ pairs: [(original: EditingView.Clip, twin: EditingView.Clip)]) {
+        guard !pairs.isEmpty else { return }
+        let first = timeline.tracks.count
+        var rowOfTrack: [Int: Int] = [:]
+        var entries: [AddClipsCommand.Entry] = []
+        for p in pairs {
+            let row = rowOfTrack[p.original.trackIndex] ?? rowOfTrack.count
+            rowOfTrack[p.original.trackIndex] = row
+            entries.append(AddClipsCommand.Entry(clip: p.twin, trackIndex: first + row))
+        }
+        commandManager.execute(AddClipsCommand(timeline: timeline, entries: entries, onUndo: { clearSelectionAfterTextAi() }))
+        timeline.recalculateDuration()
+        rebuildPreview()
+    }
+
+    private func clearSelectionAfterTextAi() {
+        selectedClipID = nil
+        selectedClipIDs = []
+        updateToolbarState()
+    }
+    
     /// Equivalent of Android's `addTextButton` handler — adds a default "Simple text" clip
     /// to the selected track at the playhead. Preview compositing for text clips isn't
     /// implemented yet (that's the AVFoundation/Core Animation overlay work tracked
@@ -2423,12 +2521,16 @@ private struct DefaultToolbarView: View {
     var onSplit: () -> Void = {}
     var onFiles: () -> Void = {}
     var onPaste: () -> Void = {}
+    var onCaptions: () -> Void = {}
+    var onTranslate: () -> Void = {}
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
                 ToolbarButton(icon: "rectangle.stack.badge.plus", label: "Add Track") { onAddTrack() }
                 ToolbarButton(icon: "scissors", label: "Cut") { onSplit() }
                 ToolbarButton(icon: "doc.on.clipboard", label: "Paste") { onPaste() }
+                ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }
+                ToolbarButton(icon: "character.bubble", label: "Translate") { onTranslate() }
                 ToolbarButton(icon: "folder", label: "Files") { onFiles() }
                 ToolbarButton(icon: "square.and.arrow.down", label: "Import") {}
             }
@@ -2457,6 +2559,8 @@ private struct ClipToolbarView: View {
     var onKeyframe: () -> Void = {}
     var onAllKeyframe: () -> Void = {}
     var onRestate: () -> Void = {}
+    var onCaptions: () -> Void = {}
+    var onTranslate: () -> Void = {}
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
@@ -2476,6 +2580,8 @@ private struct ClipToolbarView: View {
                 ToolbarButton(icon: "list.bullet", label: "Multi") { onMultiToggle() }
                 ToolbarButton(icon: "arrow.triangle.merge", label: "AllKey") { onAllKeyframe() }
                 ToolbarButton(icon: "arrow.counterclockwise", label: "Restate") { onRestate() }
+                ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }
+                ToolbarButton(icon: "character.bubble", label: "Translate") { onTranslate() }
                 ToolbarButton(icon: "square.and.arrow.up", label: "Export") {}
             }
             .padding(.horizontal, 4)
@@ -2535,6 +2641,8 @@ private struct ClipsToolbarView: View {
     var onMultiToggle: () -> Void = {}
     var onAllKeyframe: () -> Void = {}
     var onRestate: () -> Void = {}
+    var onCaptions: () -> Void = {}
+    var onTranslate: () -> Void = {}
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
@@ -2547,6 +2655,8 @@ private struct ClipsToolbarView: View {
                 ToolbarButton(icon: "link", label: "Ungroup", slashed: true, enabled: canUngroup) { onUngroup() }
                 ToolbarButton(icon: "arrow.triangle.merge", label: "AllKey") { onAllKeyframe() }
                 ToolbarButton(icon: "arrow.counterclockwise", label: "Restate") { onRestate() }
+                ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }
+                ToolbarButton(icon: "character.bubble", label: "Translate") { onTranslate() }
                 ToolbarButton(icon: "checkmark.circle", label: "Done") { onMultiToggle() }
             }
             .padding(.horizontal, 4)
