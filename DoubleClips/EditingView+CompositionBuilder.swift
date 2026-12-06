@@ -31,7 +31,7 @@ extension EditingView {
 
     enum CompositionBuilder {
 
-        static func build(timeline: EditingView.Timeline, projectDir: URL) -> BuiltComposition {
+        static func build(timeline: EditingView.Timeline, projectDir: URL, forPreview: Bool = false) -> BuiltComposition {
             // Bundled animations + installed packs must be in the registry before any frame is rendered
             // (idempotent, cheap after the first call).
             ClipAnimationStore.loadAll()
@@ -117,7 +117,11 @@ extension EditingView {
                                 }
                             }
                         }
-                        let asset = AVAsset(url: reversedCopy?.url ?? clipURL)
+                        // Preview only: a small proxy (PreviewClips) plays instead of the original when it exists and "Use proxy clips" is on.
+                        // The export (forPreview == false) always reads the original. A reversed copy is already its own file.
+                        let proxyAsset: AVURLAsset? = (forPreview && reversedCopy == nil && clip.type == .video)
+                            ? ProxyMedia.asset(projectPath: projectDir.path, clipName: clip.clipName) : nil
+                        let asset: AVAsset = proxyAsset ?? AVAsset(url: reversedCopy?.url ?? clipURL)
                         // The source from startClipTrim on plays at the clip's speed (a curve when speed is keyframed) inside the clip's
                         // window. Speed 1 is the old behaviour (Android trims [startClipTrim, startClipTrim + duration]); a clip that has
                         // speed edits runs out of source when the trim says so (`sourceLimit`).

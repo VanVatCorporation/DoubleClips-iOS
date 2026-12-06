@@ -577,6 +577,8 @@ extension EditingView {
         var useHardwareAccel: Bool = true
         /// "ffmpeg" or "opengl". Old project JSON has no such field -> "ffmpeg" (matches Android loadSettings).
         var renderEngine: String = "ffmpeg"
+        /// True = the preview plays the originals (no PreviewClips proxies). Android's key; absent in old JSON -> proxies on.
+        var noProxyPreview: Bool = false
         
         init(videoWidth: Int, videoHeight: Int, frameRate: Int, crf: Int, clipCap: Int, preset: String, tune: String, isStretchToFull: Bool) {
             self.videoWidth = videoWidth
@@ -602,6 +604,7 @@ extension EditingView {
             isStretchToFull = try c.decodeIfPresent(Bool.self, forKey: .isStretchToFull) ?? false
             useHardwareAccel = try c.decodeIfPresent(Bool.self, forKey: .useHardwareAccel) ?? true
             renderEngine = try c.decodeIfPresent(String.self, forKey: .renderEngine) ?? "ffmpeg"
+            noProxyPreview = try c.decodeIfPresent(Bool.self, forKey: .noProxyPreview) ?? false
         }
     }
 }
