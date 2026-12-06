@@ -945,3 +945,8 @@
 "Off: speed does not change the pitch. On: faster is higher, slower is lower." = "Tắt: tốc độ không đổi cao độ. Bật: nhanh hơn thì cao hơn, chậm hơn thì trầm hơn.";
 "This file has no audio." = "Tệp này không có âm thanh.";
 "The pitch can't be changed." = "Không thể đổi cao độ.";
+"Continue" = "Tiếp tục";
+"Pitch (Experimental)" = "Cao độ (Thử nghiệm)";
+"One keyframe is just a value. Add a second keyframe to make a pitch curve." = "Một khung khóa chỉ là một giá trị. Thêm khung khóa thứ hai để tạo đường cong cao độ.";
+"Pitch keyframes (Experimental)" = "Khung khóa cao độ (Thử nghiệm)";
+"With two or more pitch keyframes the pitch follows a curve. The preview and the export may sound slightly different, and fast changes can make the sound a little rough. With a single keyframe the pitch stays one value. Continue?" = "Với hai khung khóa cao độ trở lên, cao độ sẽ chạy theo một đường cong. Bản xem trước và bản xuất có thể nghe hơi khác nhau, và thay đổi nhanh có thể làm âm thanh hơi gắt. Với một khung khóa, cao độ vẫn là một giá trị. Tiếp tục?";

@@ -306,6 +306,7 @@ extension EditingView {
             self.motionBlur = (try? container.decodeIfPresent(ClipMotionBlur.self, forKey: .motionBlur)) ?? nil
             self.reverseSource = (try? container.decodeIfPresent(ReverseSource.self, forKey: .reverseSource)) ?? nil
             self.reversedCopy = (try? container.decodeIfPresent(String.self, forKey: .reversedCopy)) ?? nil
+            migrateAudioFx()
         }
         
         func encode(to encoder: Encoder) throws {
@@ -383,6 +384,14 @@ extension EditingView {
         /// The Motion panel's Blur / Blend sliders (0...100), plain or keyframed (channels "motionBlur" / "motionBlend"; desktop's names).
         var valueMotionBlur: Float = 100
         var valueMotionBlend: Float = 0
+        /// The clip's audio effects (EditingView+AudioFx.swift), plain or keyframed (channels "audioGain", "audioPan", "audioLeft", "audioRight",
+        /// "audioPitch"; the names Android and desktop use): gain in dB, pan -1...1, left / right channel volume (1 = as is), pitch in semitones.
+        /// Like `strength`, held only by a keyframe that lists them.
+        var valueAudioGain: Float = 0
+        var valueAudioPan: Float = 0
+        var valueAudioLeft: Float = 1
+        var valueAudioRight: Float = 1
+        var valueAudioPitch: Float = 0
         /// What the chroma-key sliders (EditingView+ChromaKey.swift) were in a keyframe: 6 keys x 4 sliders, key-major
         /// (intensity, shadow, feather, clean up edge), each 0...100. Desktop's `valueChroma`. Only keyframes carry it, so it stays
         /// nil (and out of the JSON) everywhere else: a key's plain values live in the clip's `chromaKeys`.
@@ -392,6 +401,7 @@ extension EditingView {
         /// that lists them (an old "all properties" keyframe must never start animating a key); the names are desktop's.
         enum ValueType: String, Codable, CaseIterable {
             case posX, posY, rot, rotInRadians, scaleX, scaleY, pivotX, pivotY, opacity, speed, volume, hue, saturation, brightness, temperature, strength, motionBlur, motionBlend
+            case audioGain, audioPan, audioLeft, audioRight, audioPitch
             case chromaIntensity0, chromaShadow0, chromaFeather0, chromaCleanUp0
             case chromaIntensity1, chromaShadow1, chromaFeather1, chromaCleanUp1
             case chromaIntensity2, chromaShadow2, chromaFeather2, chromaCleanUp2
@@ -423,6 +433,11 @@ extension EditingView {
             valueStrength = try c.decodeIfPresent(Float.self, forKey: .valueStrength) ?? 1
             valueMotionBlur = try c.decodeIfPresent(Float.self, forKey: .valueMotionBlur) ?? 100
             valueMotionBlend = try c.decodeIfPresent(Float.self, forKey: .valueMotionBlend) ?? 0
+            valueAudioGain = try c.decodeIfPresent(Float.self, forKey: .valueAudioGain) ?? 0
+            valueAudioPan = try c.decodeIfPresent(Float.self, forKey: .valueAudioPan) ?? 0
+            valueAudioLeft = try c.decodeIfPresent(Float.self, forKey: .valueAudioLeft) ?? 1
+            valueAudioRight = try c.decodeIfPresent(Float.self, forKey: .valueAudioRight) ?? 1
+            valueAudioPitch = try c.decodeIfPresent(Float.self, forKey: .valueAudioPitch) ?? 0
             valueChroma = try? c.decodeIfPresent([Float].self, forKey: .valueChroma)
         }
     }
