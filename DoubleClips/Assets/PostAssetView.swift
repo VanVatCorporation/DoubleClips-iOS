@@ -17,6 +17,10 @@ struct PostAssetView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var node: DriveNode?                 // a file already in OpenEditz
     @State private var local: URL?                      // a file picked from Files (uploaded on Post)
+    @State private var localFolder: URL?                // a folder picked from Files (its pictures, videos and sounds are uploaded on Post)
+    @State private var folderScoped = false             // the security scope of `localFolder` is open (needed until the upload ends)
+    @State private var createdFolder: DriveNode?        // the OpenEditz folder made for it: a second try fills it instead of making another
+    @State private var importFolder = false             // the importer picks a folder (true) or a file (false)
     @State private var kind: AssetKind = .image
     @State private var title = ""
     @State private var tags = ""
@@ -32,7 +36,8 @@ struct PostAssetView: View {
     /// The upload failed for a quota / plan reason: the form offers "Get more resources" (like the backup sheet).
     @State private var quotaFailure = false
 
-    private var fileName: String? { node?.name ?? local?.lastPathComponent }
+    private var fileName: String? { node?.name ?? local?.lastPathComponent ?? localFolder?.lastPathComponent }
+    private var folderChosen: Bool { node?.isFolder == true || localFolder != nil }
     private var canPost: Bool { fileName != nil && rights && title.trimmingCharacters(in: .whitespaces).count >= 2 && !transfer.running }
 
     static func splitTags(_ raw: String) -> [String] {
@@ -47,14 +52,15 @@ struct PostAssetView: View {
                         Label(fileName, systemImage: "doc").lineLimit(1)
                     }
                     Button { showPicker = true } label: { Label("Choose from OpenEditz", systemImage: "externaldrive") }
-                    Button { showImporter = true } label: { Label("Choose from Files", systemImage: "folder") }
+                    Button { importFolder = false; showImporter = true } label: { Label("Choose from Files", systemImage: "doc") }
+                    Button { importFolder = true; showImporter = true } label: { Label("Choose a folder from Files", systemImage: "folder.badge.plus") }
                 }
                 if fileName != nil {
                     Section("Details") {
                         Picker("Kind", selection: $kind) {
-                            ForEach(AssetKind.allCases.filter { $0 != .folder || node?.isFolder == true }) { Text(LocalizedStringKey($0.singular)).tag($0) }
+                            ForEach(AssetKind.allCases.filter { $0 != .folder || folderChosen }) { Text(LocalizedStringKey($0.singular)).tag($0) }
                         }
-                        .disabled(node?.isFolder == true)
+                        .disabled(folderChosen)
                         TextField("Title", text: $title)
                         TextField("Tags (comma separated)", text: $tags).textInputAutocapitalization(.never)
                         TextField("Description (optional)", text: $text, axis: .vertical).lineLimit(2...6)
@@ -92,17 +98,28 @@ struct PostAssetView: View {
             .sheet(isPresented: $showPicker) {
                 OpenEditzFilePicker { picked in
                     node = picked; local = nil
+                    releaseFolder()
                     adopt(name: picked.name, file: nil)
                 }
             }
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.item]) { result in
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: importFolder ? [.folder] : [.item]) { result in
                 guard case .success(let url) = result else { return }
+                if importFolder {
+                    // a folder: keep its security scope open until the upload has ended (the files are read then, not now)
+                    releaseFolder()
+                    folderScoped = url.startAccessingSecurityScopedResource()
+                    localFolder = url; local = nil; node = nil; createdFolder = nil
+                    adopt(name: url.lastPathComponent, file: nil)
+                    Task { preview = await Self.firstPicture(in: url) }
+                    return
+                }
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 // copy out of the security scope: the upload happens later
                 let copy = FileManager.default.temporaryDirectory.appendingPathComponent("post-\(UUID().uuidString)-\(url.lastPathComponent)")
                 do {
                     try FileManager.default.copyItem(at: url, to: copy)
+                    releaseFolder()
                     local = copy; node = nil
                     adopt(name: url.lastPathComponent, file: copy)
                 } catch { errorText = error.localizedDescription }
@@ -116,15 +133,23 @@ struct PostAssetView: View {
             }
         }
         .interactiveDismissDisabled(transfer.running)
+        .onDisappear { releaseFolder() }
+    }
+
+    /// Closes the folder picked from Files (its security scope) and forgets it.
+    private func releaseFolder() {
+        if folderScoped, let localFolder { localFolder.stopAccessingSecurityScopedResource() }
+        folderScoped = false
+        localFolder = nil
     }
 
     /// A newly chosen file: guess the kind, suggest a title, make the preview picture when the file is here.
     private func adopt(name: String, file: URL?) {
         errorText = nil
-        if node?.isFolder == true { kind = .folder }
+        if folderChosen { kind = .folder }
         else if let detected = AssetKind.detect(fileName: name) { kind = detected }
         else if kind == .folder { kind = .pack }
-        if title.trimmingCharacters(in: .whitespaces).isEmpty { title = node?.isFolder == true ? name : (name as NSString).deletingPathExtension }
+        if title.trimmingCharacters(in: .whitespaces).isEmpty { title = folderChosen ? name : (name as NSString).deletingPathExtension }
         preview = nil
         if let file { Task { preview = await AssetPreviewMaker.jpeg(for: file, kind: kind) } }
     }
@@ -135,12 +160,13 @@ struct PostAssetView: View {
         quotaFailure = false
         let pickedNode = node
         let pickedLocal = local
-        let assetKind = kind
+        let pickedFolder = localFolder
+        let assetKind = pickedFolder != nil ? AssetKind.folder : kind
         let assetTitle = title.trimmingCharacters(in: .whitespaces)
         let assetText = text
         let assetTags = Self.splitTags(tags)
         let picture = preview
-        transfer.begin(name: name, uploading: pickedNode == nil && pickedLocal != nil)
+        transfer.begin(name: name, uploading: pickedNode == nil && (pickedLocal != nil || pickedFolder != nil))
 
         postTask = Task {
             defer {
@@ -165,6 +191,9 @@ struct PostAssetView: View {
                     try? FileManager.default.removeItem(at: file)
                     target = uploaded
                 }
+                if target == nil, let source = pickedFolder {
+                    target = try await uploadFolder(source, name: name)
+                }
                 guard let target else { return }
                 transfer.phase = .posting
                 let asset = try await AssetsClient.shared.publish(node: target, kind: assetKind, title: assetTitle,
@@ -175,10 +204,107 @@ struct PostAssetView: View {
                 // Stop (or "Cancel" on the daily-limit warning): nothing to say
             } catch {
                 if Task.isCancelled { return }
-                errorText = (error as? DriveError)?.message ?? error.localizedDescription
+                let described = (error as? DriveError)?.message ?? error.localizedDescription
+                // "Unknown kind." comes from a server that was not updated for folder assets
+                errorText = assetKind == .folder && described == "Unknown kind."
+                    ? L("The server doesn't know folder assets yet. Update the OpenEditz server, then try again.") : described
                 quotaFailure = (error as? DriveError)?.isQuotaLimit ?? false
             }
         }
+    }
+
+    // MARK: Posting a folder picked from Files
+
+    /// Uploads the pictures, videos and sounds of `source` (subfolders too, only those holding some) into a new OpenEditz/Assets folder and
+    /// returns it. Files already there from an earlier try are skipped, so "Post" again after a failure carries on where it stopped.
+    private func uploadFolder(_ source: URL, name: String) async throws -> DriveNode {
+        let files = Self.uploadable(in: source)
+        guard !files.isEmpty else {
+            throw DriveError(status: 400, code: "empty_folder", message: L("That folder has no video, image or audio files."))
+        }
+        let total = files.reduce(Int64(0)) { $0 + Self.size(of: $1) }
+        transfer.total = total
+        try await checkQuota(size: total, name: name)
+
+        let root: DriveNode
+        if let created = createdFolder { root = created } else {
+            let assets = try await DoubleClipsDrive.openEditz.ensureFolder(path: ["Assets"])
+            let free = await Self.freeName(name, in: assets)
+            root = try await DoubleClipsDrive.openEditz.createFolder(named: free, in: assets)
+            createdFolder = root
+        }
+        var done = 0
+        var sent: Int64 = 0
+        try await uploadTree(source, into: root, count: files.count, done: &done, sent: &sent, total: total, top: name)
+        node = root
+        createdFolder = nil
+        releaseFolder()
+        return root
+    }
+
+    private func uploadTree(_ dir: URL, into folder: DriveNode, count: Int, done: inout Int, sent: inout Int64, total: Int64, top: String) async throws {
+        let existing = (try? await DoubleClipsDrive.openEditz.list(folder)) ?? []
+        let entries = Self.children(of: dir)
+        for entry in entries where !entry.isDirectory && Self.belongs(entry.url) {
+            try Task.checkCancellation()
+            let fileName = entry.url.lastPathComponent
+            let fileSize = Self.size(of: entry.url)
+            if existing.contains(where: { !$0.isFolder && $0.name.caseInsensitiveCompare(fileName) == .orderedSame }) {
+                done += 1; sent += fileSize
+                transfer.loaded = min(sent, max(total, 1))
+                continue
+            }
+            transfer.name = Lf("%@ — %d / %d", top, done + 1, count)
+            let base = sent
+            let transfer = self.transfer
+            _ = try await DoubleClipsDrive.openEditz.upload(fileURL: entry.url, into: folder, name: fileName) { now in
+                Task { @MainActor in transfer.loaded = min(base + now, max(total, 1)) }
+            }
+            done += 1; sent += fileSize
+        }
+        for entry in entries where entry.isDirectory && !Self.uploadable(in: entry.url).isEmpty {
+            try Task.checkCancellation()
+            let sub: DriveNode
+            if let found = existing.first(where: { $0.isFolder && $0.name.caseInsensitiveCompare(entry.url.lastPathComponent) == .orderedSame }) {
+                sub = found
+            } else {
+                sub = try await DoubleClipsDrive.openEditz.createFolder(named: entry.url.lastPathComponent, in: folder)
+            }
+            try await uploadTree(entry.url, into: sub, count: count, done: &done, sent: &sent, total: total, top: top)
+        }
+    }
+
+    /// What a folder asset hands out: pictures, videos and sounds only.
+    private static func belongs(_ url: URL) -> Bool {
+        guard let detected = AssetKind.detect(fileName: url.lastPathComponent) else { return false }
+        return detected == .image || detected == .video || detected == .audio
+    }
+
+    private static func children(of dir: URL) -> [(url: URL, isDirectory: Bool)] {
+        let keys: [URLResourceKey] = [.isDirectoryKey]
+        let urls = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])) ?? []
+        return urls.map { ($0, (try? $0.resourceValues(forKeys: Set(keys)).isDirectory) ?? false) }
+            .sorted { $0.url.lastPathComponent.localizedStandardCompare($1.url.lastPathComponent) == .orderedAscending }
+    }
+
+    /// Every file of the folder (subfolders included) that a folder asset keeps.
+    private static func uploadable(in dir: URL) -> [URL] {
+        var found: [URL] = []
+        for entry in children(of: dir) {
+            if entry.isDirectory { found += uploadable(in: entry.url) } else if belongs(entry.url) { found.append(entry.url) }
+        }
+        return found
+    }
+
+    /// The preview picture of a folder asset: its first image (or a frame of its first video).
+    private static func firstPicture(in dir: URL) async -> Data? {
+        let files = uploadable(in: dir)
+        if let image = files.first(where: { AssetKind.detect(fileName: $0.lastPathComponent) == .image }),
+           let data = await AssetPreviewMaker.jpeg(for: image, kind: .image) { return data }
+        if let video = files.first(where: { AssetKind.detect(fileName: $0.lastPathComponent) == .video }) {
+            return await AssetPreviewMaker.jpeg(for: video, kind: .video)
+        }
+        return nil
     }
 
     /// Stop: ends the upload (the server throws away the half-sent file) or the post.

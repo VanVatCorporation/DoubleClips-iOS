@@ -17,63 +17,217 @@ struct AssetPreviewTarget: Identifiable, Equatable {
     static func == (a: AssetPreviewTarget, b: AssetPreviewTarget) -> Bool { a.id == b.id }
 }
 
-/// Plays a streamed video or audio with the system's controls.
-struct StreamPlayerView: View {
-    let target: AssetPreviewTarget
-    @State private var player: AVPlayer?
+// MARK: - The shape of the preview
+
+private struct PreviewWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// A box as wide as the screen allows and as tall as `ratio` (width / height) needs, at most 60% of the screen: a 9:16 video gets tall,
+/// a 16:9 one stays wide. It used to be a fixed 220 pt high, which squeezed a portrait video into a small strip.
+struct ShapedBox<Content: View>: View {
+    let ratio: CGFloat?
+    @ViewBuilder var content: () -> Content
+    @State private var width: CGFloat = 0
 
     var body: some View {
-        ZStack {
-            if let player {
-                VideoPlayer(player: player)
-                if target.kind == .audio {
-                    // an audio file has no picture: a note behind the controls
-                    Image(systemName: "waveform").font(.system(size: 44)).foregroundColor(.secondary).allowsHitTesting(false)
-                }
-            } else {
-                ProgressView()
-            }
-        }
-        .onAppear { start() }
-        .onChange(of: target) { _ in start() }
-        .onDisappear { player?.pause(); player = nil }
-    }
-
-    private func start() {
-        player?.pause()
-        guard let url = target.request.url else { return }
-        // The login goes along with every request the player makes (it asks for ranges of the file).
-        let headers = target.request.allHTTPHeaderFields ?? [:]
-        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
-        let next = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-        player = next
-        next.play()
+        let cap = UIScreen.main.bounds.height * 0.6
+        let shape = max(ratio ?? 16.0 / 9.0, 0.2)
+        let height = width > 0 ? min(width / shape, cap) : 220
+        content()
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .background(GeometryReader { g in Color.clear.preference(key: PreviewWidthKey.self, value: g.size.width) })
+            .onPreferenceChange(PreviewWidthKey.self) { width = $0 }
     }
 }
 
-/// Shows a streamed image (the request carries the login, so AsyncImage can't be used).
-struct StreamImageView: View {
-    let target: AssetPreviewTarget
-    @State private var image: UIImage?
-    @State private var failed = false
+/// The system's player controls on a given player (SwiftUI's VideoPlayer, but it can be handed to a full-screen cover as well).
+struct PlayerSurface: UIViewControllerRepresentable {
+    let player: AVPlayer
+    var showsControls = true
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let controller = AVPlayerViewController()
+        controller.player = player
+        controller.showsPlaybackControls = showsControls
+        controller.videoGravity = .resizeAspect
+        controller.allowsPictureInPicturePlayback = true
+        return controller
+    }
+
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+        if controller.player !== player { controller.player = player }
+    }
+}
+
+/// The small "full screen" button laid over a preview.
+private struct FullScreenButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 13, weight: .bold)).foregroundColor(.white)
+                .padding(8).background(Color.black.opacity(0.55), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .padding(8)
+        .accessibilityLabel(Text("Full screen"))
+    }
+}
+
+/// A picture on black, filling the screen; a tap or the button closes it.
+struct FullScreenPicture: View {
+    let image: UIImage
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        ZStack {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFit()
-            } else if failed {
-                Image(systemName: "photo").font(.system(size: 30)).foregroundColor(.secondary)
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            Image(uiImage: image).resizable().scaledToFit().ignoresSafeArea()
+            Button { dismiss() } label: {
+                Image(systemName: "xmark.circle.fill").font(.system(size: 28)).foregroundColor(.white.opacity(0.85)).padding(16)
+            }
+            .buttonStyle(.plain)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { dismiss() }
+    }
+}
+
+/// The cover picture of the detail page, in its own shape (a 9:16 video's cover is 9:16); an image asset can go full screen.
+struct AssetCoverView: View {
+    let url: URL?
+    let kind: AssetKind
+    @State private var image: UIImage?
+    @State private var showFull = false
+
+    var body: some View {
+        ShapedBox(ratio: image.map { $0.size.width / max($0.size.height, 1) } ?? 16.0 / 10.0) {
+            ZStack(alignment: .topTrailing) {
+                Color.mdSurfaceContainerHigh
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFit()
+                } else {
+                    Image(systemName: kind.icon).font(.system(size: 28)).foregroundColor(.secondary)
+                }
+                if kind == .image, image != nil { FullScreenButton { showFull = true } }
+            }
+        }
+        .task(id: url) {
+            image = nil
+            guard let url, let (data, _) = try? await URLSession.shared.data(from: url) else { return }
+            image = UIImage(data: data)
+        }
+        .fullScreenCover(isPresented: $showFull) { if let image { FullScreenPicture(image: image) } }
+    }
+}
+
+/// Holds the player of a streamed video or audio and reports the real shape of the picture once it is known.
+final class StreamPlayerModel: ObservableObject {
+    @Published var player: AVPlayer?
+    @Published var ratio: CGFloat?
+    private var bag = Set<AnyCancellable>()
+
+    func start(_ target: AssetPreviewTarget) {
+        player?.pause()
+        bag.removeAll()
+        ratio = nil
+        guard let url = target.request.url else { return }
+        // The login goes along with every request the player makes (it asks for ranges of the file).
+        let headers = target.request.allHTTPHeaderFields ?? [:]
+        let item = AVPlayerItem(asset: AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers]))
+        // presentationSize is the size as shown (the clip's rotation already applied): 1080 x 1920 for a portrait video
+        item.publisher(for: \.presentationSize)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] size in
+                if size.width > 0, size.height > 0 { self?.ratio = size.width / size.height }
+            }
+            .store(in: &bag)
+        let next = AVPlayer(playerItem: item)
+        player = next
+        next.play()
+    }
+
+    func stop() {
+        player?.pause()
+        player = nil
+        bag.removeAll()
+    }
+}
+
+/// Plays a streamed video or audio with the system's controls; a video can go full screen (the same player carries on).
+struct StreamPlayerView: View {
+    let target: AssetPreviewTarget
+    @Binding var ratio: CGFloat?
+    @StateObject private var model = StreamPlayerModel()
+    @State private var showFull = false
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            if let player = model.player {
+                PlayerSurface(player: player)
+                if target.kind == .audio {
+                    // an audio file has no picture: a note behind the controls
+                    Image(systemName: "waveform").font(.system(size: 44)).foregroundColor(.secondary).allowsHitTesting(false)
+                } else {
+                    FullScreenButton { showFull = true }
+                }
             } else {
-                ProgressView()
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        // coming back from full screen must not restart the video (and going to it must not stop it)
+        .onAppear { if model.player == nil { model.start(target) } }
+        .onChange(of: target) { _ in model.start(target) }
+        .onReceive(model.$ratio) { if target.kind != .audio { ratio = $0 } }
+        .onDisappear { if !showFull { model.stop() } }
+        .fullScreenCover(isPresented: $showFull) {
+            if let player = model.player {
+                ZStack(alignment: .topTrailing) {
+                    Color.black.ignoresSafeArea()
+                    PlayerSurface(player: player).ignoresSafeArea()
+                    Button { showFull = false } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 28)).foregroundColor(.white.opacity(0.85)).padding(16)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
+/// Shows a streamed image (the request carries the login, so AsyncImage can't be used); it can go full screen.
+struct StreamImageView: View {
+    let target: AssetPreviewTarget
+    @Binding var ratio: CGFloat?
+    @State private var image: UIImage?
+    @State private var failed = false
+    @State private var showFull = false
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+                FullScreenButton { showFull = true }
+            } else if failed {
+                Image(systemName: "photo").font(.system(size: 30)).foregroundColor(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .task(id: target.id) {
             image = nil; failed = false
             do {
                 let (data, _) = try await URLSession.shared.data(for: target.request)
-                if let loaded = UIImage(data: data) { image = loaded } else { failed = true }
+                if let loaded = UIImage(data: data) {
+                    image = loaded
+                    ratio = loaded.size.width / max(loaded.size.height, 1)
+                } else { failed = true }
             } catch { failed = true }
         }
+        .fullScreenCover(isPresented: $showFull) { if let image { FullScreenPicture(image: image) } }
     }
 }
 
@@ -81,6 +235,7 @@ struct StreamImageView: View {
 struct AssetPreviewPane: View {
     let target: AssetPreviewTarget
     let onClose: () -> Void
+    @State private var ratio: CGFloat?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -91,18 +246,21 @@ struct AssetPreviewPane: View {
                     .buttonStyle(.plain)
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
-            Group {
-                switch target.kind {
-                case .image: StreamImageView(target: target)
-                default: StreamPlayerView(target: target)
+            if target.kind == .audio {
+                StreamPlayerView(target: target, ratio: $ratio).frame(maxWidth: .infinity).frame(height: 120)
+            } else {
+                ShapedBox(ratio: ratio) {
+                    Group {
+                        if target.kind == .image { StreamImageView(target: target, ratio: $ratio) }
+                        else { StreamPlayerView(target: target, ratio: $ratio) }
+                    }
+                    .background(Color.black.opacity(0.85))
                 }
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: target.kind == .audio ? 120 : 220)
-            .background(Color.black.opacity(target.kind == .audio ? 0 : 0.85))
         }
         .background(Color.mdSurfaceContainerHigh)
         .clipShape(RoundedRectangle(cornerRadius: 16))
+        .onChange(of: target) { _ in ratio = nil }
     }
 }
 
