@@ -42,19 +42,12 @@ struct AudioPitchCurve {
 extension EditingView.Clip {
     private var carriesSound: Bool { type == .audio || (type == .video && isClipHasAudio) }
 
-    /// The average speed factor of the clip (the copy has one pitch per moment; a keyed speed uses its average).
-    private var averageSpeed: Double {
-        guard duration > 0 else { return 1 }
-        let consumed = timeMap.sourceOffset(atLocal: Double(duration))
-        return consumed > 0 ? consumed / Double(duration) : 1
-    }
-
     /// The pitch change in cents the clip's sound needs (0 = none) when it is ONE value, from its semitones and, when it is on, its
     /// average speed. 0 for a pitch curve: see `audioPitchCurve`.
     var audioPitchCents: Int {
         guard carriesSound, !AudioFx.pitchKeyed(self) else { return 0 }
         var factor = pow(2.0, Double(AudioFx.pitch(self, at: startTime)) / 12.0)
-        if audioAdjustPitch { factor *= averageSpeed }
+        if audioAdjustPitch { factor *= Double(averageSpeed) }
         let cents = Int((1200.0 * log2(max(factor, 0.01))).rounded())
         return abs(cents) < 2 ? 0 : max(-2400, min(2400, cents))
     }
@@ -62,7 +55,7 @@ extension EditingView.Clip {
     /// The pitch curve (two or more pitch keys), sampled over the source the clip uses; nil for a single value.
     var audioPitchCurve: AudioPitchCurve? {
         guard carriesSound, AudioFx.pitchKeyed(self), duration > 0 else { return nil }
-        let speed = averageSpeed
+        let speed = Double(averageSpeed)  // `averageSpeed` (Float) lives in EditingView+ClipSpeed.swift
         let step = 0.1
         let consumed = Double(duration) * speed
         let count = max(2, Int((consumed / step).rounded(.up)) + 1)
