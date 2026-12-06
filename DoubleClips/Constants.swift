@@ -208,6 +208,9 @@ enum Constants {
     static let KEYFRAME_KNOT_SIZE: CGFloat      = 10
     /// Finger-sized tap area around a diamond.
     static let KEYFRAME_KNOT_HIT: CGFloat       = 30
+    /// After the long press that picks a clip up, the finger has to travel this far (points) before the clip follows it
+    /// (Desktop: CLIP_DRAG_SLOP_THRESHOLD_PIXEL, Android: CLIP_DRAG_SLOP_THRESHOLD_DP).
+    static let CLIP_DRAG_SLOP_THRESHOLD_POINTS: CGFloat = 8
     /// A diamond lights up when the playhead is within this many seconds of it.
     static let KEYFRAME_KNOT_ACTIVE_SECONDS: Float = 0.02
     /// Video blocks also show their own audio as a thin waveform band along the bottom edge.
