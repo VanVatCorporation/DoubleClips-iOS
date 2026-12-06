@@ -1446,7 +1446,9 @@ struct EditingView: View {
     /// A video with sound of its own to take out.
     private func canDetachAudio(_ clip: EditingView.Clip?) -> Bool {
         guard let c = clip else { return false }
-        return c.type == .video && c.isClipHasAudio && !c.isMute && !c.isReverse && c.duration > 0
+        // Muted or not, reversed or not: the button takes the sound out of this clip. A reversed video gives a reversed audio clip
+        // (it plays the same reversed copy); from then on it is its own clip, so reversing the video again doesn't touch it.
+        return c.type == .video && c.isClipHasAudio && c.duration > 0
     }
     
     /// "Detach audio": the video's sound becomes an audio clip of its own (same file, part, speed, volume and effects, same start) on
@@ -1457,6 +1459,8 @@ struct EditingView: View {
         audio.type = .audio
         audio.isClipHasAudio = true
         audio.isMute = false
+        audio.isReverse = video.isReverse          // the sound plays as it did inside the video
+        audio.reversedCopy = video.reversedCopy    // the same reversed copy (kept while either clip is reversed)
         audio.groupId = nil
         // Nothing of the picture comes along.
         audio.chromaKeys = []

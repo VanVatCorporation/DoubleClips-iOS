@@ -193,7 +193,9 @@ extension EditingView {
                         .frame(width: 64)
                         Color.clear.frame(width: 30, height: 30)
                     }
-                    Text(L("The cleaned copy is made in the background; until it is ready the original plays. The result is close to, not identical to, Desktop and Android."))
+                    Text(L(FFmpegBackend.isAvailable
+                           ? "The cleaned copy is made in the background; until it is ready the original plays."
+                           : "The cleaned copy is made in the background; until it is ready the original plays. Without FFmpeg in this build the result is close to, not identical to, Desktop and Android."))
                         .font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
                 }
             }
@@ -230,7 +232,7 @@ extension EditingView {
 
         private var isDefault: Bool {
             let v = clip.videoProperties
-            return !clip.audioNormalize && v.valueAudioGain == 0 && v.valueAudioPan == 0 && v.valueAudioLeft == 1 && v.valueAudioRight == 1 && v.valueAudioPitch == 0
+            return !clip.audioNormalize && !clip.audioDuck && !clip.audioDenoise && v.valueAudioGain == 0 && v.valueAudioPan == 0 && v.valueAudioLeft == 1 && v.valueAudioRight == 1 && v.valueAudioPitch == 0
                 && !AudioFx.channelsKeyed(clip) && !AudioFx.isKeyed(clip, .audioPitch) && clip.audioFadeIn <= 0 && clip.audioFadeOut <= 0
         }
 
@@ -345,6 +347,13 @@ extension EditingView {
             after.properties.valueAudioPitch = 0
             after.fadeIn = 0
             after.fadeOut = 0
+            // Normalize, ducking and noise reduction go back to off too (their amounts to the defaults)
+            after.normalize = false
+            after.normalizeDb = 0
+            after.duck = false
+            after.duckDb = -12
+            after.denoise = false
+            after.denoiseDb = 12
             commit(before: before, after: after)
         }
 

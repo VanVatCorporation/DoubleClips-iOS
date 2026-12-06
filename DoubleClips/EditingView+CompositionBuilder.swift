@@ -98,7 +98,8 @@ extension EditingView {
                         // A reversed clip (isReverse) plays the reversed copy of its source (EditingView+Reverse.swift) once it exists: time t of the
                         // original is time F - t of the copy (F = the copy's length), so the trims keep their meaning on the original's timeline.
                         var reversedCopy: (url: URL, copyLength: Double, originalLength: Double)?
-                        if clip.type == .video, clip.isReverse, let copyName = clip.reversedCopy {
+                        // A reversed audio clip (the sound detached from a reversed video) plays the same copy's reversed sound.
+                        if clip.type == .video || clip.type == .audio, clip.isReverse, let copyName = clip.reversedCopy {
                             let copyURL = projectDir.appendingPathComponent(Constants.DEFAULT_CLIP_DIRECTORY).appendingPathComponent(copyName)
                             if FileManager.default.fileExists(atPath: copyURL.path) {
                                 let copyAsset = AVURLAsset(url: copyURL)
@@ -109,7 +110,7 @@ extension EditingView {
                                 let copyStart = copyLength - (originalLength - Double(clip.endClipTrim))     // where the used part begins in the copy
                                 let copyEnd = copyLength - Double(clip.startClipTrim)                        // ... and ends
                                 // A copy that doesn't fit the clip is not used (the clip would draw nothing): it plays forward instead.
-                                if copyAsset.tracks(withMediaType: .video).first != nil, copyLength.isFinite, copyLength > 0,
+                                if copyAsset.tracks(withMediaType: clip.type == .audio ? .audio : .video).first != nil, copyLength.isFinite, copyLength > 0,
                                    originalLength.isFinite, copyStart > -0.1, copyEnd > copyStart, copyEnd <= copyLength + 0.1 {
                                     reversedCopy = (copyURL, copyLength, originalLength)
                                     print("[Reverse] \(clip.clipName): playing \(copyName) from \(max(0, copyStart))s to \(copyEnd)s (copy \(copyLength)s, file \(originalLength)s)")

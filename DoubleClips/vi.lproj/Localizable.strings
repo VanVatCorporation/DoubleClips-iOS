@@ -960,3 +960,5 @@
 "Noise" = "Tiếng ồn";
 "Noise can't be reduced." = "Không thể giảm tiếng ồn.";
 "The cleaned copy is made in the background; until it is ready the original plays. The result is close to, not identical to, Desktop and Android." = "Bản đã lọc được tạo ngầm; trong lúc chờ sẽ phát bản gốc. Kết quả gần giống, không hoàn toàn giống Desktop và Android.";
+"The cleaned copy is made in the background; until it is ready the original plays." = "Bản đã lọc được tạo ngầm; trong lúc chờ sẽ phát bản gốc.";
+"The cleaned copy is made in the background; until it is ready the original plays. Without FFmpeg in this build the result is close to, not identical to, Desktop and Android." = "Bản đã lọc được tạo ngầm; trong lúc chờ sẽ phát bản gốc. Bản dựng này không có FFmpeg nên kết quả gần giống, không hoàn toàn giống Desktop và Android.";
