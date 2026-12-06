@@ -129,6 +129,8 @@ extension EditingView {
         @State private var pickerMode: PickerMode = .library
         
         @State private var showSolidSheet = false
+        /// The community Assets list opened over the editor: what is got goes straight into this project's files.
+        @State private var showAssets = false
         
         @State private var showRename = false
         @State private var renameTarget: ProjectFileItem?
@@ -224,6 +226,13 @@ extension EditingView {
                 allowedContentTypes: MediaCompat.importTypes,
                 allowsMultipleSelection: isLibraryPicker
             ) { result in handlePicked(result) })
+            .background(Color.clear.sheet(isPresented: $showAssets, onDismiss: { model.reload() }) {
+                if let project = AssetLibrary.projects().first(where: { $0.projectPath == projectPath }) {
+                    AssetsView(target: project, onClose: { showAssets = false })
+                } else {
+                    ContentUnavailableView("No projects yet", systemImage: "film.stack")
+                }
+            })
             .background(Color.clear.sheet(isPresented: $showSolidSheet) {
                 SolidColorSheet { color in createSolid(color) }
             })
@@ -282,6 +291,9 @@ extension EditingView {
                         .foregroundColor(.white.opacity(0.55))
                 }
                 Spacer()
+                
+                Button { showAssets = true } label: { headerIcon("paintpalette") }
+                    .accessibilityLabel(Text("Assets"))
                 
                 Menu {
                     Button { pick(.library) } label: {
