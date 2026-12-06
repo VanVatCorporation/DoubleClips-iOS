@@ -17,6 +17,9 @@ struct EditingView: View {
     @StateObject private var previewSession = PreviewEditSession()
     /// Ghost of the clip being long-press-dragged (nil = no drag). See EditingView+ClipDrag.swift.
     @State private var clipGhost: ClipGhost?
+    /// Where the long press that picked a clip up began, and whether the finger has since left it by the slop threshold (Desktop: CLIP_DRAG_SLOP_THRESHOLD_PIXEL).
+    @State private var clipDragDown: CGPoint? = nil
+    @State private var clipDragSlopPassed = false
     /// Group drag: the OTHER clips dragged together with `clipGhost` (the rest of a group / of a multi-selection).
     @State private var groupGhosts: [ClipGhost] = []
     /// What Cut wrote to the pasteboard: a paste of exactly that text moves the cut clips instead of copying them.
@@ -479,6 +482,14 @@ struct EditingView: View {
                                                     onKeyframeTap: { time in
                                                         engine.pause()
                                                         engine.seek(to: Double(max(0, time)))
+                                                    },
+                                                    onCurveEdit: { clip, before, after, name in
+                                                        // The gesture already applied `after`; the command makes it one undo step.
+                                                        guard before != after else { return }
+                                                        commandManager.execute(GenericCommand(
+                                                            description: "\(name): \(clip.clipName)",
+                                                            undo: { before.restore(clip); rebuildPreview() },
+                                                            redo: { after.restore(clip); rebuildPreview() }))
                                                     },
                                                     showKnots: selectedClipID == nil && selectedClipIDs.isEmpty
                                                         && !isReorderingTracks && clipGhost == nil,
@@ -1050,6 +1061,8 @@ struct EditingView: View {
             engine.pause()                      // Android: stopPlayback when a clip drag starts
             clipGhost = ghost
             groupGhosts = dragCompanions(for: ghost.clip)
+            clipDragDown = point
+            clipDragSlopPassed = false
             return true
             
         case .moved:
@@ -1058,6 +1071,11 @@ struct EditingView: View {
                 return true
             }
             guard let ghost = clipGhost else { return false }
+            // A finger that wobbles a few points after the long press has not started moving the clip yet.
+            if !clipDragSlopPassed, let down = clipDragDown {
+                if hypot(point.x - down.x, point.y - down.y) < Constants.CLIP_DRAG_SLOP_THRESHOLD_POINTS { return true }
+                clipDragSlopPassed = true
+            }
             let placed = placeGhosts(ghost, at: point, centerOffset: centerOffset, pps: pps)
             clipGhost = placed.anchor
             groupGhosts = placed.companions
@@ -1070,6 +1088,11 @@ struct EditingView: View {
                 return true
             }
             guard let ghost = clipGhost else { return false }
+            guard clipDragSlopPassed else {     // the finger never left the press point: the clip stays where it is
+                clipGhost = nil
+                groupGhosts = []
+                return true
+            }
             let final = placeGhosts(ghost, at: point, centerOffset: centerOffset, pps: pps)
             let moved: Bool
             if final.companions.isEmpty {
@@ -2448,6 +2471,8 @@ private struct TrackRowView: View {
     var onClipDragBegin: () -> Void = {}
     /// A keyframe diamond was tapped: the argument is its time on the timeline (Android: setCurrentTime).
     var onKeyframeTap: (Float) -> Void = { _ in }
+    /// A finished edit of a clip's opacity / volume curve: (clip, before, after, name).
+    var onCurveEdit: ((EditingView.Clip, EditingView.ClipCurve.Snap, EditingView.ClipCurve.Snap, String) -> Void)? = nil
     /// Transition knots between touching clips (hidden while a clip is selected, like Android).
     var showKnots: Bool = false
     var onKnotTap: (EditingView.Clip) -> Void = { _ in }
@@ -2476,7 +2501,8 @@ private struct TrackRowView: View {
                     onMoved: onClipMoved,
                     onTrimmed: onClipTrimmed,
                     onDragBegin: onClipDragBegin,
-                    onKeyframeTap: onKeyframeTap
+                    onKeyframeTap: onKeyframeTap,
+                    onCurveEdit: onCurveEdit
                 )
                 // Vertical inset centres the clip block in the row (TRACK_HEIGHT - 2 * inset tall).
                 .offset(x: CGFloat(clip.startTime) * pps, y: Constants.TRACK_CLIP_INSET)
@@ -2534,6 +2560,8 @@ private struct ClipBlockView: View {
     /// matching Android's `stopPlayback` call the moment a clip drag starts.
     var onDragBegin: () -> Void = {}
     var onKeyframeTap: (Float) -> Void = { _ in }
+    /// One finished edit of the opacity / volume curve drawn on the clip: (clip, before, after, name). nil = nothing records it.
+    var onCurveEdit: ((EditingView.Clip, EditingView.ClipCurve.Snap, EditingView.ClipCurve.Snap, String) -> Void)? = nil
     
     /// The clip as it was when the current handle drag began, and where the finger landed (identifies the drag).
     @State private var trimBase: EditingView.ClipTrimState? = nil
@@ -2658,6 +2686,15 @@ private struct ClipBlockView: View {
                     .allowsHitTesting(false)
             }
             
+            // The clip's opacity line (over the picture) and volume line (over the waveform); the points are editable while it is selected.
+            if !isGhostSource && !EditingView.ClipCurve.channels(of: clip).isEmpty {
+                ClipCurveOverlay(clip: clip, pps: pps, blockWidth: blockWidth, height: Constants.TRACK_CLIP_HEIGHT,
+                                 editable: isSelected && !isMultiSelected, frameRate: frameRate,
+                                 onSeek: onKeyframeTap,
+                                 onEdit: { name, before, after in onCurveEdit?(clip, before, after, name) })
+                    .frame(width: blockWidth, height: Constants.TRACK_CLIP_HEIGHT)
+            }
+            
             if isSelected || isMultiSelected {
                 RoundedRectangle(cornerRadius: 4)
                     .stroke(borderColor, lineWidth: 2)
@@ -2669,6 +2706,7 @@ private struct ClipBlockView: View {
             // inside the block (visual only; the tap still goes to the exact time).
             if isSelected && !isMultiSelected && !isGhostSource {
                 ForEach(Array(clip.keyframes.keyframes.enumerated()), id: \.offset) { _, key in
+                  if !EditingView.ClipCurve.drawnAsCurvePoint(clip, key) {   // a point on a curve is shown there, not as a diamond
                     let exact = CGFloat(key.time) * pps
                     let x = min(max(exact, 8), max(8, blockWidth - 8))
                     let active = abs(key.time + clip.startTime - currentTime) <= Constants.KEYFRAME_KNOT_ACTIVE_SECONDS
@@ -2681,6 +2719,7 @@ private struct ClipBlockView: View {
                         .contentShape(Rectangle())
                         .onTapGesture { onKeyframeTap(clip.startTime + key.time) }
                         .position(x: x, y: Constants.TRACK_CLIP_HEIGHT / 2)
+                  }
                 }
             }
             
