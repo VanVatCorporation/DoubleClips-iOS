@@ -858,3 +858,28 @@
 "You do not have enough compute quota left for this." = "Bạn không còn đủ hạn mức xử lý cho việc này.";
 "Your session expired. Please sign in again." = "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.";
 "≈ %@ credits" = "≈ %@ tín dụng";
+
+/* Folders in project files and Assets */
+"%lld clip on the timeline uses them and will be removed too." = "%lld clip trên timeline dùng chúng và cũng sẽ bị xóa.";
+"%lld clips on the timeline use them and will be removed too." = "%lld clip trên timeline dùng chúng và cũng sẽ bị xóa.";
+"%lld file" = "%lld tệp";
+"%lld files" = "%lld tệp";
+"Couldn't move the file: %@" = "Không thể di chuyển tệp: %@";
+"Couldn't open the folder: %@" = "Không thể mở thư mục: %@";
+"Delete folder" = "Xóa thư mục";
+"Delete the folder %@?" = "Xóa thư mục %@?";
+"Folder" = "Thư mục";
+"Folders" = "Thư mục";
+"It holds %lld file." = "Có %lld tệp trong đó.";
+"It holds %lld files." = "Có %lld tệp trong đó.";
+"Move to folder" = "Chuyển vào thư mục";
+"Move to folder…" = "Chuyển vào thư mục…";
+"Moved to %@" = "Đã chuyển vào %@";
+"New folder…" = "Thư mục mới…";
+"That folder is not valid." = "Thư mục này không hợp lệ.";
+"The folder is bigger than the app takes in one go, so only the first part was added." = "Thư mục lớn hơn mức ứng dụng lấy một lần nên chỉ thêm phần đầu.";
+"This folder has a name the app can't use." = "Thư mục này có tên mà ứng dụng không dùng được.";
+"This folder has no video, image or audio files." = "Thư mục này không có video, ảnh hay âm thanh.";
+"This folder is empty.\nTap + to import files here." = "Thư mục này trống.\nChạm + để nhập tệp vào đây.";
+"Use this folder" = "Dùng thư mục này";
+"“%@” was added to the files of “%@” (%lld files)." = "Đã thêm “%@” vào tệp của “%@” (%lld tệp).";

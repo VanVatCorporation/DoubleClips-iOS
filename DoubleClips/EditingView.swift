@@ -2208,8 +2208,9 @@ private struct TrackRowView: View {
                     onDragBegin: onClipDragBegin,
                     onKeyframeTap: onKeyframeTap
                 )
-                // Vertical inset centres the clip block in the row (TRACK_HEIGHT - 2 * inset tall).
-                .offset(x: CGFloat(clip.startTime) * pps, y: Constants.TRACK_CLIP_INSET)
+                // The block places itself (x = startTime * pps, y = the row inset) because only the block observes its clip: an
+                // offset applied HERE is not re-evaluated while a trim handle changes `startTime`, so dragging the left handle moved
+                // the right edge on screen and the block only jumped to its real place on release.
                 .onTapGesture {
                     onClipTap(clip)
                 }
@@ -2452,6 +2453,8 @@ private struct ClipBlockView: View {
         // No drag gesture here on purpose: a plain touch on a clip is a tap (select) or the start of a
         // timeline scrub. Moving a clip is a long-press + ghost, handled at the scroll-view level.
         .opacity(isGhostSource ? 0 : (clip.isCutPending ? 0.4 : 1))   // a pending Cut waits dimmed until it is pasted
+        // Vertical inset centres the clip block in the row (TRACK_HEIGHT - 2 * inset tall).
+        .offset(x: CGFloat(clip.startTime) * pps, y: Constants.TRACK_CLIP_INSET)
     }
 }
 

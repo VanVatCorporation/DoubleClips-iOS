@@ -52,8 +52,9 @@ struct PostAssetView: View {
                 if fileName != nil {
                     Section("Details") {
                         Picker("Kind", selection: $kind) {
-                            ForEach(AssetKind.allCases) { Text(LocalizedStringKey($0.singular)).tag($0) }
+                            ForEach(AssetKind.allCases.filter { $0 != .folder || node?.isFolder == true }) { Text(LocalizedStringKey($0.singular)).tag($0) }
                         }
+                        .disabled(node?.isFolder == true)
                         TextField("Title", text: $title)
                         TextField("Tags (comma separated)", text: $tags).textInputAutocapitalization(.never)
                         TextField("Description (optional)", text: $text, axis: .vertical).lineLimit(2...6)
@@ -120,8 +121,10 @@ struct PostAssetView: View {
     /// A newly chosen file: guess the kind, suggest a title, make the preview picture when the file is here.
     private func adopt(name: String, file: URL?) {
         errorText = nil
-        if let detected = AssetKind.detect(fileName: name) { kind = detected }
-        if title.trimmingCharacters(in: .whitespaces).isEmpty { title = (name as NSString).deletingPathExtension }
+        if node?.isFolder == true { kind = .folder }
+        else if let detected = AssetKind.detect(fileName: name) { kind = detected }
+        else if kind == .folder { kind = .pack }
+        if title.trimmingCharacters(in: .whitespaces).isEmpty { title = node?.isFolder == true ? name : (name as NSString).deletingPathExtension }
         preview = nil
         if let file { Task { preview = await AssetPreviewMaker.jpeg(for: file, kind: kind) } }
     }
@@ -374,6 +377,10 @@ struct OpenEditzFilePicker: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .topBarLeading) {
                     if !trail.isEmpty { Button { trail.removeLast(); Task { await load() } } label: { Image(systemName: "chevron.left") } }
+                }
+                // Inside a folder: post THIS folder (with everything in it) as a folder asset.
+                ToolbarItem(placement: .confirmationAction) {
+                    if let current = trail.last { Button("Use this folder") { onPick(current); dismiss() } }
                 }
             }
             .task { await load() }

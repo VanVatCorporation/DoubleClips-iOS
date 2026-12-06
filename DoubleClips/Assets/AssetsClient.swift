@@ -8,7 +8,7 @@ import Combine
 // file in Drive or OpenEditz (or trashing it) takes it off the tab by itself. Contract: docs/vanvat-drive-assets-api.md.
 
 enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
-    case video, image, audio, font, effect, pack
+    case video, image, audio, font, effect, pack, folder
 
     var id: String { rawValue }
 
@@ -21,6 +21,7 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .font: return "Fonts"
         case .effect: return "Effects"
         case .pack: return "Packs"
+        case .folder: return "Folders"
         }
     }
 
@@ -33,6 +34,7 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .font: return "Font"
         case .effect: return "Effect"
         case .pack: return "Animation pack"
+        case .folder: return "Folder"
         }
     }
 
@@ -44,6 +46,7 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .font: return "textformat"
         case .effect: return "wand.and.stars"
         case .pack: return "shippingbox"
+        case .folder: return "folder"
         }
     }
 
@@ -56,6 +59,7 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .font: return ["ttf", "otf", "ttc", "otc"]
         case .effect: return ["json"]
         case .pack: return ["zip"]
+        case .folder: return []          // a folder, not a file
         }
     }
 
@@ -166,6 +170,36 @@ struct AssetsClient {
     func report(_ asset: CommunityAsset, reason: String, note: String) async throws {
         struct B: Encodable { let reason: String; let note: String }
         _ = try await send(Ok.self, "POST", "/assets/\(asset.id)/report", body: B(reason: reason, note: note))
+    }
+
+    // MARK: Folder assets (a posted Drive folder, added to a project as Clips/<folder>/...)
+
+    /// One entry of a folder asset: a path relative to the posted folder ("Intro/clip.mp4", "/" separated), a folder or a file.
+    struct FolderEntry: Decodable, Identifiable, Hashable {
+        let id: String
+        let path: String
+        let isFolder: Bool
+        let size: Int64
+    }
+
+    struct FolderTree: Decodable {
+        let root: String
+        let items: [FolderEntry]
+        let fileCount: Int
+        let totalSize: Int64
+        let truncated: Bool
+    }
+
+    /// What is inside a folder asset (public).
+    func tree(_ asset: CommunityAsset) async throws -> FolderTree {
+        try await send(FolderTree.self, "GET", "/public/assets/\(asset.id)/tree", auth: false)
+    }
+
+    /// One file of a folder asset (login needed; charged to my daily allowance). `countAsDownload` on the first file only.
+    func downloadEntry(_ asset: CommunityAsset, _ entry: FolderEntry, countAsDownload: Bool) async throws -> URL {
+        let req = try drive.makeRequest("GET", "/assets/\(asset.id)/entries/\(entry.id)/content",
+                                        query: ["count": countAsDownload ? "1" : nil])
+        return try await drive.downloadFile(req, id: "asset-\(asset.id)-\(entry.id)", name: (entry.path as NSString).lastPathComponent)
     }
 
     // MARK: Mine

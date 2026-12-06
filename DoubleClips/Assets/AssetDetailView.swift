@@ -29,6 +29,9 @@ struct AssetDetailView: View {
     @State private var share: ActivityItem?
     @State private var notice: String?
     @State private var errorText: String?
+    /// Folder assets: what is inside ("12 files · 340 MB"), and which project it is going into.
+    @State private var folderSummary: String?
+    @State private var folderProject: ProjectData?
 
     var body: some View {
         ScrollView {
@@ -42,7 +45,11 @@ struct AssetDetailView: View {
 
                 HStack(spacing: 14) {
                     Label(asset.kindValue.singular, systemImage: asset.kindValue.icon)
-                    Label(ByteCountFormatter.string(fromByteCount: asset.size, countStyle: .file), systemImage: "doc")
+                    if asset.kindValue == .folder {
+                        Label(folderSummary ?? "…", systemImage: "doc.on.doc")
+                    } else {
+                        Label(ByteCountFormatter.string(fromByteCount: asset.size, countStyle: .file), systemImage: "doc")
+                    }
                     Label("\(asset.downloads)", systemImage: "arrow.down.circle")
                 }
                 .font(.system(size: 12)).foregroundColor(.secondary)
@@ -82,11 +89,18 @@ struct AssetDetailView: View {
             }
         }
         .onDisappear { download.task?.cancel() }
+        .task {
+            // A folder asset shows what it holds before anything is downloaded.
+            guard asset.kindValue == .folder, let tree = try? await AssetsClient.shared.tree(asset) else { return }
+            let files = Lf(tree.fileCount == 1 ? "%lld file" : "%lld files", tree.fileCount)
+            folderSummary = files + " · " + ByteCountFormatter.string(fromByteCount: tree.totalSize, countStyle: .file)
+        }
         .sheet(isPresented: $showReport) { ReportAssetSheet(asset: asset) }
         .sheet(isPresented: $showProjects) {
             ProjectPickerSheet { project in
                 showProjects = false
-                if let file = download.file { addToProject(file, project) }
+                if asset.kindValue == .folder { addFolder(to: project) }
+                else if let file = download.file { addToProject(file, project) }
             }
         }
         .sheet(item: $share) { ActivitySheet(url: $0.url) }
@@ -114,7 +128,7 @@ struct AssetDetailView: View {
         switch asset.kindValue {
         case .effect: return "Install effect"
         case .pack: return "Install animation pack"
-        case .font, .video, .image, .audio: return target == nil ? "Add to a project…" : "Add to this project"
+        case .font, .video, .image, .audio, .folder: return target == nil ? "Add to a project…" : "Add to this project"
         }
     }
 
@@ -126,17 +140,19 @@ struct AssetDetailView: View {
             }
         } else {
             VStack(spacing: 10) {
-                Button { fetch { file in primaryAction(file) } } label: {
+                Button { if asset.kindValue == .folder { startFolder() } else { fetch { file in primaryAction(file) } } } label: {
                     Label(LocalizedStringKey(primaryTitle), systemImage: "arrow.down.circle.fill")
                         .font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 12)
                         .foregroundColor(.white).background(Color.mdPrimary).clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-                Button { fetch { file in share = ActivityItem(url: file) } } label: {
-                    Label("Save or share", systemImage: "square.and.arrow.up")
-                        .font(.system(size: 15, weight: .medium)).frame(maxWidth: .infinity).padding(.vertical, 10)
-                        .background(Color.mdSurfaceContainerHigh).clipShape(RoundedRectangle(cornerRadius: 12))
+                if asset.kindValue != .folder {
+                    Button { fetch { file in share = ActivityItem(url: file) } } label: {
+                        Label("Save or share", systemImage: "square.and.arrow.up")
+                            .font(.system(size: 15, weight: .medium)).frame(maxWidth: .infinity).padding(.vertical, 10)
+                            .background(Color.mdSurfaceContainerHigh).clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -177,9 +193,51 @@ struct AssetDetailView: View {
                 notice = "“\(name)” is installed. Its animations are in the animation pickers."
             case .font, .video, .image, .audio:
                 if let target { addToProject(file, target) } else { showProjects = true }
+            case .folder:
+                break                                  // handled by startFolder()
             }
         } catch {
             errorText = error.localizedDescription
+        }
+    }
+
+    // MARK: folder assets
+
+    private func startFolder() {
+        guard DoubleClipsDrive.sessionToken() != nil else { showSignIn = true; return }
+        if let target { addFolder(to: target) } else { showProjects = true }
+    }
+
+    /// Downloads the folder file by file into `Clips/<folder name>/...` of the project, keeping its sub-folders.
+    private func addFolder(to project: ProjectData) {
+        guard download.progress == nil else { return }
+        download.progress = 0
+        let state = download
+        let asset = self.asset
+        download.task = Task {
+            do {
+                let tree = try await AssetsClient.shared.tree(asset)
+                let files = tree.items.filter { !$0.isFolder }
+                guard !files.isEmpty else { throw AssetInstallError(L("This folder has no video, image or audio files.")) }
+                let root = try AssetLibrary.beginFolder(named: tree.root, in: project)
+                for entry in tree.items where entry.isFolder { try AssetLibrary.addFolderEntry(path: entry.path, root: root, to: project) }
+                for (index, entry) in files.enumerated() {
+                    try Task.checkCancellation()
+                    let file = try await AssetsClient.shared.downloadEntry(asset, entry, countAsDownload: index == 0)
+                    try AssetLibrary.addFolderFile(file, path: entry.path, root: root, to: project)
+                    state.progress = Double(index + 1) / Double(files.count)
+                }
+                state.progress = nil
+                var text = Lf("“%@” was added to the files of “%@” (%lld files).", root, project.projectTitle, files.count)
+                if tree.truncated { text += " " + L("The folder is bigger than the app takes in one go, so only the first part was added.") }
+                notice = text
+            } catch is CancellationError {
+                state.progress = nil
+            } catch {
+                state.progress = nil
+                if (error as? URLError)?.code == .cancelled { return }
+                errorText = (error as? DriveError)?.message ?? error.localizedDescription
+            }
         }
     }
 
