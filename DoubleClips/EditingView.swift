@@ -108,6 +108,18 @@ struct EditingView: View {
         }
     }
     
+    /// The home-indicator strip's height (0 on iPhones with a home button). The editor ignores the safe area, so it is read from the window.
+    private static var homeIndicatorHeight: CGFloat {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow }
+        return window?.safeAreaInsets.bottom ?? 0
+    }
+    
+    /// The toolbar is drawn (it is not in the Home preview, which has no tools).
+    private var hasToolbarZone: Bool { !isPreview }
+    
     private var editorBody: some View {
         GeometryReader { geo in
             VStack(spacing: 0) {
@@ -619,6 +631,9 @@ struct EditingView: View {
                                 }
                             }
                             .frame(height: 60)
+                            // The editor ignores the safe area, so the toolbar would sit right on the home-indicator strip, where a
+                            // sideways swipe is grabbed by the system's edge gesture: keep it above the strip.
+                            .padding(.bottom, Self.homeIndicatorHeight)
                             .background(Color(hex: "#1A1A1A"))
                         }
                         
@@ -682,13 +697,16 @@ struct EditingView: View {
                     }
                 }
             }
-            .frame(height: isPreview ? nil : 300)
+            .frame(height: isPreview ? nil : 300 + (hasToolbarZone ? Self.homeIndicatorHeight : 0))
             .background(Color(hex: "#111111"))
             // The root ignores every safe area, so the keyboard never moves the panel by itself: lift it while an overlay is open.
             .keyboardLift(enabled: activeOverlay != nil)
             }
         }
         
+        // Like a game: the first swipe up from the bottom edge only shows the home indicator, a second one goes home. Only here, so a
+        // sideways swipe on the toolbar or a drag near the bottom edge is not taken for the system gesture by accident.
+        .deferBottomSystemGesture(!isPreview)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .tabBar) // Hide Tab Bar if present
         .edgesIgnoringSafeArea(.all)

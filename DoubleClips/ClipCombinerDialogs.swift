@@ -58,3 +58,17 @@ struct JoinDialogs: ViewModifier {
             }
     }
 }
+
+// MARK: - Accidental home-swipe guard (editor only)
+
+extension View {
+    /// Asks iOS to ask twice before taking the bottom-edge swipe (iOS 16+; earlier versions simply keep the normal behaviour).
+    @ViewBuilder
+    func deferBottomSystemGesture(_ on: Bool) -> some View {
+        if #available(iOS 16.0, *), on {
+            self.defersSystemGestures(on: .bottom)
+        } else {
+            self
+        }
+    }
+}
