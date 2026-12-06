@@ -82,7 +82,7 @@ extension EditingView.Timeline {
     /// within `TRACK_CLIPS_SNAP_THRESHOLD_PIXEL` converted to seconds at the current zoom
     /// (Android compares in raw pixels since it snaps view X positions directly; we work in
     /// seconds throughout, so the pixel threshold is converted using the live pixels-per-second).
-    func snappedStartTime(for clip: EditingView.Clip, proposedStartTime: Float, candidateTrackIndex: Int, currentTime: Float, pixelsPerSecond: CGFloat) -> Float {
+    func snappedStartTime(for clip: EditingView.Clip, proposedStartTime: Float, candidateTrackIndex: Int, currentTime: Float, pixelsPerSecond: CGFloat, excluding: Set<UUID> = []) -> Float {
         var newStart = max(0, proposedStartTime)
         let thresholdSeconds = Float(Double(Constants.TRACK_CLIPS_SNAP_THRESHOLD_PIXEL) / Double(max(pixelsPerSecond, 1)))
         let duration = clip.duration
@@ -100,7 +100,8 @@ extension EditingView.Timeline {
             let hi = min(tracks.count - 1, candidateTrackIndex + 1)
             if lo <= hi {
                 snapSearch: for idx in lo...hi {
-                    for other in tracks[idx].clips where other.id != clip.id {
+                    // `excluding`: the other clips dragged together with this one (a group) are not snap targets.
+                    for other in tracks[idx].clips where other.id != clip.id && !excluding.contains(other.id) {
                         let otherStart = other.startTime
                         let otherEnd = other.startTime + other.duration
                         let start = newStart

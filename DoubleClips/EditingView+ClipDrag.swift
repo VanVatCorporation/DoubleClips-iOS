@@ -184,7 +184,8 @@ extension EditingView {
         }
         
         static func moved(_ ghost: ClipGhost, to point: CGPoint, timeline: Timeline,
-                          centerOffset: CGFloat, pps: CGFloat, currentTime: Float) -> ClipGhost {
+                          centerOffset: CGFloat, pps: CGFloat, currentTime: Float,
+                          excluding: Set<UUID> = []) -> ClipGhost {
             var next = ghost
             // Track under the finger; staying on the first/last row when the finger leaves the area.
             let row = Int(floor(point.y / rowHeight))
@@ -194,8 +195,44 @@ extension EditingView {
             // Android's ACTION_MOVE snapping: clamp at 0 s, playhead, neighbouring tracks (+-1).
             next.startTime = timeline.snappedStartTime(
                 for: ghost.clip, proposedStartTime: proposed, candidateTrackIndex: next.trackIndex,
-                currentTime: currentTime, pixelsPerSecond: pps)
+                currentTime: currentTime, pixelsPerSecond: pps, excluding: excluding)
             return next
+        }
+        
+        /// Group drag: the grabbed clip (`anchor`, already placed by `moved`) decides a time delta and a track delta; every
+        /// other member of the group follows by the same amounts, clamped so no member leaves the timeline
+        /// (earliest clip stops at 0 s, topmost at track 0, lowest at the last track). Desktop's group move.
+        static func groupMoved(anchor: ClipGhost, companions: [ClipGhost], trackCount: Int) -> (ClipGhost, [ClipGhost]) {
+            let all = [anchor] + companions
+            let minStart = all.map { $0.initialStartTime }.min() ?? 0
+            let minTrack = all.map { $0.initialTrackIndex }.min() ?? 0
+            let maxTrack = all.map { $0.initialTrackIndex }.max() ?? 0
+            let dt = ClipGroupMath.clampTimeDelta(anchor.startTime - anchor.initialStartTime, groupMinStart: minStart)
+            let dTrack = ClipGroupMath.clampTrackDelta(anchor.trackIndex - anchor.initialTrackIndex,
+                                                       minTrack: minTrack, maxTrack: maxTrack, trackCount: trackCount)
+            func shifted(_ g: ClipGhost) -> ClipGhost {
+                var n = g
+                n.startTime = g.initialStartTime + dt
+                n.trackIndex = g.initialTrackIndex + dTrack
+                return n
+            }
+            return (shifted(anchor), companions.map(shifted))
+        }
+        
+        /// ACTION_UP for a group: every member moves by the same frame-snapped delta, as ONE undo step.
+        static func commitGroup(anchor: ClipGhost, companions: [ClipGhost], timeline: Timeline,
+                                commandManager: CommandManager, frameRate: Int) -> Bool {
+            let fps = Float(max(frameRate, 1))
+            func snapped(_ t: Float) -> Float { max(0, (t * fps).rounded() / fps) }
+            var entries: [MoveClipsCommand.Entry] = []
+            for g in [anchor] + companions {
+                entries.append(MoveClipsCommand.Entry(clip: g.clip, fromStart: g.initialStartTime, toStart: snapped(g.startTime),
+                                                      fromTrack: g.initialTrackIndex, toTrack: g.trackIndex))
+            }
+            let changed = entries.contains { abs($0.toStart - $0.fromStart) > 1e-6 || $0.toTrack != $0.fromTrack }
+            guard changed else { return false }
+            commandManager.execute(MoveClipsCommand(timeline: timeline, entries: entries))
+            return true
         }
         
         /// Android's ACTION_UP: snap to the nearest frame, move the clip, re-sort, recompute duration.
