@@ -259,6 +259,7 @@ extension EditingView.Clip {
         c.comboAnimation = comboAnimation
         c.masks = masks
         c.templateGroup = templateGroup
+        c.groupId = groupId   // callers that make a real copy (clone / paste) remap it with ClipGrouping.remapForCopy
         c.blendMode = blendMode
         c.chromaKeys = chromaKeys
         c.opticalFlow = opticalFlow
