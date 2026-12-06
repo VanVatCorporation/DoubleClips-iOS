@@ -128,6 +128,7 @@ enum MediaProbe {
 
 struct ProjectFileItem: Identifiable, Equatable {
     var id: String { name }
+    /// The path inside Clips: "clip.mp4", or "Folder/Sub/clip.mp4" for a file in a sub-folder. This is what a clip stores as `clipName`.
     let name: String
     let url: URL
     let kind: MediaKind
@@ -135,6 +136,11 @@ struct ProjectFileItem: Identifiable, Equatable {
     let modified: Date
     /// Seconds, for video and audio. Filled in after the list appears (reading it opens each file).
     var duration: Double?
+
+    /// The file's own name, without its folders.
+    var displayName: String { (name as NSString).lastPathComponent }
+    /// The folder it is in, relative to Clips ("" = Clips itself).
+    var folder: String { ProjectLibrary.parentFolder(of: name) }
 }
 
 enum ProjectLibraryError: LocalizedError {
@@ -142,6 +148,7 @@ enum ProjectLibraryError: LocalizedError {
     case nameTaken(String)
     case missing(String)
     case sameFile
+    case badFolder
     case io(String)
     
     var errorDescription: String? {
@@ -150,6 +157,7 @@ enum ProjectLibraryError: LocalizedError {
         case .nameTaken(let name): return Lf("There is already a file called \"%@\".", name)
         case .missing(let name): return Lf("\"%@\" is no longer in the project.", name)
         case .sameFile: return L("That is the file already in the project.")
+        case .badFolder: return L("That folder is not valid.")
         case .io(let message): return message
         }
     }
@@ -169,24 +177,113 @@ enum ProjectLibrary {
             .appendingPathComponent(Constants.DEFAULT_PREVIEW_CLIP_DIRECTORY, isDirectory: true)
     }
     
-    /// Every media file in Clips (sub-folders and non-media files are not part of the library).
+    /// Every media file in Clips and its sub-folders. `name` is the path inside Clips ("Folder/clip.mp4"). Non-media files are not part of the library.
     static func scan(projectPath: String) -> [ProjectFileItem] {
         let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
-        guard let urls = try? FileManager.default.contentsOfDirectory(
-            at: clipsDirectory(projectPath), includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return [] }
+        let root = clipsDirectory(projectPath)
+        guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]) else { return [] }
         
         var items: [ProjectFileItem] = []
-        for url in urls {
+        for case let url as URL in walker {
             let values = try? url.resourceValues(forKeys: Set(keys))
             if values?.isDirectory == true { continue }
             let kind = MediaKind(url: url)
             guard kind != .other, !MediaCompat.isConvertedCopy(url.lastPathComponent) else { continue }      // the copies are caches
-            items.append(ProjectFileItem(name: url.lastPathComponent, url: url, kind: kind,
+            guard let name = relativePath(of: url, under: root) else { continue }
+            items.append(ProjectFileItem(name: name, url: url, kind: kind,
                                          bytes: Int64(values?.fileSize ?? 0),
                                          modified: values?.contentModificationDate ?? .distantPast,
                                          duration: nil))
         }
         return items
+    }
+    
+    /// Every folder below Clips (empty ones too), as paths relative to Clips, sorted.
+    static func folders(projectPath: String) -> [String] {
+        let root = clipsDirectory(projectPath)
+        guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else { return [] }
+        var list: [String] = []
+        for case let url as URL in walker {
+            guard (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true, let rel = relativePath(of: url, under: root) else { continue }
+            list.append(rel)
+        }
+        return list.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+    
+    private static func relativePath(of url: URL, under root: URL) -> String? {
+        let base = root.standardizedFileURL.path
+        let full = url.standardizedFileURL.path
+        guard full.hasPrefix(base + "/") else { return nil }
+        return String(full.dropFirst(base.count + 1))
+    }
+    
+    /// "A/B/clip.mp4" -> "A/B"; "clip.mp4" -> "".
+    static func parentFolder(of path: String) -> String {
+        guard let slash = path.lastIndex(of: "/") else { return "" }
+        return String(path[..<slash])
+    }
+    
+    /// "A/B" + "x" -> "A/B/x"; "" + "x" -> "x".
+    static func join(_ folder: String, _ name: String) -> String { folder.isEmpty ? name : folder + "/" + name }
+    
+    /// A folder path from outside (a typed name, a downloaded asset) that is safe to use under Clips: no "..", no empty parts.
+    static func isSafeFolder(_ folder: String) -> Bool {
+        if folder.isEmpty { return true }
+        return !folder.hasPrefix("/") && !folder.split(separator: "/", omittingEmptySubsequences: false)
+            .contains { $0.isEmpty || $0 == "." || $0 == ".." }
+    }
+    
+    /// The folder's directory (created when asked); throws for a path that would leave Clips.
+    static func directory(_ projectPath: String, folder: String, create: Bool = false) throws -> URL {
+        guard isSafeFolder(folder) else { throw ProjectLibraryError.badFolder }
+        let url = folder.isEmpty ? clipsDirectory(projectPath) : clipsDirectory(projectPath).appendingPathComponent(folder, isDirectory: true)
+        if create {
+            do { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+            catch { throw ProjectLibraryError.io(Lf("Couldn't open the folder: %@", error.localizedDescription)) }
+        }
+        return url
+    }
+    
+    /// Makes a folder called `typed` inside `folder` (a taken name gets "(1)"); returns its path relative to Clips.
+    static func createFolder(_ typed: String, in folder: String, projectPath: String) throws -> String {
+        let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
+        var name = typed.components(separatedBy: forbidden).joined(separator: "_").trimmingCharacters(in: .whitespacesAndNewlines)
+        while name.hasPrefix(".") { name.removeFirst() }
+        guard !name.isEmpty else { throw ProjectLibraryError.emptyName }
+        let parent = try directory(projectPath, folder: folder, create: true)
+        let unique = uniqueName(name, in: parent)
+        try FileManager.default.createDirectory(at: parent.appendingPathComponent(unique, isDirectory: true), withIntermediateDirectories: false)
+        return join(folder, unique)
+    }
+    
+    /// Removes a folder with everything in it (and the proxies of its files).
+    static func deleteFolder(_ folder: String, projectPath: String) {
+        guard !folder.isEmpty, isSafeFolder(folder) else { return }
+        for item in scan(projectPath: projectPath) where item.name.hasPrefix(folder + "/") {
+            for preview in previewFiles(for: item.name, projectPath: projectPath) { try? FileManager.default.removeItem(at: preview) }
+        }
+        try? FileManager.default.removeItem(at: clipsDirectory(projectPath).appendingPathComponent(folder, isDirectory: true))
+    }
+    
+    /// Moves a file into another folder (a taken name gets "(1)"); returns its new path relative to Clips. Its proxies stay valid (same name).
+    static func move(_ name: String, toFolder folder: String, projectPath: String) throws -> String {
+        let fm = FileManager.default
+        let source = clipsDirectory(projectPath).appendingPathComponent(name)
+        guard fm.fileExists(atPath: source.path) else { throw ProjectLibraryError.missing(name) }
+        let target = try directory(projectPath, folder: folder, create: true)
+        let fileName = (name as NSString).lastPathComponent
+        if parentFolder(of: name) == folder { return name }
+        let unique = uniqueName(fileName, in: target)
+        do { try fm.moveItem(at: source, to: target.appendingPathComponent(unique)) }
+        catch { throw ProjectLibraryError.io(Lf("Couldn't move the file: %@", error.localizedDescription)) }
+        // The converted copy / reversed copy that sits next to the file moves with it.
+        let sourceDir = source.deletingLastPathComponent()
+        if let siblings = try? fm.contentsOfDirectory(atPath: sourceDir.path) {
+            for sibling in siblings where sibling.hasPrefix(fileName + ".") && (sibling.hasSuffix(".reversed.mp4") || MediaCompat.isConvertedCopy(sibling)) {
+                try? fm.moveItem(at: sourceDir.appendingPathComponent(sibling), to: target.appendingPathComponent(unique + sibling.dropFirst(fileName.count)))
+            }
+        }
+        return join(folder, unique)
     }
     
     // MARK: Names
@@ -232,22 +329,21 @@ enum ProjectLibrary {
     /// (same name AND same size) is reused; a DIFFERENT file with a name that is taken gets
     /// "name (1).ext" instead of silently standing in for the old one.
     /// The caller owns any security-scoped access to `url`.
-    static func copyIn(_ url: URL, projectPath: String) throws -> String {
+    /// `folder` is the sub-folder of Clips to copy it into ("" = Clips itself); the returned name is the path inside Clips.
+    static func copyIn(_ url: URL, projectPath: String, folder: String = "") throws -> String {
         let fm = FileManager.default
-        let directory = clipsDirectory(projectPath)
-        do { try fm.createDirectory(at: directory, withIntermediateDirectories: true) }
-        catch { throw ProjectLibraryError.io("Couldn't open the project's Clips folder: \(error.localizedDescription)") }
+        let directory = try self.directory(projectPath, folder: folder, create: true)
         
         let name = url.lastPathComponent
         let target = directory.appendingPathComponent(name)
         if fm.fileExists(atPath: target.path) {
-            if fileSize(target) == fileSize(url) { return name }
+            if fileSize(target) == fileSize(url) { return join(folder, name) }
             let unique = uniqueName(name, in: directory)
             try copy(url, to: directory.appendingPathComponent(unique))
-            return unique
+            return join(folder, unique)
         }
         try copy(url, to: target)
-        return name
+        return join(folder, name)
     }
     
     private static func copy(_ source: URL, to destination: URL) throws {
@@ -259,7 +355,7 @@ enum ProjectLibrary {
     
     /// Proxy files in PreviewClips that belong to a clip file (same base name, any extension).
     static func previewFiles(for name: String, projectPath: String) -> [URL] {
-        let stem = (name as NSString).deletingPathExtension
+        let stem = ((name as NSString).lastPathComponent as NSString).deletingPathExtension
         guard let urls = try? FileManager.default.contentsOfDirectory(
             at: previewDirectory(projectPath), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return [] }
         return urls.filter { $0.deletingPathExtension().lastPathComponent == stem }
@@ -290,7 +386,7 @@ enum ProjectLibrary {
             throw ProjectLibraryError.io("Couldn't rename the file: \(error.localizedDescription)")
         }
         
-        let newStem = (newName as NSString).deletingPathExtension
+        let newStem = ((newName as NSString).lastPathComponent as NSString).deletingPathExtension
         for preview in previews {
             let renamed = preview.deletingLastPathComponent()
                 .appendingPathComponent(newStem + (preview.pathExtension.isEmpty ? "" : "." + preview.pathExtension))
@@ -316,7 +412,7 @@ enum ProjectLibrary {
         
         if url.standardizedFileURL.path == oldURL.standardizedFileURL.path { throw ProjectLibraryError.sameFile }
         
-        if url.lastPathComponent.caseInsensitiveCompare(oldName) == .orderedSame {
+        if url.lastPathComponent.caseInsensitiveCompare((oldName as NSString).lastPathComponent) == .orderedSame {
             let temporary = directory.appendingPathComponent(".replace-\(UUID().uuidString)")
             try copy(url, to: temporary)
             do {
@@ -329,7 +425,7 @@ enum ProjectLibrary {
             for preview in previewFiles(for: oldName, projectPath: projectPath) { try? fm.removeItem(at: preview) }
             return oldName
         }
-        return try copyIn(url, projectPath: projectPath)
+        return try copyIn(url, projectPath: projectPath, folder: parentFolder(of: oldName))
     }
     
     // MARK: Solid colour
@@ -337,11 +433,9 @@ enum ProjectLibrary {
     /// A solid-colour PNG named like Android's (solid_color_0.png, solid_color_1.png ...). Android
     /// renders 100x100 with ffmpeg; this is 1920x1080 so that, as an image clip, it fills a 16:9
     /// canvas without being scaled up (a flat PNG stays a few KB at any size).
-    static func createSolidColorImage(_ color: UIColor, projectPath: String) throws -> String {
+    static func createSolidColorImage(_ color: UIColor, projectPath: String, folder: String = "") throws -> String {
         let fm = FileManager.default
-        let directory = clipsDirectory(projectPath)
-        do { try fm.createDirectory(at: directory, withIntermediateDirectories: true) }
-        catch { throw ProjectLibraryError.io("Couldn't open the project's Clips folder: \(error.localizedDescription)") }
+        let directory = try self.directory(projectPath, folder: folder, create: true)
         
         var index = 0
         var name: String
@@ -360,6 +454,6 @@ enum ProjectLibrary {
         }
         do { try data.write(to: directory.appendingPathComponent(name), options: .atomic) }
         catch { throw ProjectLibraryError.io("Couldn't save the image: \(error.localizedDescription)") }
-        return name
+        return join(folder, name)
     }
 }

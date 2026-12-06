@@ -30,6 +30,8 @@ import Combine
 
 final class ProjectFilesModel: ObservableObject {
     @Published private(set) var items: [ProjectFileItem] = []
+    /// Every folder below Clips (empty ones too), as paths relative to Clips.
+    @Published private(set) var folders: [String] = []
     @Published private(set) var isLoading = false
     
     let projectPath: String
@@ -51,7 +53,11 @@ final class ProjectFilesModel: ObservableObject {
             let scanned = await Task.detached(priority: .userInitiated) {
                 ProjectLibrary.scan(projectPath: path)
             }.value
+            let folderList = await Task.detached(priority: .userInitiated) {
+                ProjectLibrary.folders(projectPath: path)
+            }.value
             guard let self, !Task.isCancelled else { return }
+            self.folders = folderList
             self.items = scanned.map { scannedItem -> ProjectFileItem in
                 var item = scannedItem
                 item.duration = self.durations[ProjectFilesModel.key(scannedItem)]
@@ -107,6 +113,11 @@ extension EditingView {
         @StateObject private var model: ProjectFilesModel
         @State private var filter: FileFilter = .all
         @State private var sort: FileSort = .newest
+        /// The folder being looked at, relative to Clips ("" = Clips itself). A clip stores its file as "Folder/Sub/file.mp4".
+        @State private var currentFolder = ""
+        @State private var showNewFolder = false
+        @State private var newFolderText = ""
+        @State private var moveTarget: ProjectFileItem?
         
         @State private var isAdding = false
         @State private var busyText: String?
@@ -123,7 +134,7 @@ extension EditingView {
         @State private var renameTarget: ProjectFileItem?
         @State private var renameText = ""
         
-        private enum PendingDelete { case one(ProjectFileItem), unused([ProjectFileItem]) }
+        private enum PendingDelete { case one(ProjectFileItem), unused([ProjectFileItem]), folder(String) }
         @State private var pendingDelete: PendingDelete?
         
         init(projectPath: String, timeline: EditingView.Timeline, commandManager: CommandManager,
@@ -159,8 +170,18 @@ extension EditingView {
             return counts
         }
         
+        /// Direct sub-folders of the folder being looked at.
+        private var subfolders: [String] {
+            model.folders.filter { ProjectLibrary.parentFolder(of: $0) == currentFolder }
+        }
+        
+        private func fileCount(in folder: String) -> Int {
+            model.items.filter { $0.name.hasPrefix(folder + "/") }.count
+        }
+        
         private func visibleItems(_ counts: [String: Int]) -> [ProjectFileItem] {
-            var list = model.items.filter { item in
+            // "Unused" is a clean-up view: it lists those files from every folder. The other filters stay in the folder.
+            var list = model.items.filter { filter == .unused || $0.folder == currentFolder }.filter { item in
                 switch filter {
                 case .all: return true
                 case .video: return item.kind == .video
@@ -187,6 +208,7 @@ extension EditingView {
             VStack(spacing: 0) {
                 header(counts: counts, unused: unused)
                 filterBar
+                if filter != .unused && (!currentFolder.isEmpty || !model.folders.isEmpty) { breadcrumb }
                 content(visible: visible, counts: counts)
             }
             .frame(height: 300)
@@ -204,6 +226,14 @@ extension EditingView {
             ) { result in handlePicked(result) })
             .background(Color.clear.sheet(isPresented: $showSolidSheet) {
                 SolidColorSheet { color in createSolid(color) }
+            })
+            .background(Color.clear.alert("New folder", isPresented: $showNewFolder) {
+                TextField("Folder name", text: $newFolderText)
+                Button("Cancel", role: .cancel) { }
+                Button("Create") { createFolder(newFolderText) }
+            })
+            .background(Color.clear.sheet(item: $moveTarget) { item in
+                MoveToFolderSheet(item: item, folders: model.folders) { folder in moveFile(item, to: folder) }
             })
             .background(Color.clear.alert("Rename file", isPresented: $showRename) {
                 TextField("Name", text: $renameText)
@@ -260,6 +290,9 @@ extension EditingView {
                     Button { showSolidSheet = true } label: {
                         Label("Solid colour image…", systemImage: "square.fill")
                     }
+                    Button { newFolderText = ""; showNewFolder = true } label: {
+                        Label("New folder…", systemImage: "folder.badge.plus")
+                    }
                 } label: { headerIcon("plus") }
                 
                 Menu {
@@ -313,19 +346,69 @@ extension EditingView {
             }
         }
         
+        // MARK: Folders
+        
+        /// "Clips / Folder / Sub": tap a part to go there; the arrow goes one level up.
+        private var breadcrumb: some View {
+            let parts = currentFolder.isEmpty ? [] : currentFolder.split(separator: "/").map(String.init)
+            return ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    if !currentFolder.isEmpty {
+                        Button { currentFolder = ProjectLibrary.parentFolder(of: currentFolder) } label: {
+                            Image(systemName: "chevron.left").font(.system(size: 12, weight: .bold)).foregroundColor(.white)
+                        }
+                    }
+                    Button { currentFolder = "" } label: {
+                        Text("Clips").font(.system(size: 12, weight: currentFolder.isEmpty ? .bold : .regular))
+                            .foregroundColor(currentFolder.isEmpty ? .white : Color.mdPrimary)
+                    }
+                    ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                        Image(systemName: "chevron.right").font(.system(size: 9)).foregroundColor(.white.opacity(0.4))
+                        Button { currentFolder = parts[...index].joined(separator: "/") } label: {
+                            Text(verbatim: part).font(.system(size: 12, weight: index == parts.count - 1 ? .bold : .regular))
+                                .foregroundColor(index == parts.count - 1 ? .white : Color.mdPrimary)
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 6)
+            }
+        }
+        
+        private func folderCard(_ folder: String) -> some View {
+            let name = (folder as NSString).lastPathComponent
+            return VStack(alignment: .leading, spacing: 3) {
+                Color(hex: "#222222")
+                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                    .overlay(Image(systemName: "folder.fill").font(.system(size: 26)).foregroundColor(Color.mdPrimary.opacity(0.9)))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                Text(verbatim: name).font(.system(size: 10)).foregroundColor(.white).lineLimit(1).truncationMode(.middle)
+                Text(Lf(fileCount(in: folder) == 1 ? "%lld file" : "%lld files", fileCount(in: folder)))
+                    .font(.system(size: 9)).foregroundColor(.white.opacity(0.5))
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { currentFolder = folder }
+            .contextMenu {
+                Button { currentFolder = folder } label: { Label("Open", systemImage: "folder") }
+                Button(role: .destructive) { pendingDelete = .folder(folder) } label: { Label("Delete folder", systemImage: "trash") }
+            }
+        }
+        
         // MARK: Grid
         
         @ViewBuilder
         private func content(visible: [ProjectFileItem], counts: [String: Int]) -> some View {
-            if model.items.isEmpty {
+            let folders = filter == .all ? subfolders : []
+            if model.items.isEmpty && model.folders.isEmpty {
                 emptyState(model.isLoading ? "Loading…" : "No media in this project yet.\nTap + to import files.")
-            } else if visible.isEmpty {
-                emptyState("Nothing matches this filter.")
+            } else if visible.isEmpty && folders.isEmpty {
+                emptyState(filter == .all && !currentFolder.isEmpty ? "This folder is empty.\nTap + to import files here." : "Nothing matches this filter.")
             } else {
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
                                              count: Constants.PROJECT_FILES_GRID_COLUMNS),
                               spacing: 10) {
+                        ForEach(folders, id: \.self) { folder in folderCard(folder) }
                         ForEach(visible) { item in
                             card(item, used: counts[item.name] ?? 0)
                         }
@@ -378,7 +461,7 @@ extension EditingView {
                                 .padding(3)
                         }
                     }
-                Text(item.name)
+                Text(verbatim: item.displayName)
                     .font(.system(size: 10))
                     .foregroundColor(.white)
                     .lineLimit(1)
@@ -394,6 +477,7 @@ extension EditingView {
                     Label("Add to timeline", systemImage: "plus.rectangle.on.rectangle")
                 }
                 Button { beginRename(item) } label: { Label("Rename", systemImage: "pencil") }
+                Button { moveTarget = item } label: { Label("Move to folder…", systemImage: "folder") }
                 Button { pick(.replace(item)) } label: {
                     Label("Replace file…", systemImage: "arrow.triangle.2.circlepath")
                 }
@@ -515,7 +599,7 @@ extension EditingView {
         
         private func beginRename(_ item: ProjectFileItem) {
             renameTarget = item
-            renameText = (item.name as NSString).deletingPathExtension
+            renameText = (item.displayName as NSString).deletingPathExtension
             showRename = true
         }
         
@@ -523,7 +607,8 @@ extension EditingView {
             switch ProjectLibrary.validatedName(typed, extension: item.url.pathExtension) {
             case .failure(let error):
                 message = error.localizedDescription
-            case .success(let newName):
+            case .success(let leaf):
+                let newName = ProjectLibrary.join(item.folder, leaf)
                 guard newName != item.name else { return }
                 do {
                     try ProjectLibrary.rename(from: item.name, to: newName, projectPath: projectPath)
@@ -537,7 +622,7 @@ extension EditingView {
                 commandManager.clearHistory()
                 model.reload()
                 onChanged()
-                showToast(Lf("Renamed to %@", newName))
+                showToast(Lf("Renamed to %@", leaf))
             }
         }
         
@@ -545,7 +630,8 @@ extension EditingView {
         
         private var deleteTitle: String {
             switch pendingDelete {
-            case .one(let item): return Lf("Delete %@?", item.name)
+            case .one(let item): return Lf("Delete %@?", item.displayName)
+            case .folder(let folder): return Lf("Delete the folder %@?", (folder as NSString).lastPathComponent)
             case .unused(let items): return Lf(items.count == 1 ? "Delete %lld unused file?" : "Delete %lld unused files?", items.count)
             case nil: return L("Delete?")
             }
@@ -558,6 +644,12 @@ extension EditingView {
                 return used > 0
                     ? Lf(used == 1 ? "It is used by %lld clip on the timeline, which will be removed too. This can't be undone." : "It is used by %lld clips on the timeline, which will be removed too. This can't be undone.", used)
                     : L("This can't be undone.")
+            case .folder(let folder):
+                let inside = model.items.filter { $0.name.hasPrefix(folder + "/") }
+                let used = inside.reduce(0) { $0 + (counts[$1.name] ?? 0) }
+                var text = Lf(inside.count == 1 ? "It holds %lld file." : "It holds %lld files.", inside.count)
+                if used > 0 { text += " " + Lf(used == 1 ? "%lld clip on the timeline uses them and will be removed too." : "%lld clips on the timeline use them and will be removed too.", used) }
+                return text + " " + L("This can't be undone.")
             case .unused(let items):
                 let bytes = items.reduce(Int64(0)) { $0 + $1.bytes }
                 return Lf("Frees %@. No clip uses them. This can't be undone.", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .binary))
@@ -572,9 +664,13 @@ extension EditingView {
             let path = projectPath
             
             var names: [String] = []
+            var doomedFolder: String?
             switch pending {
             case .one(let item): names = [item.name]
             case .unused(let items): names = items.map { $0.name }
+            case .folder(let folder):
+                doomedFolder = folder
+                names = model.items.filter { $0.name.hasPrefix(folder + "/") }.map { $0.name }
             }
             
             var removedClips = 0
@@ -584,13 +680,18 @@ extension EditingView {
                 removedClips += doomed.count
             }
             for name in names { ProjectLibrary.delete(name: name, projectPath: path) }
+            if let doomedFolder {
+                ProjectLibrary.deleteFolder(doomedFolder, projectPath: path)
+                if currentFolder == doomedFolder || currentFolder.hasPrefix(doomedFolder + "/") { currentFolder = ProjectLibrary.parentFolder(of: doomedFolder) }
+            }
             
             timeline.recalculateDuration()
             commandManager.clearHistory()
             if removedClips > 0 { onDeselect() }
             model.reload()
             onChanged()
-            showToast(names.count == 1 ? Lf("Deleted %@", names[0]) : Lf("Deleted %lld files", names.count))
+            if let doomedFolder { showToast(Lf("Deleted %@", (doomedFolder as NSString).lastPathComponent)); return }
+            showToast(names.count == 1 ? Lf("Deleted %@", (names[0] as NSString).lastPathComponent) : Lf("Deleted %lld files", names.count))
         }
         
         // MARK: Import / replace
@@ -616,6 +717,7 @@ extension EditingView {
         private func importToLibrary(_ urls: [URL]) {
             busyText = "Importing…"
             let path = projectPath
+            let folder = currentFolder
             Task { @MainActor in
                 var imported = 0
                 var failure: String?
@@ -624,7 +726,7 @@ extension EditingView {
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                     do {
                         let name = try await Task.detached(priority: .userInitiated) {
-                            try ProjectLibrary.copyIn(url, projectPath: path)
+                            try ProjectLibrary.copyIn(url, projectPath: path, folder: folder)
                         }.value
                         if MediaCompat.needsConversion(name) { ConvertManager.shared.ensure(source: name) }     // .mkv / .avi ...: made playable
                         imported += 1
@@ -702,10 +804,38 @@ extension EditingView {
                 model.reload()
                 onChanged()
                 
-                var text = updated == 0 ? Lf("Replaced %@", old.name)
+                var text = updated == 0 ? Lf("Replaced %@", old.displayName)
                     : Lf(updated == 1 ? "Replaced in %lld clip" : "Replaced in %lld clips", updated)
                 if shortened > 0 { text += Lf(" · %lld shortened to fit", shortened) }
                 showToast(text)
+            }
+        }
+        
+        // MARK: Folders
+        
+        private func createFolder(_ typed: String) {
+            do {
+                _ = try ProjectLibrary.createFolder(typed, in: currentFolder, projectPath: projectPath)
+                model.reload()
+            } catch {
+                message = error.localizedDescription
+            }
+        }
+        
+        /// Moves a file; every clip that uses it follows (the clip's name is its path inside Clips).
+        private func moveFile(_ item: ProjectFileItem, to folder: String) {
+            do {
+                let newName = try ProjectLibrary.move(item.name, toFolder: folder, projectPath: projectPath)
+                guard newName != item.name else { return }
+                for track in timeline.tracks {
+                    for clip in track.clips where usesFile(clip, item.name) { clip.clipName = newName }
+                }
+                commandManager.clearHistory()
+                model.reload()
+                onChanged()
+                showToast(Lf("Moved to %@", folder.isEmpty ? L("Clips") : (folder as NSString).lastPathComponent))
+            } catch {
+                message = error.localizedDescription
             }
         }
         
@@ -713,9 +843,9 @@ extension EditingView {
         
         private func createSolid(_ color: UIColor) {
             do {
-                let name = try ProjectLibrary.createSolidColorImage(color, projectPath: projectPath)
+                let name = try ProjectLibrary.createSolidColorImage(color, projectPath: projectPath, folder: currentFolder)
                 model.reload()
-                showToast(Lf("Created %@", name))
+                showToast(Lf("Created %@", (name as NSString).lastPathComponent))
             } catch {
                 message = error.localizedDescription
             }
@@ -787,5 +917,43 @@ private struct SolidColorSheet: View {
         }
         .padding(20)
         .presentationDetents([.height(320)])
+    }
+}
+
+// MARK: - Move a file to a folder
+
+struct MoveToFolderSheet: View {
+    let item: ProjectFileItem
+    let folders: [String]
+    let onPick: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Button { onPick(""); dismiss() } label: {
+                    row(title: L("Clips"), depth: 0, current: item.folder.isEmpty)
+                }
+                ForEach(folders, id: \.self) { folder in
+                    Button { onPick(folder); dismiss() } label: {
+                        row(title: (folder as NSString).lastPathComponent, depth: folder.split(separator: "/").count, current: item.folder == folder)
+                    }
+                }
+            }
+            .navigationTitle("Move to folder")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func row(title: String, depth: Int, current: Bool) -> some View {
+        HStack {
+            Image(systemName: "folder").foregroundColor(.secondary)
+            Text(verbatim: title).foregroundColor(.primary)
+            Spacer()
+            if current { Image(systemName: "checkmark").foregroundColor(.secondary) }
+        }
+        .padding(.leading, CGFloat(max(0, depth - 1)) * 16)
     }
 }

@@ -714,6 +714,6 @@ extension EditingView.Clip {
             if job.feature == ConvertManager.feature { return "\(L("Converting"))… \(job.percentText)" }
             if isReverse { return "\(L("Applying")) \(L(job.feature))… \(job.percentText)" }
         }
-        return clipName
+        return (clipName as NSString).lastPathComponent        // a file in a sub-folder shows just its own name
     }
 }

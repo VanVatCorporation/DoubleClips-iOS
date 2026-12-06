@@ -84,9 +84,47 @@ enum AssetLibrary {
             }
             try FileManager.default.copyItem(at: file, to: URL(fileURLWithPath: IOHelper.combinePath(dir, name)))
             return name
-        case .effect, .pack:
+        case .effect, .pack, .folder:
             throw AssetInstallError(L("This kind is installed in the app, not added to a project."))
         }
+    }
+
+    /// Makes `Clips/<name>` for a folder asset (a taken name gets "(1)") and returns its path inside Clips.
+    static func beginFolder(named name: String, in project: ProjectData) throws -> String {
+        let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
+        var clean = name.components(separatedBy: forbidden).joined(separator: "_").trimmingCharacters(in: .whitespacesAndNewlines)
+        while clean.hasPrefix(".") { clean.removeFirst() }
+        if clean.isEmpty { clean = "Folder" }
+        let clips = try ProjectLibrary.directory(project.projectPath, folder: "", create: true)
+        let unique = ProjectLibrary.uniqueName(clean, in: clips)
+        try FileManager.default.createDirectory(at: clips.appendingPathComponent(unique, isDirectory: true), withIntermediateDirectories: true)
+        return unique
+    }
+
+    /// Creates a (possibly empty) sub-folder of a folder asset under `root`. The path comes from the server, so it is checked.
+    static func addFolderEntry(path: String, root: String, to project: ProjectData) throws {
+        guard ProjectLibrary.isSafeFolder(path), !path.isEmpty else { throw AssetInstallError(L("This folder has a name the app can't use.")) }
+        _ = try ProjectLibrary.directory(project.projectPath, folder: ProjectLibrary.join(root, path), create: true)
+    }
+
+    /// Moves a downloaded file of a folder asset to `Clips/<root>/<path>`. Returns its path inside Clips.
+    @discardableResult
+    static func addFolderFile(_ file: URL, path: String, root: String, to project: ProjectData) throws -> String {
+        let folder = ProjectLibrary.join(root, ProjectLibrary.parentFolder(of: path))
+        let leaf = (path as NSString).lastPathComponent
+        guard ProjectLibrary.isSafeFolder(path), !leaf.isEmpty, MediaKind(pathExtension: (leaf as NSString).pathExtension) != .other else {
+            throw AssetInstallError(L("This folder has a name the app can't use."))
+        }
+        let directory = try ProjectLibrary.directory(project.projectPath, folder: folder, create: true)
+        let unique = ProjectLibrary.uniqueName(leaf, in: directory)
+        let target = directory.appendingPathComponent(unique)
+        do {
+            try? FileManager.default.removeItem(at: target)
+            try FileManager.default.moveItem(at: file, to: target)
+        } catch {
+            throw AssetInstallError(error.localizedDescription)
+        }
+        return ProjectLibrary.join(folder, unique)
     }
 
     /// Every project on this phone, newest first (what the project picker lists).
@@ -112,7 +150,7 @@ enum AssetPreviewMaker {
         case .image: return encode(downsample(file, edge: 640))
         case .video: return encode(await videoFrame(file))
         case .font: return encode(fontSample(file))
-        case .audio, .effect, .pack: return nil
+        case .audio, .effect, .pack, .folder: return nil
         }
     }
 
