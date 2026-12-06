@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 /// Auto captions: sends the audio of the timeline (or of the selected clips) to the speech-to-text service, optionally has the
 /// transcript translated, and puts the result on ONE new track of text clips that share one group id (so the whole transcript moves
@@ -40,7 +41,7 @@ final class CaptionsModel: ObservableObject {
     /// A refusal for lack of quota: the alert offers "Get more resources".
     @Published var quotaMessage: String?
 
-    private let cancelFlag = CancelFlag()
+    private let cancelFlag = TextAiCancelFlag()
     private var jobId: String?
 
     init(host: TextAiHost) { self.host = host }

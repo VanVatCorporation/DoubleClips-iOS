@@ -612,6 +612,9 @@ struct EditingView: View {
                                 }
                             }
                             .frame(height: 60)
+                            // The whole editor ignores the safe area, so the toolbar would sit ON the home indicator: swiping it
+                            // sideways then grabs the system's "swipe between apps" edge. Keep it above that strip.
+                            .padding(.bottom, Self.homeIndicatorInset)
                             .background(Color(hex: "#1A1A1A"))
                         }
                         
@@ -675,7 +678,7 @@ struct EditingView: View {
                     }
                 }
             }
-            .frame(height: isPreview ? nil : 300)
+            .frame(height: isPreview ? nil : 300 + Self.homeIndicatorInset)
             .background(Color(hex: "#111111"))
             // The root ignores every safe area, so the keyboard never moves the panel by itself: lift it while an overlay is open.
             .keyboardLift(enabled: activeOverlay != nil)
@@ -1738,6 +1741,13 @@ struct EditingView: View {
         rebuildPreview()
     }
     
+    /// Height of the home-indicator strip at the bottom of the screen (0 on phones with a home button).
+    static var homeIndicatorInset: CGFloat {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
+        return window?.safeAreaInsets.bottom ?? 0
+    }
+
     // MARK: - Auto captions and Translate (TextAi/)
 
     /// The Captions / Translate buttons: stop playback and open the sheet.

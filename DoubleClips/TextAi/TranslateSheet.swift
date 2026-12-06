@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 /// Translates the text of text clips, whatever made them (captions, titles, anything typed). Which clips: the selected text clips and every
 /// text clip in the same group as one of them (the captions of one run are one group), or all the text on the timeline. The result either
@@ -36,7 +37,7 @@ final class TranslateModel: ObservableObject {
     @Published private(set) var progress: Double?
     @Published var quotaMessage: String?
 
-    private let cancelFlag = CancelFlag()
+    private let cancelFlag = TextAiCancelFlag()
 
     init(host: TextAiHost) { self.host = host }
 

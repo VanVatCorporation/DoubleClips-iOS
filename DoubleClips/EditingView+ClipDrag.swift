@@ -280,6 +280,10 @@ extension EditingView {
             }
             .frame(width: max(20, CGFloat(ghost.clip.duration) * pps), height: ClipGhostMath.blockHeight)
             .shadow(color: .black.opacity(0.5), radius: 6, y: 3)
+            // Pin the ghost to the top-left of the area it is overlaid on BEFORE offsetting. The ghosts of a group share one
+            // overlay stack that is as wide as its widest member; without this each narrower ghost was centred in that stack and
+            // landed to the right of where it belongs (a gap between members that were touching).
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             // Origin = time 0 of the track area: same convention as TrackRowView's `.offset(x:)`.
             .offset(x: CGFloat(ghost.startTime) * pps,
                     y: CGFloat(ghost.trackIndex) * ClipGhostMath.rowHeight + ClipGhostMath.blockInset)

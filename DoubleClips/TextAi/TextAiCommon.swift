@@ -25,7 +25,7 @@ struct TextAiHost {
 }
 
 /// A "stop" flag a background thread may read.
-final class CancelFlag: @unchecked Sendable {
+final class TextAiCancelFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false
     var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
