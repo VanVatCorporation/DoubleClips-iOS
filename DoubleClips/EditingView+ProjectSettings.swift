@@ -69,7 +69,7 @@ struct ProjectSettingsSheet: View {
         _bitrate = State(initialValue: String(initial.bitrate))
         _clipCap = State(initialValue: String(initial.clipCap))
         _useHardwareAccel = State(initialValue: initial.useHardwareAccel)
-        _useProxy = State(initialValue: !initial.noProxyPreview)
+        _useProxy = State(initialValue: initial.useProxyPreview)
         _preset = State(initialValue: initial.preset.lowercased())
         _tune = State(initialValue: initial.tune.lowercased())
         _stretch = State(initialValue: initial.isStretchToFull)
@@ -330,7 +330,7 @@ struct ProjectSettingsSheet: View {
         edited.bitrate = parse(bitrate, initial.bitrate, Constants.EXPORT_MIN_BITRATE_MBPS, Constants.EXPORT_MAX_BITRATE_MBPS)
         edited.clipCap = parse(clipCap, initial.clipCap, Constants.PROJECT_CLIP_CAP_MIN, Constants.PROJECT_CLIP_CAP_MAX)
         edited.useHardwareAccel = useHardwareAccel
-        edited.noProxyPreview = !useProxy
+        edited.useProxyPreview = useProxy
         edited.preset = preset
         edited.tune = tune
         edited.isStretchToFull = stretch
@@ -348,7 +348,7 @@ extension EditingView.VideoSettings {
         videoWidth == other.videoWidth && videoHeight == other.videoHeight
             && frameRate == other.frameRate && crf == other.crf && bitrate == other.bitrate
             && clipCap == other.clipCap && useHardwareAccel == other.useHardwareAccel
-            && noProxyPreview == other.noProxyPreview
+            && useProxyPreview == other.useProxyPreview
             && preset.lowercased() == other.preset.lowercased()
             && tune.lowercased() == other.tune.lowercased()
             && isStretchToFull == other.isStretchToFull
@@ -373,7 +373,8 @@ extension EditingView.VideoSettings {
         dict["bitrate"] = bitrate
         dict["clipCap"] = clipCap
         dict["useHardwareAccel"] = useHardwareAccel
-        dict["noProxyPreview"] = noProxyPreview
+        dict["noProxyPreview"] = !useProxyPreview
+        if let proxyPreview { dict["proxyPreview"] = proxyPreview }
         dict["preset"] = preset.lowercased()
         dict["tune"] = tune.lowercased()
         dict["isStretchToFull"] = isStretchToFull

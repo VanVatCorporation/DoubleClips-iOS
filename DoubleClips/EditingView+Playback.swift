@@ -308,7 +308,7 @@ extension EditingView {
         /// source frames and audio; every visual layer is composited by `ClipCompositor`.
         func rebuildComposition(from timeline: EditingView.Timeline, projectDir: URL) {
             // Shared with the exporter (EditingView+CompositionBuilder.swift): preview == export.
-            let built = CompositionBuilder.build(timeline: timeline, projectDir: projectDir, forPreview: !self.settings.noProxyPreview)
+            let built = CompositionBuilder.build(timeline: timeline, projectDir: projectDir, forPreview: self.settings.useProxyPreview)
             self.settings = built.settings
             
             let composition = built.composition
