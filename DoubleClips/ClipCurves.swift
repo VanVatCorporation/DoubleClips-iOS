@@ -339,7 +339,7 @@ struct ClipCurveOverlay: View {
     @ViewBuilder private var chip: some View {
         if let d = drag, d.moved, clip.keyframes.keyframes.indices.contains(d.index) {
             let k = clip.keyframes.keyframes[d.index]
-            let text = String(format: "%.2fs  %@ %d%%", k.time, d.channel.label, Int((k.value.value(d.channel.type) * 100).rounded()))
+            let text = String(format: "%.2fs  %@ %d%%", k.time, L(d.channel.label), Int((k.value.value(d.channel.type) * 100).rounded()))
             Text(text)
                 .font(.system(size: 11, weight: .bold))
                 .foregroundColor(.white)

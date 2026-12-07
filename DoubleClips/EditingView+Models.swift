@@ -644,8 +644,17 @@ extension EditingView {
         var useHardwareAccel: Bool = true
         /// "ffmpeg" or "opengl". Old project JSON has no such field -> "ffmpeg" (matches Android loadSettings).
         var renderEngine: String = "ffmpeg"
-        /// True = the preview plays the originals (no PreviewClips proxies). Android's key; absent in old JSON -> proxies on.
-        var noProxyPreview: Bool = false
+        /// "Use proxy clips": the preview plays the PreviewClips proxies instead of the originals. OFF by default (a proxy of a
+        /// large clip is expensive): nil = never chosen = off. Shared with Android under this key.
+        var proxyPreview: Bool? = nil
+        /// The older key (inverted). Every older file carries it (false = on, the old default), so it can't tell a choice from a
+        /// default and is no longer read; it is still written, in step with `proxyPreview`, for older builds. New settings: off.
+        var noProxyPreview: Bool = true
+        
+        var useProxyPreview: Bool {
+            get { proxyPreview ?? false }
+            set { proxyPreview = newValue; noProxyPreview = !newValue }
+        }
         
         init(videoWidth: Int, videoHeight: Int, frameRate: Int, crf: Int, clipCap: Int, preset: String, tune: String, isStretchToFull: Bool) {
             self.videoWidth = videoWidth
@@ -672,6 +681,7 @@ extension EditingView {
             useHardwareAccel = try c.decodeIfPresent(Bool.self, forKey: .useHardwareAccel) ?? true
             renderEngine = try c.decodeIfPresent(String.self, forKey: .renderEngine) ?? "ffmpeg"
             noProxyPreview = try c.decodeIfPresent(Bool.self, forKey: .noProxyPreview) ?? false
+            proxyPreview = try c.decodeIfPresent(Bool.self, forKey: .proxyPreview)
         }
     }
 }

@@ -13,7 +13,7 @@ import CoreMedia
 //   - The sound is never taken from a proxy: AVFoundation plays the original's audio directly, so iOS has no "preview WAV" to make.
 //   - A file already small enough for the preview (see `needsProxy`) gets none: the original plays.
 //   - A proxy that is missing or can't be read is simply not used: the clip plays its original.
-//   - "Use proxy clips" is stored in project.settings as `noProxyPreview` (Android's key: absent = proxies on).
+//   - "Use proxy clips" is stored in project.settings as `proxyPreview` (shared with Android; absent = off, the default).
 
 enum ProxyMedia {
     static let feature = "Proxy"

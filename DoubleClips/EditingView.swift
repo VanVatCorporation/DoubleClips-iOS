@@ -754,7 +754,7 @@ struct EditingView: View {
                 ConvertManager.shared.configure(projectPath: project.projectPath, timeline: timeline, onChanged: { rebuildPreview() })
                 ConvertManager.shared.syncAll()      // .mkv / .avi ... clips without their playable copy get it made
                 ProxyManager.shared.configure(projectPath: project.projectPath, timeline: timeline,
-                                              isEnabled: { !engine.settings.noProxyPreview },
+                                              isEnabled: { engine.settings.useProxyPreview },
                                               onChanged: { rebuildPreview(markDirty: false) })
                 AudioPitchManager.shared.configure(projectPath: project.projectPath, timeline: timeline,
                                                    onChanged: { rebuildPreview(markDirty: false) })   // pitch-shifted copies are made
@@ -1005,11 +1005,11 @@ struct EditingView: View {
     /// rebuild so the preview canvas, ruler and gesture geometry follow resolution / fps / stretch.
     private func applyProjectSettings(_ edited: VideoSettings) {
         guard !edited.sameProjectFields(as: engine.settings) else { return }
-        let proxyChanged = edited.noProxyPreview != engine.settings.noProxyPreview
+        let proxyChanged = edited.useProxyPreview != engine.settings.useProxyPreview
         engine.settings = edited
         edited.persistProjectEdits(projectPath: project.projectPath)
         if proxyChanged {
-            if edited.noProxyPreview { ProxyManager.shared.stopAll() } else { askAboutProxies() }
+            if !edited.useProxyPreview { ProxyManager.shared.stopAll() } else { askAboutProxies() }
         }
         if !timeline.tracks.isEmpty { rebuildPreview(markDirty: false) }
     }
@@ -1017,7 +1017,7 @@ struct EditingView: View {
     /// "Use proxy clips" is on: when some video files have no proxy (a project that came from a ZIP, an Android/Desktop project, a first open)
     /// ask whether to make them. Nothing starts without the answer.
     private func askAboutProxies() {
-        guard !engine.settings.noProxyPreview else { return }
+        guard engine.settings.useProxyPreview else { return }
         ProxyManager.shared.scan { files, clips in
             if files > 0 { proxyPrompt = (files, clips) }
         }
@@ -1026,7 +1026,7 @@ struct EditingView: View {
     /// The user declined the proxies: the switch goes off (project.settings too) and the preview plays the originals.
     private func turnProxyOff() {
         var edited = engine.settings
-        edited.noProxyPreview = true
+        edited.useProxyPreview = false
         engine.settings = edited
         edited.persistProjectEdits(projectPath: project.projectPath)
         ProxyManager.shared.stopAll()
@@ -2477,6 +2477,22 @@ private struct TrackRowView: View {
     var showKnots: Bool = false
     var onKnotTap: (EditingView.Clip) -> Void = { _ in }
     
+    /// Is the clip on screen, or within a screen of it? Only those get a block: a long project used to build (and re-evaluate on
+    /// every scroll and playback tick) a block for every clip of every track. The selected and dragged clips always keep theirs.
+    private func isNearScreen(_ clip: EditingView.Clip) -> Bool {
+        let viewport = media.viewportWidth > 0 ? media.viewportWidth : 1200   // before the first layout: assume a wide screen
+        let margin = max(400, viewport)
+        let left = media.centerOffset + CGFloat(clip.startTime) * pps
+        let right = left + CGFloat(clip.duration) * pps
+        return right >= media.scrollOffset - margin && left <= media.scrollOffset + viewport + margin
+    }
+    
+    private var clipsOnScreen: [EditingView.Clip] {
+        track.clips.filter { clip in
+            clip.id == selectedClipID || selectedClipIDs.contains(clip.id) || draggingClipIDs.contains(clip.id) || isNearScreen(clip)
+        }
+    }
+    
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color(hex: isSelected ? "#333333" : "#1A1A1A")
@@ -2486,7 +2502,7 @@ private struct TrackRowView: View {
             // be a single clip starting at 0. Real (loaded, or multi-clip) data
             // needs each block placed at its actual time, including gaps, exactly
             // like Android's clipView.setX(getTimeInX(data.startTime)).
-            ForEach(track.clips) { clip in
+            ForEach(clipsOnScreen) { clip in
                 ClipBlockView(
                     clip: clip,
                     timeline: timeline,
@@ -2514,7 +2530,7 @@ private struct TrackRowView: View {
             // Knots sit on the cut between two touching pictures (EditingView+Transitions.swift).
             if showKnots {
                 ForEach(Array(TransitionPlan.adjacentPairs(in: track.clips).enumerated()), id: \.offset) { _, pair in
-                    if TransitionPlan.isPicture(pair.a) && TransitionPlan.isPicture(pair.b) {
+                    if TransitionPlan.isPicture(pair.a) && TransitionPlan.isPicture(pair.b) && isNearScreen(pair.a) {
                         TransitionKnotHost(clipA: pair.a, onTap: { onKnotTap(pair.a) })
                             .position(x: CGFloat(pair.a.startTime + pair.a.duration) * pps,
                                       y: Constants.TRACK_HEIGHT / 2)
