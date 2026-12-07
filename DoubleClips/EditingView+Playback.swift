@@ -25,6 +25,9 @@ extension EditingView {
         @Published var notice: String?
         /// True while the item carries a playback window (selected-clip playback) that must be removed again.
         private var windowActive = false
+        /// Voiceover: while a take runs, the take's own clock moves the playhead (`currentTime`), also past the end of the
+        /// timeline, and the periodic observer leaves `currentTime` / `isPlaying` alone.
+        var externalClock = false
         
         private var timeObserverToken: Any?
         private var currentComposition: AVMutableComposition?
@@ -130,6 +133,25 @@ extension EditingView {
                 }
             } else {
                 begin()
+            }
+        }
+        
+        /// Voiceover: plays forward at normal speed from the playhead without touching the audio session (it is recording)
+        /// and without jumping back to 0 at the end. Past the end of the timeline there is nothing to play: the take's clock
+        /// moves on alone.
+        func playForVoiceover() {
+            scrubAudio.stop()
+            clearWindow()
+            guard let item = player.currentItem else { return }
+            let total = item.duration.seconds
+            guard total.isFinite, currentTime < total - 0.02 else { return }
+            item.forwardPlaybackEndTime = .invalid
+            player.seek(to: CMTime(seconds: currentTime, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+                guard finished else { return }
+                DispatchQueue.main.async {
+                    guard let self, self.externalClock, self.player.currentItem === item else { return }
+                    self.player.rate = 1
+                }
             }
         }
         
@@ -251,6 +273,7 @@ extension EditingView {
             let interval = CMTime(seconds: 1.0 / 30.0, preferredTimescale: 600)
             timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
                 guard let self = self else { return }
+                if self.externalClock { return }        // a voiceover take drives the playhead
                 
                 // Only trust the player's own reported time while actually playing.
                 // While paused/scrubbing, `currentTime` is driven manually by seek(to:)
