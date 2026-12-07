@@ -9,6 +9,8 @@ extension EditingView {
     class Timeline: Codable, ObservableObject {
         @Published var tracks: [Track] = []
         @Published var duration: Float = 0
+        /// Keys another platform (or a newer build) wrote that this build doesn't model: written back on save (UnknownKeys.swift).
+        var unknownKeys: [String: JSONValue] = [:]
         
         enum CodingKeys: String, CodingKey {
             case tracks
@@ -21,12 +23,14 @@ extension EditingView {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.tracks = try container.decodeIfPresent([Track].self, forKey: .tracks) ?? []
             self.duration = try container.decodeIfPresent(Float.self, forKey: .duration) ?? 0
+            self.unknownKeys = UnknownKeys.read(from: decoder, known: CodingKeys.self)
         }
         
         func encode(to encoder: Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(tracks, forKey: .tracks)
             try container.encode(duration, forKey: .duration)
+            try UnknownKeys.write(unknownKeys, to: encoder, known: CodingKeys.self)
         }
     }
     
@@ -35,10 +39,16 @@ extension EditingView {
         
         @Published var timelineIndex: Int = 0
         @Published var clips: [Clip] = []
+        /// "Mute track" (Desktop and Android's `muted`): the track's sound is left out of the preview and the export; its
+        /// pictures stay.
+        @Published var muted: Bool = false
+        /// Keys another platform (or a newer build) wrote that this build doesn't model: written back on save (UnknownKeys.swift).
+        var unknownKeys: [String: JSONValue] = [:]
         
         enum CodingKeys: String, CodingKey {
             case timelineIndex
             case clips
+            case muted
         }
         
         init(timelineIndex: Int = 0) {
@@ -49,12 +59,16 @@ extension EditingView {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.timelineIndex = try container.decodeIfPresent(Int.self, forKey: .timelineIndex) ?? 0
             self.clips = try container.decodeIfPresent([Clip].self, forKey: .clips) ?? []
+            self.muted = (try? container.decodeIfPresent(Bool.self, forKey: .muted)) ?? false
+            self.unknownKeys = UnknownKeys.read(from: decoder, known: CodingKeys.self)
         }
         
         func encode(to encoder: Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(timelineIndex, forKey: .timelineIndex)
             try container.encode(clips, forKey: .clips)
+            try container.encode(muted, forKey: .muted)
+            try UnknownKeys.write(unknownKeys, to: encoder, known: CodingKeys.self)
         }
     }
     
@@ -120,6 +134,8 @@ extension EditingView {
         
         @Published var isClipHasAudio: Bool
         @Published var isMute: Bool
+        /// Keys another platform (or a newer build) wrote that this build doesn't model: written back on save (UnknownKeys.swift).
+        var unknownKeys: [String: JSONValue] = [:]
         @Published var isLockedForTemplate: Bool
         @Published var isReverse: Bool
         @Published var removeBackground: Bool = false
@@ -322,6 +338,7 @@ extension EditingView {
             self.motionBlur = (try? container.decodeIfPresent(ClipMotionBlur.self, forKey: .motionBlur)) ?? nil
             self.reverseSource = (try? container.decodeIfPresent(ReverseSource.self, forKey: .reverseSource)) ?? nil
             self.reversedCopy = (try? container.decodeIfPresent(String.self, forKey: .reversedCopy)) ?? nil
+            self.unknownKeys = UnknownKeys.read(from: decoder, known: CodingKeys.self)
             migrateAudioFx()
         }
         
@@ -381,6 +398,7 @@ extension EditingView {
             try container.encodeIfPresent(motionBlur, forKey: .motionBlur)
             try container.encodeIfPresent(reverseSource, forKey: .reverseSource)
             try container.encodeIfPresent(reversedCopy, forKey: .reversedCopy)
+            try UnknownKeys.write(unknownKeys, to: encoder, known: CodingKeys.self)
         }
     }
     

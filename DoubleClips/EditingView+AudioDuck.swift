@@ -27,10 +27,10 @@ enum AudioDuck {
         return Zone(start: Double(clip.startTime), end: Double(clip.startTime + clip.duration), gain: powf(10, db / 20))
     }
 
-    /// The zones of every audible clip that ducks the others, (iOS has no track mute).
+    /// The zones of every audible clip that ducks the others (a muted track's clips are not heard, so they duck nothing).
     static func zones(in timeline: EditingView.Timeline) -> [Zone] {
         var out: [Zone] = []
-        for track in timeline.tracks {
+        for track in timeline.tracks where !track.muted {
             for clip in track.clips where clip.audioDuck && !clip.isMute {
                 guard clip.type == .audio || (clip.type == .video && clip.isClipHasAudio) else { continue }
                 out.append(zone(of: clip))
