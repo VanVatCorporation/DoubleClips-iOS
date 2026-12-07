@@ -71,6 +71,12 @@ struct EditingView: View {
     // Export sheet (Android: ExportActivity) — see ExportSheetView.swift
     @State private var fileDrag: FileDrag?
     @State private var showExport = false
+    /// Voiceover (EditingView+Voiceover.swift): the panel docked to the bottom, and the preview speed / direction a take
+    /// set aside (a take always plays forward at normal speed).
+    @StateObject private var voiceover = VoiceoverSession()
+    @State private var showVoiceover = false
+    @State private var voiceoverSavedSpeed: Double = 1
+    @State private var voiceoverSavedReverse = false
     /// Project settings panel (Android: settingsButton) — see EditingView+ProjectSettings.swift.
     @State private var showProjectSettings = false
     /// Auto captions / Translate sheets (TextAi/): speech-to-text and translation of text clips, for signed-in accounts.
@@ -258,7 +264,11 @@ struct EditingView: View {
                                 Spacer()
                                 
                                 // Play/Pause (android:id="playPauseButton", centered)
-                                Button(action: { engine.togglePlayPause(window: selectedClipPlaybackWindow()) }) {
+                                Button(action: {
+                                    // While a voiceover take runs, the play button ends the take (as the record button does).
+                                    if voiceover.isRecording { voiceover.stopFromEditor() }
+                                    else { engine.togglePlayPause(window: selectedClipPlaybackWindow()) }
+                                }) {
                                     Image(systemName: engine.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                                         .font(.system(size: 36))
                                         .foregroundColor(.white)
@@ -411,7 +421,10 @@ struct EditingView: View {
                                     // NOT to however wide the clips happen to be. This keeps the
                                     // scrollable range and the ruler in sync, and guarantees there's
                                     // always enough width to scroll to the actual end of the timeline.
-                                    let trackContentWidth = max(geo.size.width - Constants.TRACK_LABEL_WIDTH, CGFloat(timeline.duration) * effectivePPS)
+                                    // A voiceover take may run past the end of the timeline: the track area grows with it.
+                                    let liveEnd = voiceover.liveTrack != nil ? Double(voiceover.liveStart) + voiceover.liveSeconds + 2 : 0
+                                    let trackContentWidth = max(geo.size.width - Constants.TRACK_LABEL_WIDTH,
+                                                                CGFloat(max(Double(timeline.duration), liveEnd)) * effectivePPS)
                                     let scrollableContentWidth = trackContentWidth + centerOffset * 2
                                     let contentHeight = CGFloat(timeline.tracks.count + 1 + phantomRowCount) * Constants.TRACK_HEIGHT
 
@@ -536,6 +549,15 @@ struct EditingView: View {
                                                                                       viewportWidth: geo.size.width - Constants.TRACK_LABEL_WIDTH,
                                                                                       centerOffset: centerOffset))
                                             }
+                                            if let row = voiceover.liveTrack {
+                                                // The voiceover take as it grows (row trackCount is the blank row: a new track).
+                                                let left = Double((timelineScrollOffset - centerOffset) / effectivePPS)
+                                                VoiceoverLiveClipView(start: voiceover.liveStart, seconds: voiceover.liveSeconds,
+                                                                      peaks: voiceover.livePeaks, pps: effectivePPS,
+                                                                      visibleFrom: left,
+                                                                      visibleTo: left + Double((geo.size.width - Constants.TRACK_LABEL_WIDTH) / effectivePPS))
+                                                    .offset(y: CGFloat(row) * Constants.TRACK_HEIGHT + Constants.TRACK_CLIP_INSET)
+                                            }
                                             if let m = marquee {
                                                 // Overlay origin = time 0 (the centerOffset padding is applied after this overlay).
                                                 MarqueeRectView(rect: m.rect.offsetBy(dx: -centerOffset, dy: 0))
@@ -601,6 +623,7 @@ struct EditingView: View {
                                         onFiles: { openProjectFiles() },
                                         onImport: { showFileImporter = true },
                                         onPaste: { pasteFromClipboard() },
+                                        onVoiceover: { openVoiceover() },
                                         onCaptions: { openTextAi(.captions) },
                                         onTranslate: { openTextAi(.translate) }
                                     )
@@ -770,7 +793,16 @@ struct EditingView: View {
             }
             if hasLoadedProject, !timeline.tracks.isEmpty, !isPreview { rebuildPreview(markDirty: false) }   // the Home preview has no canvas
         }
+        .overlay(alignment: .bottom) {
+            if showVoiceover && !isPreview {
+                VoiceoverPanelView(session: voiceover, onClose: { closeVoiceover() })
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, Self.homeIndicatorHeight + 4)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
         .onDisappear {
+            voiceover.shutdown()
             saveNow()
             engine.releaseAudio()
         }
@@ -780,7 +812,7 @@ struct EditingView: View {
         // (same formula as scrubbing, inverted: offset = time * pixelsPerSecond).
         .onChange(of: engine.currentTime) { time in
             // While playing, and once when a stop moved the playhead onto a frame (see `settleOnFrame`).
-            guard engine.isPlaying || engine.consumeScrollSync() else { return }
+            guard engine.isPlaying || voiceover.isRecording || engine.consumeScrollSync() else { return }
             timelineScrollOffset = CGFloat(time) * (pixelsPerSecond * pinchScale)
         }
         .onChange(of: scenePhase) { phase in
@@ -1617,6 +1649,80 @@ struct EditingView: View {
     }
     
     /// Toolbar "Files": the project's media library (EditingView+ProjectFiles.swift).
+    // MARK: Voiceover
+    
+    /// The microphone button: opens the panel (the session talks to the editor through this host).
+    private func openVoiceover() {
+        if engine.isPlaying { engine.pause() }
+        voiceover.host = makeVoiceoverHost()
+        withAnimation { showVoiceover = true }
+    }
+    
+    /// The panel closes; a running take ends and is kept.
+    private func closeVoiceover() {
+        voiceover.stopFromEditor()
+        withAnimation { showVoiceover = false }
+    }
+    
+    private func makeVoiceoverHost() -> VoiceoverSession.Host {
+        VoiceoverSession.Host(
+            playhead: { Float(engine.currentTime) },
+            chooseTrack: { start in
+                // The first track that holds only audio clips and is free from `start` on; else a new one at the end.
+                for (i, t) in timeline.tracks.enumerated()
+                where t.clips.allSatisfy({ $0.type == .audio && $0.startTime + $0.duration <= start }) {
+                    return i
+                }
+                return timeline.tracks.count
+            },
+            beginPlayback: {
+                engine.pause()
+                // A selected clip would limit playback to itself.
+                selectedClipID = nil
+                selectedClipIDs = []
+                updateToolbarState()
+                voiceoverSavedSpeed = engine.previewSpeed
+                voiceoverSavedReverse = engine.playsInReverse
+                engine.previewSpeed = 1
+                engine.playsInReverse = false
+                engine.externalClock = true
+                engine.isPlaying = true          // the timeline follows the playhead
+                engine.playForVoiceover()
+            },
+            endPlayback: {
+                engine.externalClock = false
+                engine.pause()
+                engine.previewSpeed = voiceoverSavedSpeed
+                engine.playsInReverse = voiceoverSavedReverse
+                engine.seek(to: engine.currentTime)
+            },
+            setProjectMuted: { muted in engine.player.volume = muted ? 0 : 1 },
+            setClock: { t in engine.currentTime = t },
+            speakerMix: {
+                let built = CompositionBuilder.build(timeline: timeline, projectDir: URL(fileURLWithPath: project.projectPath),
+                                                     forPreview: engine.settings.useProxyPreview)
+                return (built.composition, built.audioMix)
+            },
+            projectPath: { project.projectPath },
+            addClip: { fileName, start, duration, trackIndex in
+                let clip = Clip(clipName: fileName, startTime: start, duration: duration, trackIndex: trackIndex,
+                                type: .audio, isClipHasAudio: true, width: 0, height: 0)
+                if trackIndex < timeline.tracks.count {
+                    commandManager.execute(AddClipCommand(track: timeline.tracks[trackIndex], clip: clip, onDeselect: {
+                        if selectedClipID == clip.id { selectedClipID = nil; updateToolbarState() }
+                    }))
+                } else {
+                    commandManager.execute(AddClipsCommand(timeline: timeline,
+                                                           entries: [.init(clip: clip, trackIndex: timeline.tracks.count)],
+                                                           onUndo: { if selectedClipID == clip.id { selectedClipID = nil; updateToolbarState() } }))
+                }
+                timeline.recalculateDuration()
+                rebuildPreview()
+                selectingClip(clip)
+            }
+        )
+    }
+    
     private func openProjectFiles() {
         engine.pause()
         withAnimation { activeOverlay = .projectFiles }
@@ -2878,6 +2984,7 @@ private struct DefaultToolbarView: View {
     var onFiles: () -> Void = {}
     var onImport: () -> Void = {}
     var onPaste: () -> Void = {}
+    var onVoiceover: () -> Void = {}
     var onCaptions: () -> Void = {}
     var onTranslate: () -> Void = {}
     var body: some View {
@@ -2890,6 +2997,7 @@ private struct DefaultToolbarView: View {
                 ToolbarButton(icon: "rectangle.stack.badge.plus", label: "Add Track") { onAddTrack() }
                 ToolbarButton(icon: "scissors", label: "Cut") { onSplit() }
                 ToolbarButton(icon: "doc.on.clipboard", label: "Paste") { onPaste() }
+                ToolbarButton(icon: "mic", label: "Voiceover") { onVoiceover() }
                 ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }
                 ToolbarButton(icon: "character.bubble", label: "Translate") { onTranslate() }
             }

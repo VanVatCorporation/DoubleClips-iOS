@@ -22,6 +22,8 @@
 		<string>en</string>
 		<string>vi</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The microphone records voiceovers on the timeline.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 </dict>
