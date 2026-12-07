@@ -258,6 +258,7 @@ extension EditingView.Clip {
         c.videoProperties = videoProperties
         c.keyframes = keyframes
         c.isMute = isMute
+        c.unknownKeys = unknownKeys   // another platform's keys go with the copy (split, duplicate, paste)
         c.isReverse = isReverse
         c.removeBackground = removeBackground
         c.audioVolume = audioVolume

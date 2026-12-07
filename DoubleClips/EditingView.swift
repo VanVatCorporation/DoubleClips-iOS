@@ -366,7 +366,15 @@ struct EditingView: View {
                                                 showGrip: isReorderingTracks,
                                                 isDragging: trackReorder?.trackID == track.id,
                                                 onDragChanged: { translation in trackReorderChanged(track, translation: translation) },
-                                                onDragEnded: { trackReorderEnded() }
+                                                onDragEnded: { trackReorderEnded() },
+                                                onToggleMute: {
+                                                    // One undo step; the track's sound leaves (or rejoins) the preview and the export.
+                                                    let was = track.muted
+                                                    commandManager.execute(GenericCommand(
+                                                        description: L(was ? "Unmute track" : "Mute track"),
+                                                        undo: { track.muted = was; rebuildPreview() },
+                                                        redo: { track.muted = !was; rebuildPreview() }))
+                                                }
                                             )
                                             .offset(y: reorderOffset(forRowAt: index))
                                             .animation(reorderAnimation(for: track), value: reorderOffset(forRowAt: index))
@@ -2404,6 +2412,8 @@ private struct TrackLabelView: View {
     var isDragging: Bool = false
     var onDragChanged: (CGFloat) -> Void = { _ in }
     var onDragEnded: () -> Void = {}
+    /// The track's sound switch was tapped ("Mute track", like Desktop and Android).
+    var onToggleMute: () -> Void = {}
     
     var body: some View {
         VStack(spacing: 4) {
@@ -2415,6 +2425,17 @@ private struct TrackLabelView: View {
             Text("T\(track.timelineIndex + 1)")
                 .font(.system(size: 11, weight: .bold))
                 .foregroundColor(.white.opacity(0.7))
+            if !showGrip {
+                Button(action: onToggleMute) {
+                    Image(systemName: track.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(track.muted ? Color.red.opacity(0.85) : .white.opacity(0.7))
+                        .frame(width: 30, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(L(track.muted ? "Unmute track" : "Mute track")))
+            }
         }
         .frame(width: Constants.TRACK_LABEL_WIDTH, height: Constants.TRACK_HEIGHT)
         .background(Color(hex: isDragging ? "#33405A" : "#222222"))
