@@ -569,7 +569,7 @@ extension EditingView {
         private func startJob(source: String, name: String, userInitiated: Bool) {
             guard let context, let folder else { return }
             let tracker = ProcessingTracker.shared
-            let sourceURL = MediaCompat.playableURL(folder.appendingPathComponent(source))      // an .mkv is reversed from its converted copy
+            let sourceURL = ProjectLibrary.playableURL(context.projectPath, source)      // an .mkv is reversed from its converted copy
             let finalURL = folder.appendingPathComponent(name)
             let partialURL = folder.appendingPathComponent(name + ".partial")
             let job = tracker.begin(source: source, feature: Self.feature)
@@ -724,6 +724,8 @@ extension EditingView.Clip {
             if job.feature == ProxyManager.feature { return "\(L("Proxy"))… \(job.percentText)" }
             if isReverse { return "\(L("Applying")) \(L(job.feature))… \(job.percentText)" }
         }
+        // A pointer whose file is gone or changed (MediaLinks): the clip says so until it is linked again.
+        if let project = MediaLinks.activeProject, MediaLinks.of(project).isLost(clipName) { return L("Media lost") }
         return (clipName as NSString).lastPathComponent        // a file in a sub-folder shows just its own name
     }
 }

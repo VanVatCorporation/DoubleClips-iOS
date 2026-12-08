@@ -170,6 +170,9 @@ enum AudioFx {
         var isFloat = true
         var isNonInterleaved = true
         var bitsPerChannel: UInt32 = 32
+        /// The clips' volume (plain, keyed, ducked) at a timeline time: this tap runs before the track's volume is applied, so the
+        /// level meter scales what it measures by it.
+        var volumeAt: ((Double) -> Float)?
 
         init(segments: [Segment]) { self.segments = segments.sorted { $0.start < $1.start } }
 
@@ -180,9 +183,10 @@ enum AudioFx {
     }
 
     /// A tap applying `segments` to an audio track, or nil when none of them changes anything (or the tap can't be made).
-    static func makeTap(segments: [Segment]) -> MTAudioProcessingTap? {
+    static func makeTap(segments: [Segment], volumeAt: ((Double) -> Float)? = nil) -> MTAudioProcessingTap? {
         guard segments.contains(where: { !$0.isTrivial }) else { return nil }
         let context = TapContext(segments: segments)
+        context.volumeAt = volumeAt
         var callbacks = MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0,
             clientInfo: UnsafeMutableRawPointer(Unmanaged.passRetained(context).toOpaque()),
@@ -205,7 +209,9 @@ private let tapInit: MTAudioProcessingTapInitCallback = { _, clientInfo, tapStor
 }
 
 private let tapFinalize: MTAudioProcessingTapFinalizeCallback = { tap in
-    Unmanaged<AudioFx.TapContext>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).release()
+    let context = Unmanaged<AudioFx.TapContext>.fromOpaque(MTAudioProcessingTapGetStorage(tap))
+    AudioLevelMeter.shared.forget(ObjectIdentifier(context.takeUnretainedValue()))
+    context.release()
 }
 
 private let tapPrepare: MTAudioProcessingTapPrepareCallback = { tap, _, format in
@@ -251,4 +257,9 @@ private let tapProcess: MTAudioProcessingTapProcessCallback = { tap, numberFrame
             }
         }
     }
+
+    // The level meter: what this track plays now (the volume the mix applies after this tap is taken into account).
+    let peaks = AudioLevelMeter.peaks(bufferListInOut, frames: frames, isFloat: true, bits: 32, nonInterleaved: context.isNonInterleaved)
+    let scale = context.volumeAt?(start + Double(frames) / rate / 2) ?? 1
+    AudioLevelMeter.shared.report(ObjectIdentifier(context), left: min(1, peaks.left * scale), right: min(1, peaks.right * scale))
 }

@@ -288,9 +288,7 @@ extension EditingView {
     
     /// Clip media lives in <project>/Clips/<name> (Clip.getAbsolutePath on Android).
     func getAbsolutePath(for filename: String) -> URL {
-        URL(fileURLWithPath: project.projectPath)
-            .appendingPathComponent(Constants.DEFAULT_CLIP_DIRECTORY)
-            .appendingPathComponent(filename)
+        ProjectLibrary.mediaURL(project.projectPath, filename)      // the copy in Clips, or the original a pointer leads to
     }
     
     func getAbsolutePreviewPath(for filename: String) -> URL {

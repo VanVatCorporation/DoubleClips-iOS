@@ -170,7 +170,7 @@ enum TemplatePackager {
             switch TemplateClipRole.role(of: clip) {
             case .locked, .audio:
                 if TemplateClipRole.role(of: clip) == .locked { lockedCount += 1 }
-                let source = projectURL.appendingPathComponent(Constants.DEFAULT_CLIP_DIRECTORY).appendingPathComponent(clip.clipName)
+                let source = ProjectLibrary.mediaURL(projectURL.path, clip.clipName)
                 if let posted = add(source: source, originalName: clip.clipName), posted != clip.clipName {
                     renamedClips[clip.clipName] = posted
                 }
@@ -216,12 +216,11 @@ enum TemplatePackager {
         let ordered = TemplateGrouping.ordered(groupingCopy)
         let groupedClips = ordered.filter { $0.clip.templateGroup != nil }.count
         if groupCount > 0 { groupedJSON = try encodeDocument(groupingCopy) }
-        let clipsDirectory = projectURL.appendingPathComponent(Constants.DEFAULT_CLIP_DIRECTORY)
         let groupClips = ordered.enumerated().map { offset, item in
             PostTemplateDraft.CustomGroupClip(
                 id: item.clip.id, number: offset + 1, start: Double(item.clip.startTime), duration: Double(item.clip.duration),
                 isImage: item.clip.type == .image,
-                mediaURL: clipsDirectory.appendingPathComponent(item.clip.clipName),
+                mediaURL: ProjectLibrary.mediaURL(projectURL.path, item.clip.clipName),
                 mediaTime: Double(item.clip.startClipTrim), autoGroup: item.clip.templateGroup)
         }
         let slotTotal = info.slots.count

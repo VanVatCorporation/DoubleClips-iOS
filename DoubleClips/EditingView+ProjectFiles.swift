@@ -70,11 +70,12 @@ final class ProjectFilesModel: ObservableObject {
     
     /// Opens each video / audio file once, in the background, for the duration badge.
     @MainActor private func loadDurations() async {
-        for item in items where (item.kind == .video || item.kind == .audio) && item.duration == nil {
+        for item in items where (item.kind == .video || item.kind == .audio) && item.duration == nil && !item.isLost {
             if Task.isCancelled { return }
-            let asset = AVURLAsset(url: MediaCompat.playableURL(item.url))
+            let asset = AVURLAsset(url: ProjectLibrary.playableURL(projectPath, item.name))
             guard let time = try? await asset.load(.duration), time.seconds.isFinite, time.seconds > 0 else { continue }
             durations[ProjectFilesModel.key(item)] = time.seconds
+            if item.isLink { MediaLinks.of(projectPath).setDuration(item.name, time.seconds) }
             if let index = items.firstIndex(where: { $0.id == item.id }) {
                 items[index].duration = time.seconds
             }
@@ -500,9 +501,10 @@ extension EditingView {
                     .foregroundColor(.white)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(ByteCountFormatter.string(fromByteCount: item.bytes, countStyle: .binary))
+                // Media that is only a pointer, whose file is gone or changed: says so (Link media brings it back).
+                Text(item.isLost ? L("Media not found") : ByteCountFormatter.string(fromByteCount: item.bytes, countStyle: .binary))
                     .font(.system(size: 9))
-                    .foregroundColor(.white.opacity(0.5))
+                    .foregroundColor(item.isLost ? Color.red.opacity(0.85) : .white.opacity(0.5))
             }
             .contentShape(Rectangle())
             .onTapGesture { addToTimeline(item) }
@@ -790,7 +792,7 @@ extension EditingView {
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                     do {
                         let name = try await Task.detached(priority: .userInitiated) {
-                            try ProjectLibrary.copyIn(url, projectPath: path, folder: folder)
+                            try ProjectLibrary.importFile(url, projectPath: path, folder: folder)
                         }.value
                         if MediaCompat.needsConversion(name) { ConvertManager.shared.ensure(source: name) }     // .mkv / .avi ...: made playable
                         imported += 1
@@ -934,6 +936,10 @@ struct ProjectFileThumbnail: View {
                         Image(systemName: "waveform")
                             .font(.system(size: 24))
                             .foregroundColor(Color(red: 0x1E / 255, green: 0x90 / 255, blue: 0xFF / 255))
+                    } else if item.isLost {
+                        Image(systemName: "questionmark.square.dashed")
+                            .font(.system(size: 22))
+                            .foregroundColor(.white.opacity(0.5))
                     } else if let image {
                         Image(uiImage: image)
                             .resizable()
@@ -947,7 +953,7 @@ struct ProjectFileThumbnail: View {
             )
             .clipped()
             .task(id: "\(item.name)|\(item.bytes)|\(item.modified.timeIntervalSince1970)") {
-                guard item.kind != .audio else { return }
+                guard item.kind != .audio, !item.isLost else { return }
                 image = await ClipMediaCache.shared.thumbnail(url: MediaCompat.playableURL(item.url), isVideo: item.kind == .video, time: 0)   // a converted copy for .mkv / .avi ...
             }
     }

@@ -1026,3 +1026,18 @@
 "Auto Remove Background" = "Tự động tách nền";
 "Manual Remove Background" = "Tách nền thủ công";
 "Paint red where the picture must go and green where it must stay. For a video the strokes hold for every frame. Using the brush replaces Auto Remove Background, and the other way round." = "Tô đỏ vào phần cần xóa và tô xanh vào phần cần giữ. Với video, nét cọ áp dụng cho mọi khung hình. Dùng cọ sẽ thay thế Tự động tách nền, và ngược lại.";
+
+// Link media (media a project points at instead of copying)
+"Link media" = "Liên kết phương tiện";
+"Last path" = "Đường dẫn cuối";
+"%lld/%lld media linked" = "Đã liên kết %1$lld/%2$lld phương tiện";
+"Link media when selecting a folder" = "Liên kết phương tiện khi chọn thư mục";
+"Linked" = "Đã liên kết";
+"That location can't be linked." = "Không thể liên kết vị trí đó.";
+"No lost media was found in that folder." = "Không tìm thấy phương tiện bị mất trong thư mục đó.";
+"Media not found" = "Không tìm thấy phương tiện";
+"Media lost" = "Mất phương tiện";
+"Copy imported media" = "Sao chép phương tiện đã nhập";
+"Copy imported media into new projects" = "Sao chép phương tiện đã nhập vào dự án mới";
+"Copying media into the project…" = "Đang sao chép phương tiện vào dự án…";
+"Some media is lost. Link it before exporting." = "Một số phương tiện bị mất. Hãy liên kết trước khi xuất.";

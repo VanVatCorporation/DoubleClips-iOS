@@ -136,6 +136,9 @@ struct ProjectFileItem: Identifiable, Equatable {
     let modified: Date
     /// Seconds, for video and audio. Filled in after the list appears (reading it opens each file).
     var duration: Double?
+    /// Media the project only POINTS at (MediaLinks), and whether that file is gone or changed.
+    var isLink: Bool = false
+    var isLost: Bool = false
 
     /// The file's own name, without its folders.
     var displayName: String { (name as NSString).lastPathComponent }
@@ -177,6 +180,20 @@ enum ProjectLibrary {
             .appendingPathComponent(Constants.DEFAULT_PREVIEW_CLIP_DIRECTORY, isDirectory: true)
     }
     
+    /// The file clip media `name` is read from: the copy in Clips, or - for media imported as a pointer - the original file.
+    static func mediaURL(_ projectPath: String, _ name: String) -> URL {
+        MediaLinks.of(projectPath).mediaURL(name)
+    }
+    
+    /// The file to OPEN for clip media `name`: its converted copy (always in Clips, see MediaCompat) when it needs one and the copy exists,
+    /// else `mediaURL`.
+    static func playableURL(_ projectPath: String, _ name: String) -> URL {
+        let url = mediaURL(projectPath, name)
+        guard let copyName = MediaCompat.convertedName(for: name) else { return url }
+        let copy = clipsDirectory(projectPath).appendingPathComponent(copyName)
+        return FileManager.default.fileExists(atPath: copy.path) ? copy : url
+    }
+    
     /// Every media file in Clips and its sub-folders. `name` is the path inside Clips ("Folder/clip.mp4"). Non-media files are not part of the library.
     static func scan(projectPath: String) -> [ProjectFileItem] {
         let keys: [URLResourceKey] = [.isDirectoryKey, .fileSizeKey, .contentModificationDateKey]
@@ -195,6 +212,20 @@ enum ProjectLibrary {
                                          modified: values?.contentModificationDate ?? .distantPast,
                                          duration: nil))
         }
+        
+        // Media imported as a pointer is listed next to the copies (a real file of the same name wins).
+        let links = MediaLinks.of(projectPath)
+        let taken = Set(items.map { $0.name })
+        for link in links.links where !taken.contains(link.name) {
+            let kind = MediaKind(pathExtension: (link.name as NSString).pathExtension)
+            guard kind != .other else { continue }
+            let lost = links.isLost(link.name)
+            items.append(ProjectFileItem(name: link.name, url: links.mediaURL(link.name), kind: kind,
+                                         bytes: lost ? 0 : link.size,
+                                         modified: Date(timeIntervalSince1970: link.modified),
+                                         duration: link.duration > 0 ? link.duration : nil,
+                                         isLink: true, isLost: lost))
+        }
         return items
     }
     
@@ -206,6 +237,13 @@ enum ProjectLibrary {
         for case let url as URL in walker {
             guard (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true, let rel = relativePath(of: url, under: root) else { continue }
             list.append(rel)
+        }
+        for link in MediaLinks.of(projectPath).links {          // the folders of pointers exist too
+            var folder = parentFolder(of: link.name)
+            while !folder.isEmpty {
+                if !list.contains(folder) { list.append(folder) }
+                folder = parentFolder(of: folder)
+            }
         }
         return list.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
@@ -261,6 +299,7 @@ enum ProjectLibrary {
         guard !folder.isEmpty, isSafeFolder(folder) else { return }
         for item in scan(projectPath: projectPath) where item.name.hasPrefix(folder + "/") {
             for preview in previewFiles(for: item.name, projectPath: projectPath) { try? FileManager.default.removeItem(at: preview) }
+            if item.isLink { MediaLinks.of(projectPath).remove(item.name) }     // a pointer: only the pointer goes, never the original
         }
         try? FileManager.default.removeItem(at: clipsDirectory(projectPath).appendingPathComponent(folder, isDirectory: true))
     }
@@ -269,6 +308,21 @@ enum ProjectLibrary {
     static func move(_ name: String, toFolder folder: String, projectPath: String) throws -> String {
         let fm = FileManager.default
         let source = clipsDirectory(projectPath).appendingPathComponent(name)
+        let links = MediaLinks.of(projectPath)
+        if !fm.fileExists(atPath: source.path), links.isLink(name) {        // a pointer: only its name moves
+            guard isSafeFolder(folder) else { throw ProjectLibraryError.badFolder }
+            if parentFolder(of: name) == folder { return name }
+            let leaf = (name as NSString).lastPathComponent
+            var newName = join(folder, leaf)
+            let ext = (leaf as NSString).pathExtension, stem = (leaf as NSString).deletingPathExtension
+            var index = 1
+            while links.nameTaken(newName) {
+                newName = join(folder, ext.isEmpty ? "\(stem) (\(index))" : "\(stem) (\(index)).\(ext)")
+                index += 1
+            }
+            links.rename(name, to: newName)
+            return newName
+        }
         guard fm.fileExists(atPath: source.path) else { throw ProjectLibraryError.missing(name) }
         let target = try directory(projectPath, folder: folder, create: true)
         let fileName = (name as NSString).lastPathComponent
@@ -346,6 +400,14 @@ enum ProjectLibrary {
         return join(folder, name)
     }
     
+    /// Imports a file the way the project is set to: a copy in Clips, or - when "Copy imported media" is off and the file lives outside the
+    /// app - only a pointer to it (MediaLinks). The caller owns the security-scoped access to `url`. Returns the name clips use.
+    static func importFile(_ url: URL, projectPath: String, folder: String = "") throws -> String {
+        let links = MediaLinks.of(projectPath)
+        if !links.copyImports, MediaLinks.isPointable(url), isSafeFolder(folder), let name = links.linkIn(url, folder: folder) { return name }
+        return try copyIn(url, projectPath: projectPath, folder: folder)
+    }
+    
     private static func copy(_ source: URL, to destination: URL) throws {
         do { try FileManager.default.copyItem(at: source, to: destination) }
         catch { throw ProjectLibraryError.io("Couldn't copy \(source.lastPathComponent): \(error.localizedDescription)") }
@@ -366,6 +428,20 @@ enum ProjectLibrary {
         let directory = clipsDirectory(projectPath)
         let source = directory.appendingPathComponent(oldName)
         let target = directory.appendingPathComponent(newName)
+        let links = MediaLinks.of(projectPath)
+        if !fm.fileExists(atPath: source.path), links.isLink(oldName) {     // a pointer: the name changes, the user's original is never renamed
+            if links.nameTaken(newName) { throw ProjectLibraryError.nameTaken(newName) }
+            let previews = previewFiles(for: oldName, projectPath: projectPath)
+            links.rename(oldName, to: newName)
+            let newStem = ((newName as NSString).lastPathComponent as NSString).deletingPathExtension
+            for preview in previews {
+                let renamed = preview.deletingLastPathComponent()
+                    .appendingPathComponent(newStem + (preview.pathExtension.isEmpty ? "" : "." + preview.pathExtension))
+                try? fm.removeItem(at: renamed)
+                try? fm.moveItem(at: preview, to: renamed)
+            }
+            return
+        }
         guard fm.fileExists(atPath: source.path) else { throw ProjectLibraryError.missing(oldName) }
         
         // APFS ignores case, so "clip.MP4" -> "clip.mp4" looks like an existing file: go through a
@@ -397,7 +473,11 @@ enum ProjectLibrary {
     
     static func delete(name: String, projectPath: String) {
         let fm = FileManager.default
-        try? fm.removeItem(at: clipsDirectory(projectPath).appendingPathComponent(name))
+        let real = clipsDirectory(projectPath).appendingPathComponent(name)
+        if !fm.fileExists(atPath: real.path), MediaLinks.of(projectPath).isLink(name) {
+            MediaLinks.of(projectPath).remove(name)                 // a pointer: forget it, the user's original is never touched
+        }
+        try? fm.removeItem(at: real)
         for preview in previewFiles(for: name, projectPath: projectPath) { try? fm.removeItem(at: preview) }
     }
     
@@ -409,8 +489,13 @@ enum ProjectLibrary {
         let fm = FileManager.default
         let directory = clipsDirectory(projectPath)
         let oldURL = directory.appendingPathComponent(oldName)
+        let oldIsPointer = !fm.fileExists(atPath: oldURL.path) && MediaLinks.of(projectPath).isLink(oldName)
         
         if url.standardizedFileURL.path == oldURL.standardizedFileURL.path { throw ProjectLibraryError.sameFile }
+        if oldIsPointer, url.standardizedFileURL.path == MediaLinks.of(projectPath).mediaURL(oldName).standardizedFileURL.path { throw ProjectLibraryError.sameFile }
+        
+        // A pointer is never overwritten (that would write over the user's original): the new file is imported like any other.
+        if oldIsPointer { return try importFile(url, projectPath: projectPath, folder: parentFolder(of: oldName)) }
         
         if url.lastPathComponent.caseInsensitiveCompare((oldName as NSString).lastPathComponent) == .orderedSame {
             let temporary = directory.appendingPathComponent(".replace-\(UUID().uuidString)")

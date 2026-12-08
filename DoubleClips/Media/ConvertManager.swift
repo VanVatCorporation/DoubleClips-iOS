@@ -58,7 +58,7 @@ final class ConvertManager {
             tracker.fail(job, L("FFmpeg isn't installed in this build, so this format can't be converted yet."))
             return false
         }
-        let sourceURL = folder.appendingPathComponent(source)
+        let sourceURL = ProjectLibrary.mediaURL(context?.projectPath ?? "", source)
         guard FileManager.default.fileExists(atPath: sourceURL.path) else {
             tracker.fail(job, L("The clip's file is missing."))
             return false
