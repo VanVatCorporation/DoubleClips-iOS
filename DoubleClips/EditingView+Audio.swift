@@ -164,6 +164,7 @@ extension EditingView {
         }
         
         private func reset() {
+            AudioLevelMeter.shared.forget(ObjectIdentifier(self))
             timer?.cancel()
             timer = nil
             generation += 1
@@ -192,6 +193,7 @@ extension EditingView {
             guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(hopFrames)),
                   let out = buffer.floatChannelData else { return nil }
             buffer.frameLength = AVAudioFrameCount(hopFrames)
+            var peaks: [Float] = [0, 0]
             for channel in 0..<2 {
                 for i in 0..<hopFrames {
                     var value = tail[channel][i]
@@ -201,10 +203,14 @@ extension EditingView {
                     } else {
                         tail[channel][i] = 0
                     }
-                    out[channel][i] = max(-1, min(1, value))
+                    let sample = max(-1, min(1, value))
+                    out[channel][i] = sample
+                    peaks[channel] = max(peaks[channel], abs(sample))
                 }
             }
             tailPending = grain != nil
+            // The level bars beside the play button show the scrub sound too (it doesn't go through the player's taps).
+            AudioLevelMeter.shared.report(ObjectIdentifier(self), left: peaks[0], right: peaks[1])
             return buffer
         }
         
