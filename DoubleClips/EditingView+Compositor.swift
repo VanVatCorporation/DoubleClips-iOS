@@ -130,8 +130,15 @@ extension EditingView {
     
     final class ClipCompositor: NSObject, AVVideoCompositing {
         
+        // The decoder's own format (8-bit 4:2:0) is taken as it is: asking for BGRA made the decoder convert every frame of every
+        // track first (a full-frame pass and 2.7x the memory traffic). Core Image reads the YUV buffer directly, with the buffer's own
+        // colour tags. BGRA stays in the list for what is made as BGRA (the blank-video track, generated clips).
         var sourcePixelBufferAttributes: [String: Any]? = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+            kCVPixelBufferPixelFormatTypeKey as String: [kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                                                         kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+                                                         kCVPixelFormatType_32BGRA],
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+            kCVPixelBufferMetalCompatibilityKey as String: true
         ]
         var requiredPixelBufferAttributesForRenderContext: [String: Any] = [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
@@ -140,7 +147,16 @@ extension EditingView {
         private let renderQueue = DispatchQueue(label: "com.vanvatcorporation.doubleclips.compositor")
         private let ciContext = CIContext(options: [.cacheIntermediates: false])
         private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
-        private static let mediaCache = NSCache<NSString, CIImage>()
+        /// Pictures, decoded ONCE into GPU memory (see `cachedImage`). Cost = bytes.
+        private static let mediaCache: NSCache<NSString, CIImage> = {
+            let cache = NSCache<NSString, CIImage>()
+            cache.totalCostLimit = 512 * 1024 * 1024
+            return cache
+        }()
+        /// Decodes the pictures into their GPU buffers (Metal).
+        private static let stillContext = CIContext(options: [.cacheIntermediates: false])
+        /// Longest side a picture is kept at: a 48 MP photo would otherwise take ~190 MB of GPU memory for a 4K canvas at most.
+        private static let stillMaxSide: CGFloat = 4096
         /// Optical flow / motion blur (EditingView+Motion.swift); nil when this GPU can't build the kernels. Render queue only.
         private lazy var motionEngine: MotionFlowEngine? = MotionFlowEngine()
         
@@ -681,13 +697,47 @@ extension EditingView {
             return normalized(img)
         }
         
+        /// A picture as an image backed by an IOSurface buffer. `CIImage(contentsOf:)` alone is lazy: with `.cacheIntermediates`
+        /// off, Core Image could decode the file and upload it again for every frame. Rendered once here, every frame after reads
+        /// the same GPU buffer (the zero-copy path decoded video frames already take).
         private static func cachedImage(_ url: URL) -> CIImage? {
             let key = url.path as NSString
             if let hit = mediaCache.object(forKey: key) { return hit }
             guard let loaded = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else { return nil }
-            let normalized = loaded.transformed(by: CGAffineTransform(translationX: -loaded.extent.minX, y: -loaded.extent.minY))
-            mediaCache.setObject(normalized, forKey: key)
-            return normalized
+            var picture = loaded.transformed(by: CGAffineTransform(translationX: -loaded.extent.minX, y: -loaded.extent.minY))
+            let side = max(picture.extent.width, picture.extent.height)
+            if side > stillMaxSide {
+                let k = stillMaxSide / side
+                picture = picture.transformed(by: CGAffineTransform(scaleX: k, y: k))
+                picture = picture.transformed(by: CGAffineTransform(translationX: -picture.extent.minX, y: -picture.extent.minY))
+            }
+            let resident = gpuResident(picture, colorSpace: loaded.colorSpace) ?? picture      // the lazy image if the buffer can't be made
+            let bytes = Int(resident.extent.width * resident.extent.height * 4)
+            mediaCache.setObject(resident, forKey: key, cost: bytes)
+            return resident
+        }
+        
+        /// `image` drawn into an IOSurface-backed BGRA buffer (in its own colour space, so a Display P3 photo keeps its colours).
+        private static func gpuResident(_ image: CIImage, colorSpace: CGColorSpace?) -> CIImage? {
+            let w = Int(image.extent.width.rounded(.up)), h = Int(image.extent.height.rounded(.up))
+            guard w > 0, h > 0 else { return nil }
+            let space = (colorSpace?.model == .rgb ? colorSpace : nil) ?? CGColorSpace(name: CGColorSpace.sRGB)!
+            let attributes: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+                                             kCVPixelBufferMetalCompatibilityKey as String: true]
+            var buffer: CVPixelBuffer?
+            guard CVPixelBufferCreate(kCFAllocatorDefault, w, h, kCVPixelFormatType_32BGRA, attributes as CFDictionary, &buffer) == kCVReturnSuccess,
+                  let buffer else { return nil }
+            let destination = CIRenderDestination(pixelBuffer: buffer)
+            destination.colorSpace = space
+            destination.alphaMode = .premultiplied
+            do {
+                try stillContext.startTask(toClear: destination).waitUntilCompleted()
+                try stillContext.startTask(toRender: image, to: destination).waitUntilCompleted()
+            } catch {
+                return nil
+            }
+            // BGRA buffers hold premultiplied alpha for Core Image, so a transparent PNG stays transparent.
+            return CIImage(cvPixelBuffer: buffer, options: [.colorSpace: space])
         }
     }
 }
