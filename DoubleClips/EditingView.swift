@@ -64,6 +64,11 @@ struct EditingView: View {
     
     // File Importer state
     @State private var showFileImporter = false
+    /// Clip and track files (EditingView+FileExchange.swift): the file waiting to be saved, the open sheet, and what it is for.
+    @State private var jsonExport: JSONExport?
+    @State private var showJSONImporter = false
+    @State private var jsonImportKind: JSONImportKind = .clip
+    @State private var fileExchangeNote: String?
     
     // Canvas paused alert
     @State private var isCanvasPaused: Bool = false
@@ -622,6 +627,7 @@ struct EditingView: View {
                                         onSplit: { splitAtPlayhead() },
                                         onFiles: { openProjectFiles() },
                                         onImport: { showFileImporter = true },
+                                        onImportTrack: { jsonImportKind = .track; showJSONImporter = true },
                                         onPaste: { pasteFromClipboard() },
                                         onVoiceover: { openVoiceover() },
                                         onCaptions: { openTextAi(.captions) },
@@ -651,7 +657,8 @@ struct EditingView: View {
                                         onAllKeyframe: { applyKeyframesToAllClips(selectedOnly: false) },
                                         onRestate: { restateSelectedClip() },
                                         onCaptions: { openTextAi(.captions) },
-                                        onTranslate: { openTextAi(.translate) }
+                                        onTranslate: { openTextAi(.translate) },
+                                        onExport: { exportSelectedClipsFile() }
                                     )
                                 case .track:
                                     TrackToolbarView(
@@ -664,7 +671,9 @@ struct EditingView: View {
                                         onAutoSnap: { autoSnapTrack() },
                                         onCopy: { copySelection() },
                                         onPaste: { pasteFromClipboard() },
-                                        onDuplicate: { duplicateSelectedTrack() }
+                                        onDuplicate: { duplicateSelectedTrack() },
+                                        onImportClip: { jsonImportKind = .clip; showJSONImporter = true },
+                                        onExportTrack: { exportSelectedTrackFile() }
                                     )
                                 case .clips:
                                     ClipsToolbarView(
@@ -683,7 +692,8 @@ struct EditingView: View {
                                         onAllKeyframe: { applyKeyframesToAllClips(selectedOnly: true) },
                                         onRestate: { restateSelectedClips() },
                                         onCaptions: { openTextAi(.captions) },
-                                        onTranslate: { openTextAi(.translate) }
+                                        onTranslate: { openTextAi(.translate) },
+                                        onExport: { exportSelectedClipsFile() }
                                     )
                                 }
                             }
@@ -870,6 +880,8 @@ struct EditingView: View {
         .modifier(JoinDialogs(request: $pendingJoin, notice: $joinNotice) { request, policy in
             finishJoin(request.left, request.right, policy)
         })
+        .modifier(FileExchangeDialogs(export: $jsonExport, showImporter: $showJSONImporter, importKind: jsonImportKind,
+                                      note: $fileExchangeNote) { kind, url in importJSONFile(kind, url) })
         .fileImporter(
             isPresented: $showFileImporter,
             allowedContentTypes: MediaCompat.importTypes,
@@ -2101,6 +2113,54 @@ struct EditingView: View {
         rebuildPreview()
     }
     
+    // MARK: - Clip and track files (see EditingView+FileExchange.swift)
+
+    /// "Export" on the clip toolbar: the selected clip as a JSON file (several clips: a JSON array).
+    private func exportSelectedClipsFile() {
+        let clips = orderedSelectionClips()
+        guard !clips.isEmpty else { return }
+        let data = clips.count == 1 ? prettyJSON(clips[0]) : prettyJSON(clips)
+        guard let data else { fileExchangeNote = L("The clip could not be saved."); return }
+        let name = clips.count == 1 ? safeExportFileName(clips[0].clipName) : "selection"
+        jsonExport = JSONExport(name: "export_clip_" + name, data: data)       // Android's name
+    }
+
+    /// "Export track" on the track toolbar: the selected track as a JSON file.
+    private func exportSelectedTrackFile() {
+        guard let track = selectedTrack else { return }
+        guard let data = prettyJSON(track) else { fileExchangeNote = L("The track could not be saved."); return }
+        jsonExport = JSONExport(name: "export_track_\(track.timelineIndex)", data: data)    // Android's name
+    }
+
+    /// A clip file goes in like a paste (its earliest clip at the playhead, on the selected track); a track file goes right below the
+    /// selected track (or at the end). One undo step each. Their clips name files of the project they came from: a missing file shows
+    /// as missing media.
+    private func importJSONFile(_ kind: JSONImportKind, _ url: URL) {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else { fileExchangeNote = L("The file could not be read."); return }
+        let root = try? JSONSerialization.jsonObject(with: data)
+        let isTrackFile = (root as? [String: Any]).map { $0["clips"] != nil && $0["type"] == nil } ?? false
+        switch kind {
+        case .clip:
+            if isTrackFile { fileExchangeNote = L("This file is a track. Use Import track."); return }
+            var imported: [EditingView.Clip] = []
+            if root is [Any] {
+                imported = (try? JSONDecoder().decode([EditingView.Clip].self, from: data)) ?? []
+            } else if let one = try? JSONDecoder().decode(EditingView.Clip.self, from: data) {
+                imported = [one]
+            }
+            guard !imported.isEmpty else { fileExchangeNote = L("This file is not a clip."); return }
+            pasteClips(imported)
+        case .track:
+            guard isTrackFile, let track = try? JSONDecoder().decode(EditingView.Track.self, from: data) else {
+                fileExchangeNote = L("This file is not a track.")
+                return
+            }
+            insertTrackCopy(track)
+        }
+    }
+
     // MARK: - Default / Track Toolbar Actions
     
     /// "Cut" on the Default toolbar and "Cut" on the Track toolbar both call this — Android
@@ -2976,14 +3036,13 @@ private struct TimelineRulerView: View {
 // MARK: - Toolbar Views
 
 /// Default toolbar — view_toolbar_default.xml
-/// Android buttons: addTrackButton, splitMediaButton, projectFilesViewerButton, importTrackButton.
-/// Files/Import stay no-ops here — they open screens (Project Files viewer, track import)
-/// that are a separate piece of work from clip editing.
+/// Android buttons: addTrackButton, splitMediaButton, projectFilesViewerButton, importTrackButton ("Import track": a track file).
 private struct DefaultToolbarView: View {
     var onAddTrack: () -> Void = {}
     var onSplit: () -> Void = {}
     var onFiles: () -> Void = {}
     var onImport: () -> Void = {}
+    var onImportTrack: () -> Void = {}
     var onPaste: () -> Void = {}
     var onVoiceover: () -> Void = {}
     var onCaptions: () -> Void = {}
@@ -2995,6 +3054,7 @@ private struct DefaultToolbarView: View {
                 // off the screen on a narrow phone).
                 ToolbarButton(icon: "folder", label: "Files") { onFiles() }
                 ToolbarButton(icon: "square.and.arrow.down", label: "Import") { onImport() }
+                ToolbarButton(icon: "tray.and.arrow.down", label: "Import track") { onImportTrack() }
                 ToolbarButton(icon: "rectangle.stack.badge.plus", label: "Add Track") { onAddTrack() }
                 ToolbarButton(icon: "scissors", label: "Cut") { onSplit() }
                 ToolbarButton(icon: "doc.on.clipboard", label: "Paste") { onPaste() }
@@ -3008,8 +3068,7 @@ private struct DefaultToolbarView: View {
 }
 
 /// Clip toolbar — view_toolbar_clip.xml
-/// Buttons: Delete, Split, Clone, Edit, Keyframe, SelectMultiple, AllKeyframe, Restate, Export.
-/// Export stays a no-op — clip export is separate work.
+/// Buttons: Delete, Split, Clone, Edit, Keyframe, SelectMultiple, AllKeyframe, Restate, Export (the clip as a JSON file).
 private struct ClipToolbarView: View {
     var onDelete: () -> Void = {}
     var onSplit: () -> Void = {}
@@ -3036,6 +3095,7 @@ private struct ClipToolbarView: View {
     var onRestate: () -> Void = {}
     var onCaptions: () -> Void = {}
     var onTranslate: () -> Void = {}
+    var onExport: () -> Void = {}
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
@@ -3061,7 +3121,7 @@ private struct ClipToolbarView: View {
                 ToolbarButton(icon: "arrow.counterclockwise", label: "Restate") { onRestate() }
                 ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }
                 ToolbarButton(icon: "character.bubble", label: "Translate") { onTranslate() }
-                ToolbarButton(icon: "square.and.arrow.up", label: "Export") {}
+                ToolbarButton(icon: "square.and.arrow.up", label: "Export") { onExport() }
             }
             .padding(.horizontal, 4)
         }
@@ -3070,8 +3130,7 @@ private struct ClipToolbarView: View {
 
 /// Track toolbar — view_toolbar_track.xml
 /// Android buttons: addMediaButton, deleteTrackButton, splitMediaButton, addTextButton,
-/// addEffectButton, selectAllButton, autoSnapButton, importClipButton, exportTrackButton.
-/// Import/Export clip stay no-ops here.
+/// addEffectButton, selectAllButton, autoSnapButton, importClipButton, exportTrackButton (a clip file in, the track as a file out).
 private struct TrackToolbarView: View {
     var onAddMedia: () -> Void
     var onDeleteTrack: () -> Void = {}
@@ -3083,6 +3142,8 @@ private struct TrackToolbarView: View {
     var onCopy: () -> Void = {}
     var onPaste: () -> Void = {}
     var onDuplicate: () -> Void = {}
+    var onImportClip: () -> Void = {}
+    var onExportTrack: () -> Void = {}
     
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -3097,6 +3158,8 @@ private struct TrackToolbarView: View {
                 ToolbarButton(icon: "square.on.square", label: "Copy") { onCopy() }
                 ToolbarButton(icon: "doc.on.clipboard", label: "Paste") { onPaste() }
                 ToolbarButton(icon: "plus.square.on.square", label: "Duplicate") { onDuplicate() }
+                ToolbarButton(icon: "square.and.arrow.down.on.square", label: "Import clip") { onImportClip() }
+                ToolbarButton(icon: "square.and.arrow.up.on.square", label: "Export track") { onExportTrack() }
             }
             .padding(.horizontal, 4)
         }
@@ -3125,6 +3188,7 @@ private struct ClipsToolbarView: View {
     var onRestate: () -> Void = {}
     var onCaptions: () -> Void = {}
     var onTranslate: () -> Void = {}
+    var onExport: () -> Void = {}
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
@@ -3140,6 +3204,7 @@ private struct ClipsToolbarView: View {
                 ToolbarButton(icon: "arrow.counterclockwise", label: "Restate") { onRestate() }
                 ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }
                 ToolbarButton(icon: "character.bubble", label: "Translate") { onTranslate() }
+                ToolbarButton(icon: "square.and.arrow.up", label: "Export") { onExport() }
                 ToolbarButton(icon: "checkmark.circle", label: "Done") { onMultiToggle() }
             }
             .padding(.horizontal, 4)

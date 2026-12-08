@@ -994,3 +994,12 @@
 "Off" = "Tắt";
 "Removes the project's sound picked up while recording a voiceover, or background noise; Enhance voice does it more strongly and evens out the level." = "Loại bỏ âm thanh dự án lọt vào khi ghi âm lồng tiếng hoặc tiếng ồn nền; Cải thiện giọng nói làm mạnh hơn và cân bằng âm lượng.";
 "The cleaned copy is made in the background; until it is ready the original plays. Off plays the original again." = "Bản đã làm sạch được tạo ở chế độ nền; trong lúc chờ, bản gốc được phát. Chọn Tắt để phát lại bản gốc.";
+"Import track" = "Nhập track";
+"Export track" = "Xuất track";
+"Import clip" = "Nhập clip";
+"The clip could not be saved." = "Không lưu được clip.";
+"The track could not be saved." = "Không lưu được track.";
+"The file could not be read." = "Không đọc được tệp này.";
+"This file is a track. Use Import track." = "Tệp này là một track. Hãy dùng Nhập track.";
+"This file is not a clip." = "Tệp này không phải là clip.";
+"This file is not a track." = "Tệp này không phải là track.";
