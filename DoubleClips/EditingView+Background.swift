@@ -134,6 +134,7 @@ extension EditingView {
         let onChanged: () -> Void
         @ObservedObject private var state = ChromaEditState.shared
         @State private var drag = ChromaDragState()
+        @State private var showBrush = false
         
         private var localTime: Float { min(max(playhead - clip.startTime, 0), clip.duration) }
         private var playheadInsideClip: Bool {
@@ -206,6 +207,34 @@ extension EditingView {
                         .tint(Color.mdPrimary)
                 }
                 note(SubjectCutout.isAvailable ? L("Cuts the subject (a person, an animal or an object) out of the picture. Works on the device; nothing is downloaded.") : L("Remove Background needs iOS 17 or later."))
+                if clip.removeBackground {
+                    edgeSlider(L("Feather"), range: 0...100, value: clip.removeBackgroundFeather) { clip.removeBackgroundFeather = $0 }
+                    edgeSlider(L("Edge"), range: -100...100, value: clip.removeBackgroundShift) { clip.removeBackgroundShift = $0 }
+                    edgeSlider(L("Sharpness"), range: 0...100, value: clip.removeBackgroundSharpness) { clip.removeBackgroundSharpness = $0 }
+                    Button { showBrush = true } label: {
+                        Label(L("Brush…"), systemImage: "paintbrush.pointed")
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(maxWidth: .infinity).padding(.vertical, 8)
+                            .background(Color.white.opacity(0.1)).cornerRadius(8)
+                    }
+                    .buttonStyle(.plain).foregroundColor(.white)
+                    note(L("Paint red where the picture must go and green where it must stay. For a video the strokes hold for every frame."))
+                }
+            }
+            .sheet(isPresented: $showBrush) {
+                BackgroundBrushSheet(clip: clip, projectPath: projectPath, localTime: localTime, onSaved: { onChanged() })
+            }
+        }
+        
+        /// One Edge slider: dragging only moves the number, letting go is ONE undo step (and rebuilds the preview).
+        private func edgeSlider(_ title: String, range: ClosedRange<Float>, value: Float, set: @escaping (Float) -> Void) -> some View {
+            EdgeSliderRow(title: title, range: range, value: value) { old, new in
+                let target = clip
+                commandManager.execute(GenericCommand(
+                    description: "Remove Background \(title): \(clip.clipName)",
+                    undo: { set(old); target.objectWillChange.send(); onChanged() },
+                    redo: { set(new); target.objectWillChange.send(); onChanged() }
+                ))
             }
         }
         
@@ -495,6 +524,34 @@ extension EditingView {
                 redo: { target.chromaKeys = after.keys; target.keyframes = after.keyframes; changed() }
             ))
             state.tick += 1
+        }
+    }
+}
+
+extension EditingView {
+    /// A labelled slider that reports (old, new) once, when it is let go.
+    struct EdgeSliderRow: View {
+        let title: String
+        let range: ClosedRange<Float>
+        let value: Float
+        let onCommit: (Float, Float) -> Void
+        @State private var shown: Float = 0
+        @State private var started: Float?
+        
+        var body: some View {
+            HStack(spacing: 8) {
+                Text(title).font(.system(size: 12)).foregroundColor(.white.opacity(0.6)).frame(width: 64, alignment: .leading)
+                Slider(value: Binding(get: { shown }, set: { shown = $0.rounded() }), in: range) { editing in
+                    if editing { started = value }
+                    else if let old = started {
+                        started = nil
+                        if abs(shown - old) >= 0.5 { onCommit(old, shown) }
+                    }
+                }
+                Text("\(Int(shown))").font(.system(size: 12)).foregroundColor(.white.opacity(0.8)).frame(width: 34, alignment: .trailing)
+            }
+            .onAppear { shown = value }
+            .onChange(of: value) { newValue in if started == nil { shown = newValue } }
         }
     }
 }
