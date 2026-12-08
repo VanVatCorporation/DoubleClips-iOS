@@ -149,63 +149,7 @@ struct EditingView: View {
                 ZStack {
                     Color.black // Video canvas background
                     
-                    // ── Video Preview Area ─────────────────────────────────
-                    ZStack {
-                        // Native AVPlayer Renderer
-                        if engine.player.currentItem != nil {
-                            VideoPlayer(player: engine.player)
-                                .disabled(true) // Hide native controls
-                        } else {
-                            VStack(spacing: 12) {
-                                Image(systemName: "film.stack")
-                                    .font(.system(size: 56))
-                                    .foregroundColor(.white.opacity(0.3))
-                                Text("Add media to begin")
-                                    .font(.system(size: 16))
-                                    .foregroundColor(.white.opacity(0.4))
-                            }
-                        }
-                        
-                        // Paused canvas alert (android:id="pausedCanvasAlertPanel")
-                        if isCanvasPaused {
-                            ZStack {
-                                Color.gray.opacity(0.85)
-                                VStack(spacing: 12) {
-                                    Text("Canvas was paused to save resource.")
-                                        .font(.system(size: 15))
-                                        .foregroundColor(.white)
-                                        .multilineTextAlignment(.center)
-                                    Button("Resume") {
-                                        isCanvasPaused = false
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                }
-                                .padding()
-                            }
-                        }
-                    }
-                    // On-canvas move / pinch / twist + selection box (Android: ClipRenderer gestures)
-                    .overlay(
-                        Group {
-                            if engine.player.currentItem != nil {
-                                PreviewInteractionLayer(
-                                    timeline: timeline,
-                                    selectedClipID: selectedClipID,
-                                    playhead: Float(engine.currentTime),
-                                    settings: engine.settings,
-                                    commandManager: commandManager,
-                                    session: previewSession,
-                                    onSelect: { selectingClip($0) },
-                                    onLiveChange: { engine.refreshFrame() },
-                                    onChanged: { rebuildPreview() }
-                                )
-                            }
-                        }
-                    )
-                    // CapCut's "Applying 1 feature..." badge and the green "applied" message (EditingView+Reverse.swift)
-                    .overlay(alignment: .topLeading) { ProcessingBadge().padding(10) }
-                    
-                    VStack {
+                    VStack(spacing: 0) {
                         if !isPreview {
                             // ── Top Bar (50dp) ─────────────────────────────────
                             // android:id="top_bar" height=50dp
@@ -252,7 +196,64 @@ struct EditingView: View {
                             .background(Color.black.opacity(0.5))
                         }
                         
-                        Spacer()
+                        // ── Video Preview Area ─────────────────────────────────
+                        ZStack {
+                            // Native AVPlayer Renderer
+                            if engine.player.currentItem != nil {
+                                VideoPlayer(player: engine.player)
+                                    .disabled(true) // Hide native controls
+                            } else {
+                                VStack(spacing: 12) {
+                                    Image(systemName: "film.stack")
+                                        .font(.system(size: 56))
+                                        .foregroundColor(.white.opacity(0.3))
+                                    Text("Add media to begin")
+                                        .font(.system(size: 16))
+                                        .foregroundColor(.white.opacity(0.4))
+                                }
+                            }
+                        
+                            // Paused canvas alert (android:id="pausedCanvasAlertPanel")
+                            if isCanvasPaused {
+                                ZStack {
+                                    Color.gray.opacity(0.85)
+                                    VStack(spacing: 12) {
+                                        Text("Canvas was paused to save resource.")
+                                            .font(.system(size: 15))
+                                            .foregroundColor(.white)
+                                            .multilineTextAlignment(.center)
+                                        Button("Resume") {
+                                            isCanvasPaused = false
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                    }
+                                    .padding()
+                                }
+                            }
+                        }
+                        // The canvas gets the room BETWEEN the bars: drawn under them, a tall (portrait) video ran under the
+                        // title bar and the play controls. Sized before the overlays, so the move / pinch layer maps onto the same area.
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        // On-canvas move / pinch / twist + selection box (Android: ClipRenderer gestures)
+                        .overlay(
+                            Group {
+                                if engine.player.currentItem != nil {
+                                    PreviewInteractionLayer(
+                                        timeline: timeline,
+                                        selectedClipID: selectedClipID,
+                                        playhead: Float(engine.currentTime),
+                                        settings: engine.settings,
+                                        commandManager: commandManager,
+                                        session: previewSession,
+                                        onSelect: { selectingClip($0) },
+                                        onLiveChange: { engine.refreshFrame() },
+                                        onChanged: { rebuildPreview() }
+                                    )
+                                }
+                            }
+                        )
+                        // CapCut's "Applying 1 feature..." badge and the green "applied" message (EditingView+Reverse.swift)
+                        .overlay(alignment: .topLeading) { ProcessingBadge().padding(10) }
                         
                         if !isPreview {
                             // ── Controller Bar (40dp) ──────────────────────────
