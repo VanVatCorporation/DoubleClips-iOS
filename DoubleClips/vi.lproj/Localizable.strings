@@ -1003,3 +1003,8 @@
 "This file is a track. Use Import track." = "Tệp này là một track. Hãy dùng Nhập track.";
 "This file is not a clip." = "Tệp này không phải là clip.";
 "This file is not a track." = "Tệp này không phải là track.";
+"Feedback" = "Phản hồi";
+"Report on GitHub" = "Báo lỗi trên GitHub";
+"Send an email" = "Gửi email";
+"DoubleClips feedback" = "Phản hồi về DoubleClips";
+"No mail app is set up on this device. The addresses were copied." = "Thiết bị này chưa cài ứng dụng thư. Đã sao chép các địa chỉ email.";
