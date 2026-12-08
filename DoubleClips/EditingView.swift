@@ -64,6 +64,7 @@ struct EditingView: View {
     
     // File Importer state
     @State private var showFileImporter = false
+    @State private var showMediaSource = false            // "Photos & Videos or Files?" for the Import / Add media buttons
     /// Clip and track files (EditingView+FileExchange.swift): the file waiting to be saved, the open sheet, and what it is for.
     @State private var jsonExport: JSONExport?
     @State private var showJSONImporter = false
@@ -626,7 +627,7 @@ struct EditingView: View {
                                         onAddTrack: { addTrack() },
                                         onSplit: { splitAtPlayhead() },
                                         onFiles: { openProjectFiles() },
-                                        onImport: { showFileImporter = true },
+                                        onImport: { showMediaSource = true },
                                         onImportTrack: { jsonImportKind = .track; showJSONImporter = true },
                                         onPaste: { pasteFromClipboard() },
                                         onVoiceover: { openVoiceover() },
@@ -662,7 +663,7 @@ struct EditingView: View {
                                     )
                                 case .track:
                                     TrackToolbarView(
-                                        onAddMedia: { showFileImporter = true },
+                                        onAddMedia: { showMediaSource = true },
                                         onDeleteTrack: { deleteSelectedTrack() },
                                         onSplit: { splitAtPlayhead() },
                                         onAddText: { addTextClip() },
@@ -889,6 +890,9 @@ struct EditingView: View {
         ) { result in
             handleFileImport(result)
         }
+        .mediaSourceChooser(isPresented: $showMediaSource,
+                            onFiles: { showFileImporter = true },
+                            onPhotos: { result in handleFileImport(result) })
     }
     
     // MARK: - Activity Lifecycle Mimic (onCreate flow)
