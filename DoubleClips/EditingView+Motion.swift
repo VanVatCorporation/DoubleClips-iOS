@@ -334,6 +334,10 @@ final class MotionFlowEngine {
         let width = CVPixelBufferGetWidth(a), height = CVPixelBufferGetHeight(a)
         guard width > 0, height > 0, CVPixelBufferGetWidth(b) == width, CVPixelBufferGetHeight(b) == height,
               let state = state(for: clipID, width: width, height: height) else { return plain() }
+        // The decoder now hands over its own YUV frames (see ClipCompositor.sourcePixelBufferAttributes); the flow works on BGRA.
+        // Converted here on the GPU, only for clips with optical flow / motion blur. The colour tags stay those of `a`.
+        guard let a = bgra(a, slot: 0, width: width, height: height),
+              let b = bgra(b, slot: 1, width: width, height: height) else { return plain() }
 
         // The made picture must carry the SAME colour tags as the decoded frames (primaries, transfer function, matrix, profile): Core
         // Image converts a tagged buffer and an untagged one differently, so without this the made frames and the plain ones (alpha
@@ -396,6 +400,41 @@ final class MotionFlowEngine {
             return plain()
         }
         return .picture(CIImage(cvPixelBuffer: state.outBuffer))
+    }
+
+    // MARK: YUV -> BGRA (only for the frames the flow reads)
+
+    private lazy var convertContext = CIContext(mtlDevice: device, options: [.cacheIntermediates: false])
+    private var converted: [CVPixelBuffer?] = [nil, nil]
+
+    /// `buffer` itself when it is BGRA already, else the same picture drawn into a reused BGRA buffer, in the colour space its own tags
+    /// say (so the made frames and the plain ones keep matching, see copyColorTags).
+    private func bgra(_ buffer: CVPixelBuffer, slot: Int, width: Int, height: Int) -> CVPixelBuffer? {
+        if CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA { return buffer }
+        if let existing = converted[slot], CVPixelBufferGetWidth(existing) != width || CVPixelBufferGetHeight(existing) != height {
+            converted[slot] = nil
+        }
+        if converted[slot] == nil {
+            let attributes: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+                                             kCVPixelBufferMetalCompatibilityKey as String: true]
+            var made: CVPixelBuffer?
+            guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, attributes as CFDictionary, &made) == kCVReturnSuccess
+            else { return nil }
+            converted[slot] = made
+        }
+        guard let target = converted[slot] else { return nil }
+        Self.copyColorTags(from: buffer, to: target)
+        var space = CGColorSpace(name: CGColorSpace.sRGB)!
+        if let tags = CVBufferCopyAttachments(buffer, .shouldPropagate),
+           let tagged = CVImageBufferCreateColorSpaceFromAttachments(tags)?.takeRetainedValue() {
+            space = tagged
+        }
+        let destination = CIRenderDestination(pixelBuffer: target)
+        destination.colorSpace = space
+        // Finished before returning: the scene-cut check reads these pixels on the CPU right after.
+        do { try convertContext.startTask(toRender: CIImage(cvPixelBuffer: buffer), to: destination).waitUntilCompleted() }
+        catch { return nil }
+        return target
     }
 
     private static let colorKeys: [CFString] = [kCVImageBufferColorPrimariesKey, kCVImageBufferTransferFunctionKey,

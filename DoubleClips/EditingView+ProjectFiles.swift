@@ -229,6 +229,25 @@ extension EditingView {
             .overlay { busyView }
             .transition(.move(edge: .bottom))
             .onAppear { model.reload() }
+            .modifier(PickerPresentations(panel: self))
+            .modifier(DialogPresentations(panel: self, counts: counts))
+        }
+
+        // The presentations, in two modifiers of their own: one long modifier chain in `body` was more than the Swift type checker
+        // could solve in reasonable time.
+        private struct PickerPresentations: ViewModifier {
+            let panel: ProjectFilesPanel
+            func body(content: Content) -> some View { panel.pickerPresentations(content) }
+        }
+        
+        private struct DialogPresentations: ViewModifier {
+            let panel: ProjectFilesPanel
+            let counts: [String: Int]
+            func body(content: Content) -> some View { panel.dialogPresentations(content, counts: counts) }
+        }
+        
+        fileprivate func pickerPresentations<V: View>(_ view: V) -> some View {
+            view
             // Each presentation sits on its own host view: SwiftUI only reliably presents one
             // sheet / alert / dialog per view.
             .background(Color.clear.fileImporter(
@@ -264,6 +283,18 @@ extension EditingView {
             .background(Color.clear.sheet(item: $moveTarget) { item in
                 MoveToFolderSheet(item: item, folders: model.folders) { folder in moveFile(item, to: folder) }
             })
+        }
+        
+        private var messageShown: Binding<Bool> {
+            Binding(get: { message != nil }, set: { if !$0 { message = nil } })
+        }
+        
+        private var deleteShown: Binding<Bool> {
+            Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })
+        }
+        
+        fileprivate func dialogPresentations<V: View>(_ view: V, counts: [String: Int]) -> some View {
+            view
             .background(Color.clear.alert("Rename file", isPresented: $showRename) {
                 TextField("Name", text: $renameText)
                 Button("Cancel", role: .cancel) { }
@@ -271,15 +302,13 @@ extension EditingView {
             } message: {
                 Text("The extension stays the same.")
             })
-            .background(Color.clear.alert("Project Files", isPresented: Binding(
-                get: { message != nil }, set: { if !$0 { message = nil } })
-            ) {
+            .background(Color.clear.alert("Project Files", isPresented: messageShown) {
                 Button("OK", role: .cancel) { }
             } message: {
                 Text(L(message ?? ""))
             })
             .background(Color.clear.confirmationDialog(
-                deleteTitle, isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                deleteTitle, isPresented: deleteShown,
                 titleVisibility: .visible
             ) {
                 Button("Delete", role: .destructive) { confirmDelete() }
@@ -462,6 +491,14 @@ extension EditingView {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         
+        private func sizeLine(_ item: ProjectFileItem) -> String {
+            item.isLost ? L("Media not found") : ByteCountFormatter.string(fromByteCount: item.bytes, countStyle: .binary)
+        }
+        
+        private func sizeColor(_ item: ProjectFileItem) -> Color {
+            item.isLost ? Color.red.opacity(0.85) : Color.white.opacity(0.5)
+        }
+        
         private func card(_ item: ProjectFileItem, used: Int) -> some View {
             VStack(alignment: .leading, spacing: 3) {
                 ProjectFileThumbnail(item: item)
@@ -502,9 +539,9 @@ extension EditingView {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 // Media that is only a pointer, whose file is gone or changed: says so (Link media brings it back).
-                Text(item.isLost ? L("Media not found") : ByteCountFormatter.string(fromByteCount: item.bytes, countStyle: .binary))
+                Text(verbatim: sizeLine(item))
                     .font(.system(size: 9))
-                    .foregroundColor(item.isLost ? Color.red.opacity(0.85) : .white.opacity(0.5))
+                    .foregroundColor(sizeColor(item))
             }
             .contentShape(Rectangle())
             .onTapGesture { addToTimeline(item) }
