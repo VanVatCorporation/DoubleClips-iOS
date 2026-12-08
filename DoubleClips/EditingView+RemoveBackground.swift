@@ -52,6 +52,8 @@ extension EditingView {
         
         /// A still picture with its background transparent (the model runs once per file; the edge and strokes are applied every time).
         static func cutStill(_ image: CIImage, key: String, edge: CutoutEdge, strokes: CIImage?) -> CIImage {
+            // Brush strokes mean the manual cut-out: no subject lifting, everything is kept except what the strokes erase
+            if strokes != nil { return apply(nil, to: image, edge: edge, strokes: strokes) }
             lock.lock()
             let known = stillMasks[key]
             lock.unlock()
@@ -69,6 +71,7 @@ extension EditingView {
         
         /// One frame of a video clip with its background transparent. `localTime` is the time inside the clip, in seconds.
         static func cutFrame(_ image: CIImage, clipID: UUID, localTime: Float, edge: CutoutEdge, strokes: CIImage?) -> CIImage {
+            if strokes != nil { return apply(nil, to: image, edge: edge, strokes: strokes) } // manual: the brush alone, no model
             let bucket = Int((max(0, localTime) * videoFPS).rounded(.down))
             lock.lock()
             let known = frameMasks[clipID]

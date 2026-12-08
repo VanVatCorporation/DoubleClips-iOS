@@ -136,6 +136,7 @@ extension EditingView {
         @State private var drag = ChromaDragState()
         @State private var showBrush = false
         @State private var strokesBefore: Data?
+        @State private var removeBefore = false
         
         private var localTime: Float { min(max(playhead - clip.startTime, 0), clip.duration) }
         private var playheadInsideClip: Bool {
@@ -198,32 +199,50 @@ extension EditingView {
         
         // MARK: Remove Background
         
+        /// The brush's file exists: the cut-out is the manual one (no subject lifting).
+        private var hasStrokes: Bool {
+            FileManager.default.fileExists(atPath: CutoutStrokes.url(projectPath: projectPath, clipName: clip.clipName).path)
+        }
+        
         private var removeBackgroundRow: some View {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(L("Remove Background")).font(.system(size: 14, weight: .semibold)).foregroundColor(.white)
-                    Spacer()
-                    Toggle("", isOn: Binding(get: { clip.removeBackground }, set: { setRemoveBackground($0) }))
-                        .labelsHidden()
-                        .tint(Color.mdPrimary)
+            VStack(alignment: .leading, spacing: 10) {
+                // Auto: Apple's subject lifting. Exclusive with the brush below: turning it on drops the strokes.
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(L("Auto Remove Background")).font(.system(size: 14, weight: .semibold)).foregroundColor(.white)
+                        Spacer()
+                        Toggle("", isOn: Binding(get: { clip.removeBackground && !hasStrokes }, set: { setAutoRemoveBackground($0) }))
+                            .labelsHidden()
+                            .tint(Color.mdPrimary)
+                    }
+                    note(SubjectCutout.isAvailable ? L("Cuts the subject (a person, an animal or an object) out of the picture. Works on the device; nothing is downloaded.") : L("Remove Background needs iOS 17 or later."))
                 }
-                note(SubjectCutout.isAvailable ? L("Cuts the subject (a person, an animal or an object) out of the picture. Works on the device; nothing is downloaded.") : L("Remove Background needs iOS 17 or later."))
+                
+                // Manual: the brush on its own. Applying strokes turns Auto off.
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(L("Manual Remove Background")).font(.system(size: 14, weight: .semibold)).foregroundColor(.white)
+                        Spacer()
+                        Button {
+                            // the state as it is now: what one undo step puts back
+                            strokesBefore = try? Data(contentsOf: CutoutStrokes.url(projectPath: projectPath, clipName: clip.clipName))
+                            removeBefore = clip.removeBackground
+                            showBrush = true
+                        } label: {
+                            Label(L("Brush…"), systemImage: "paintbrush.pointed")
+                                .font(.system(size: 13, weight: .semibold))
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .background(Color.white.opacity(0.1)).cornerRadius(8)
+                        }
+                        .buttonStyle(.plain).foregroundColor(.white)
+                    }
+                    note(L("Paint red where the picture must go and green where it must stay. For a video the strokes hold for every frame. Using the brush replaces Auto Remove Background, and the other way round."))
+                }
+                
                 if clip.removeBackground {
                     edgeSlider(L("Feather"), range: 0...100, value: clip.removeBackgroundFeather) { clip.removeBackgroundFeather = $0 }
                     edgeSlider(L("Edge"), range: -100...100, value: clip.removeBackgroundShift) { clip.removeBackgroundShift = $0 }
                     edgeSlider(L("Sharpness"), range: 0...100, value: clip.removeBackgroundSharpness) { clip.removeBackgroundSharpness = $0 }
-                    Button {
-                        // the strokes as they are now: what one undo step puts back
-                        strokesBefore = try? Data(contentsOf: CutoutStrokes.url(projectPath: projectPath, clipName: clip.clipName))
-                        showBrush = true
-                    } label: {
-                        Label(L("Brush…"), systemImage: "paintbrush.pointed")
-                            .font(.system(size: 13, weight: .semibold))
-                            .frame(maxWidth: .infinity).padding(.vertical, 8)
-                            .background(Color.white.opacity(0.1)).cornerRadius(8)
-                    }
-                    .buttonStyle(.plain).foregroundColor(.white)
-                    note(L("Paint red where the picture must go and green where it must stay. For a video the strokes hold for every frame."))
                 }
             }
             .sheet(isPresented: $showBrush) {
@@ -231,25 +250,44 @@ extension EditingView {
             }
         }
         
-        /// The sheet has written (or deleted) the strokes file: the change becomes ONE undo step holding the file's old and new bytes.
+        private func putStrokes(_ data: Data?) {
+            let url = CutoutStrokes.url(projectPath: projectPath, clipName: clip.clipName)
+            if let data {
+                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? data.write(to: url, options: .atomic)
+            } else {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+        
+        /// The sheet has written (or deleted) the strokes file: ONE undo step. Strokes in: the manual cut-out replaces the automatic
+        /// one; all cleared: nothing is cut out any more.
         private func brushSaved() {
             let url = CutoutStrokes.url(projectPath: projectPath, clipName: clip.clipName)
             let before = strokesBefore
+            let removeWas = removeBefore
             let after = try? Data(contentsOf: url)
             strokesBefore = after
-            func put(_ data: Data?) {
-                if let data {
-                    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try? data.write(to: url, options: .atomic)
-                } else {
-                    try? FileManager.default.removeItem(at: url)
-                }
-            }
+            removeBefore = after != nil
             let target = clip
             commandManager.execute(GenericCommand(
-                description: "Remove Background brush: \(clip.clipName)",
-                undo: { put(before); target.objectWillChange.send(); onChanged() },
-                redo: { put(after); target.objectWillChange.send(); onChanged() }
+                description: "Manual Remove Background: \(clip.clipName)",
+                undo: { putStrokes(before); target.removeBackground = removeWas; target.objectWillChange.send(); onChanged() },
+                redo: { putStrokes(after); target.removeBackground = after != nil; target.objectWillChange.send(); onChanged() }
+            ))
+        }
+        
+        /// The Auto switch: on = the subject lifting (the brush work is dropped), off = nothing is cut out.
+        private func setAutoRemoveBackground(_ on: Bool) {
+            let removeWas = clip.removeBackground
+            let strokesWas = try? Data(contentsOf: CutoutStrokes.url(projectPath: projectPath, clipName: clip.clipName))
+            let wasAuto = removeWas && strokesWas == nil
+            guard on != wasAuto else { return }
+            let target = clip
+            commandManager.execute(GenericCommand(
+                description: "Auto Remove Background: \(clip.clipName)",
+                undo: { putStrokes(strokesWas); target.removeBackground = removeWas; target.objectWillChange.send(); onChanged() },
+                redo: { putStrokes(nil); target.removeBackground = on; target.objectWillChange.send(); onChanged() }
             ))
         }
         
@@ -263,17 +301,6 @@ extension EditingView {
                     redo: { set(new); target.objectWillChange.send(); onChanged() }
                 ))
             }
-        }
-        
-        private func setRemoveBackground(_ on: Bool) {
-            let old = clip.removeBackground
-            guard old != on else { return }
-            let target = clip
-            commandManager.execute(GenericCommand(
-                description: "Remove Background: \(clip.clipName)",
-                undo: { target.removeBackground = old; onChanged() },
-                redo: { target.removeBackground = on; onChanged() }
-            ))
         }
         
         // MARK: One key
