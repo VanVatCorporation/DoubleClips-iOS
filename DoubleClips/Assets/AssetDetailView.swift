@@ -21,6 +21,7 @@ struct AssetDetailView: View {
     var onBlocked: () -> Void = {}
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @StateObject private var download = AssetDownload()
     @State private var showSignIn = false
     @State private var showProjects = false
@@ -38,65 +39,34 @@ struct AssetDetailView: View {
     @State private var previewingEntryID: String?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let previewing {
-                    AssetPreviewPane(target: previewing) { self.previewing = nil; previewingEntryID = nil }
+        // A folder asset keeps its preview PINNED above (phone) or beside (iPad) the file list, so a file can be tried without swiping
+        // back up to the player. Every other asset scrolls as one page.
+        Group {
+            if asset.kindValue == .folder {
+                if sizeClass == .regular {
+                    HStack(alignment: .top, spacing: 0) {
+                        previewArea(heightCap: 0.6)
+                            .padding(16)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        ScrollView { detailsColumn.padding(16) }
+                            .frame(maxWidth: .infinity)
+                    }
                 } else {
-                    AssetCoverView(url: asset.previewUrl, kind: asset.kindValue)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                        .overlay {
-                            // a video or an audio file can be played right here, with controls
-                            if asset.kindValue == .video || asset.kindValue == .audio {
-                                Button { startPreview { try AssetsClient.shared.previewTarget(for: asset) } } label: {
-                                    Image(systemName: "play.circle.fill").font(.system(size: 54)).foregroundColor(.white)
-                                        .shadow(radius: 6)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                }
-
-                Text(asset.title).font(.system(size: 22, weight: .bold))
-
-                HStack(spacing: 14) {
-                    Label(asset.kindValue.singular, systemImage: asset.kindValue.icon)
-                    if asset.kindValue == .folder {
-                        Label(folderSummary ?? "…", systemImage: "doc.on.doc")
-                    } else {
-                        Label(ByteCountFormatter.string(fromByteCount: asset.size, countStyle: .file), systemImage: "doc")
-                    }
-                    Label("\(asset.downloads)", systemImage: "arrow.down.circle")
-                }
-                .font(.system(size: 12)).foregroundColor(.secondary)
-
-                if let owner = asset.ownerName {
-                    Label(owner, systemImage: "person.circle").font(.system(size: 14, weight: .medium))
-                }
-                if !asset.tags.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack { ForEach(asset.tags, id: \.self) { tag in
-                            Text("#\(tag)").font(.system(size: 12))
-                                .padding(.horizontal, 10).padding(.vertical, 5)
-                                .background(Color.mdSurfaceContainerHigh).clipShape(Capsule())
-                        } }
+                    VStack(spacing: 0) {
+                        previewArea(heightCap: 0.34)
+                            .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 8)
+                        ScrollView { detailsColumn.padding(16) }
                     }
                 }
-                if let text = asset.description, !text.isEmpty {
-                    Text(text).font(.system(size: 14)).foregroundColor(.secondary)
-                }
-
-                if let folderTree {
-                    FolderTreeView(tree: folderTree, selectedID: previewingEntryID) { entry in
-                        startPreview(entryID: entry.id) { try AssetsClient.shared.previewTarget(for: asset, entry: entry) }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        previewArea(heightCap: 0.6)
+                        detailsColumn
                     }
+                    .padding(16)
                 }
-
-                actions
-                Text("Posted by a member of the community. Only use what you have the right to use; report anything that shouldn't be here.")
-                    .font(.system(size: 11)).foregroundColor(.secondary)
             }
-            .padding(16)
         }
         .navigationTitle(asset.kindValue.singular)
         .navigationBarTitleDisplayMode(.inline)
@@ -143,6 +113,73 @@ struct AssetDetailView: View {
                 dismiss()
             }
         } message: { Text("Their assets won't show in the Assets tab on this phone.") }
+    }
+
+    // MARK: the two parts of the page
+
+    /// The player or image being previewed, or the cover picture (with a play button for a video or audio asset).
+    @ViewBuilder private func previewArea(heightCap: CGFloat) -> some View {
+        if let previewing {
+            AssetPreviewPane(target: previewing, heightCap: heightCap) { self.previewing = nil; previewingEntryID = nil }
+        } else {
+            AssetCoverView(url: asset.previewUrl, kind: asset.kindValue, heightCap: heightCap)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay {
+                    // a video or an audio file can be played right here, with controls
+                    if asset.kindValue == .video || asset.kindValue == .audio {
+                        Button { startPreview { try AssetsClient.shared.previewTarget(for: asset) } } label: {
+                            Image(systemName: "play.circle.fill").font(.system(size: 54)).foregroundColor(.white)
+                                .shadow(radius: 6)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+        }
+    }
+
+    /// Title, details, the folder's tree and the actions.
+    private var detailsColumn: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(asset.title).font(.system(size: 22, weight: .bold))
+
+            HStack(spacing: 14) {
+                Label(asset.kindValue.singular, systemImage: asset.kindValue.icon)
+                if asset.kindValue == .folder {
+                    Label(folderSummary ?? "…", systemImage: "doc.on.doc")
+                } else {
+                    Label(ByteCountFormatter.string(fromByteCount: asset.size, countStyle: .file), systemImage: "doc")
+                }
+                Label("\(asset.downloads)", systemImage: "arrow.down.circle")
+            }
+            .font(.system(size: 12)).foregroundColor(.secondary)
+
+            if let owner = asset.ownerName {
+                Label(owner, systemImage: "person.circle").font(.system(size: 14, weight: .medium))
+            }
+            if !asset.tags.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack { ForEach(asset.tags, id: \.self) { tag in
+                        Text("#\(tag)").font(.system(size: 12))
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(Color.mdSurfaceContainerHigh).clipShape(Capsule())
+                    } }
+                }
+            }
+            if let text = asset.description, !text.isEmpty {
+                Text(text).font(.system(size: 14)).foregroundColor(.secondary)
+            }
+
+            if let folderTree {
+                FolderTreeView(tree: folderTree, selectedID: previewingEntryID) { entry in
+                    startPreview(entryID: entry.id) { try AssetsClient.shared.previewTarget(for: asset, entry: entry) }
+                }
+            }
+
+            actions
+            Text("Posted by a member of the community. Only use what you have the right to use; report anything that shouldn't be here.")
+                .font(.system(size: 11)).foregroundColor(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: actions
