@@ -77,6 +77,7 @@ extension EditingView.Clip {
         let cents = audioPitchCents
         guard cents != 0 else { return nil }
         // A clip with noise reduction on is pitch-shifted from its cleaned copy: a different file, so a different name.
+        if let vc = voiceCleanupMode { return "\(cents)_vc\(vc)" }   // pitch-shifted from the voice clean-up copy
         return audioDenoiseTag.map { "\(cents)_dn\($0)" } ?? "\(cents)"
     }
 }
@@ -193,6 +194,7 @@ final class AudioPitchManager {
     func configure(projectPath: String, timeline: EditingView.Timeline, onChanged: @escaping () -> Void) {
         context = Context(projectPath: projectPath, timeline: timeline, onChanged: onChanged)
         AudioDenoiseManager.shared.configure(projectPath: projectPath, timeline: timeline, onChanged: onChanged)
+        VoiceCleanupManager.shared.configure(projectPath: projectPath, timeline: timeline, onChanged: onChanged)
         sync()
     }
 
@@ -200,6 +202,7 @@ final class AudioPitchManager {
     func sync() {
         guard let context else { return }
         AudioDenoiseManager.shared.sync()
+        VoiceCleanupManager.shared.sync()
         var wanted: [(key: String, name: String, source: URL, cents: Int, curve: AudioPitchCurve?, tag: String)] = []
         var seen = Set<String>()
         for clip in context.timeline.tracks.flatMap({ $0.clips }) {
@@ -209,7 +212,11 @@ final class AudioPitchManager {
             let target = AudioPitchMedia.url(projectPath: context.projectPath, clipName: clip.clipName, tag: tag)
             if ProxyMedia.isMade(target) || queue.contains(where: { $0.key == key }) { continue }
             var source = clip.mediaURL(projectPath: context.projectPath)
-            if let dn = clip.audioDenoiseTag {                   // from the cleaned copy, once it is made
+            if let vc = clip.voiceCleanupMode {                   // from the voice clean-up copy, once it is made
+                let cleaned = VoiceCleanupMedia.url(projectPath: context.projectPath, clipName: clip.clipName, mode: vc)
+                guard ProxyMedia.isMade(cleaned) else { continue }
+                source = cleaned
+            } else if let dn = clip.audioDenoiseTag {                   // from the cleaned copy, once it is made
                 let cleaned = AudioDenoiseMedia.url(projectPath: context.projectPath, clipName: clip.clipName, tag: dn)
                 guard ProxyMedia.isMade(cleaned) else { continue }
                 source = cleaned

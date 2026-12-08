@@ -276,6 +276,7 @@ extension EditingView.Clip {
         c.audioDuckDb = audioDuckDb
         c.audioDenoise = audioDenoise
         c.audioDenoiseDb = audioDenoiseDb
+        c.voiceCleanup = voiceCleanup
         c.isLockedForTemplate = isLockedForTemplate
         c.additionalFFmpegCommand = additionalFFmpegCommand
         c.endTransition = endTransition

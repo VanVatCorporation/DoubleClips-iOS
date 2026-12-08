@@ -164,6 +164,8 @@ extension EditingView {
         /// Noise reduction by `audioDenoiseDb` dB (AudioDenoiseMedia.swift); 0 = the default 12. Same keys as Desktop / Android.
         @Published var audioDenoise: Bool = false
         @Published var audioDenoiseDb: Float = 12
+        /// Voice clean-up of an audio clip (VoiceCleanup.swift): "echo", "enhance" or nil = off. Same key as Desktop / Android.
+        @Published var voiceCleanup: String?
         
         @Published var additionalFFmpegCommand: String?
         @Published var sceneConfig: String?        // SCENE_3D
@@ -227,7 +229,7 @@ extension EditingView {
             case removeBackground
             case audioVolume
             case audioGainDb, audioPan, audioVolumeL, audioVolumeR, audioFadeIn, audioFadeOut, audioPitchSemitones, audioAdjustPitch
-            case audioNormalize, audioNormalizeDb, audioDuck, audioDuckDb, audioDenoise, audioDenoiseDb
+            case audioNormalize, audioNormalizeDb, audioDuck, audioDuckDb, audioDenoise, audioDenoiseDb, voiceCleanup
             case additionalFFmpegCommand
             case sceneConfig
             case textureClipName
@@ -311,6 +313,7 @@ extension EditingView {
             self.audioDuckDb = try container.decodeIfPresent(Float.self, forKey: .audioDuckDb) ?? -12
             self.audioDenoise = try container.decodeIfPresent(Bool.self, forKey: .audioDenoise) ?? false
             self.audioDenoiseDb = try container.decodeIfPresent(Float.self, forKey: .audioDenoiseDb) ?? 12
+            self.voiceCleanup = (try? container.decodeIfPresent(String.self, forKey: .voiceCleanup)) ?? nil
             self.removeBackground = try container.decodeIfPresent(Bool.self, forKey: .removeBackground) ?? false
             self.additionalFFmpegCommand = try container.decodeIfPresent(String.self, forKey: .additionalFFmpegCommand)
             self.sceneConfig = try container.decodeIfPresent(String.self, forKey: .sceneConfig)
@@ -382,6 +385,7 @@ extension EditingView {
             try container.encode(audioDuckDb, forKey: .audioDuckDb)
             try container.encode(audioDenoise, forKey: .audioDenoise)
             try container.encode(audioDenoiseDb, forKey: .audioDenoiseDb)
+            try container.encodeIfPresent(voiceCleanup, forKey: .voiceCleanup)
             try container.encodeIfPresent(additionalFFmpegCommand, forKey: .additionalFFmpegCommand)
             try container.encodeIfPresent(sceneConfig, forKey: .sceneConfig)
             try container.encodeIfPresent(textureClipName, forKey: .textureClipName)

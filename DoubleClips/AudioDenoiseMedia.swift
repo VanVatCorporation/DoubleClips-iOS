@@ -14,7 +14,8 @@ extension EditingView.Clip {
     var audioDenoiseStrength: Float { max(6, min(30, audioDenoiseDb <= 0 ? 12 : audioDenoiseDb)) }
 
     /// Noise reduction is on for a clip that carries sound.
-    var audioDenoiseActive: Bool { audioDenoise && (type == .audio || (type == .video && isClipHasAudio)) }
+    /// (Off while a voice clean-up is on: it already takes the noise out, and the clip plays its cleaned copy.)
+    var audioDenoiseActive: Bool { audioDenoise && voiceCleanupMode == nil && (type == .audio || (type == .video && isClipHasAudio)) }
 
     /// What names the denoise copy ("12"), or nil when it is off.
     var audioDenoiseTag: String? { audioDenoiseActive ? String(Int(audioDenoiseStrength.rounded())) : nil }

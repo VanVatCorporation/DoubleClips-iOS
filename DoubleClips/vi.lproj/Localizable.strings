@@ -712,6 +712,8 @@
 "Posting…" = "Đang đăng…";
 "Drop it on a track." = "Hãy thả vào một track.";
 "Full screen" = "Toàn màn hình";
+"Expand all" = "Mở rộng tất cả";
+"Collapse all" = "Thu gọn tất cả";
 "Choose a folder from Files" = "Chọn thư mục từ Tệp";
 "That folder has no video, image or audio files." = "Thư mục này không có video, ảnh hay âm thanh nào.";
 "The server doesn't know folder assets yet. Update the OpenEditz server, then try again." = "Máy chủ chưa hỗ trợ tài nguyên dạng thư mục. Hãy cập nhật máy chủ OpenEditz rồi thử lại.";
@@ -988,3 +990,7 @@
 "The microphone permission is needed to record a voiceover." = "Cần quyền micro để ghi âm lồng tiếng.";
 "The microphone could not be opened." = "Không thể mở micro.";
 "The recording could not be saved." = "Không thể lưu bản ghi.";
+"Voice clean-up" = "Làm sạch giọng nói";
+"Off" = "Tắt";
+"Removes the project's sound picked up while recording a voiceover, or background noise; Enhance voice does it more strongly and evens out the level." = "Loại bỏ âm thanh dự án lọt vào khi ghi âm lồng tiếng hoặc tiếng ồn nền; Cải thiện giọng nói làm mạnh hơn và cân bằng âm lượng.";
+"The cleaned copy is made in the background; until it is ready the original plays. Off plays the original again." = "Bản đã làm sạch được tạo ở chế độ nền; trong lúc chờ, bản gốc được phát. Chọn Tắt để phát lại bản gốc.";
