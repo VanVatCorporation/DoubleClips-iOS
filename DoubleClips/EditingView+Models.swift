@@ -139,6 +139,10 @@ extension EditingView {
         @Published var isLockedForTemplate: Bool
         @Published var isReverse: Bool
         @Published var removeBackground: Bool = false
+        /// Remove Background's Edge controls: feather 0...100, shift -100...100 (shrink / grow), sharpness 0...100 (same keys as Desktop and Android).
+        @Published var removeBackgroundFeather: Float = 0
+        @Published var removeBackgroundShift: Float = 0
+        @Published var removeBackgroundSharpness: Float = 0
         /// Desktop-only field (ClipRenderer / AudioUtils apply it). Android has no such field.
         /// When missing: 1 for clips with audio, like the desktop constructor, instead of Gson's 0.
         @Published var audioVolume: Float = 1
@@ -226,7 +230,7 @@ extension EditingView {
             case isMute
             case isLockedForTemplate
             case isReverse
-            case removeBackground
+            case removeBackground, removeBackgroundFeather, removeBackgroundShift, removeBackgroundSharpness
             case audioVolume
             case audioGainDb, audioPan, audioVolumeL, audioVolumeR, audioFadeIn, audioFadeOut, audioPitchSemitones, audioAdjustPitch
             case audioNormalize, audioNormalizeDb, audioDuck, audioDuckDb, audioDenoise, audioDenoiseDb, voiceCleanup
@@ -315,6 +319,9 @@ extension EditingView {
             self.audioDenoiseDb = try container.decodeIfPresent(Float.self, forKey: .audioDenoiseDb) ?? 12
             self.voiceCleanup = (try? container.decodeIfPresent(String.self, forKey: .voiceCleanup)) ?? nil
             self.removeBackground = try container.decodeIfPresent(Bool.self, forKey: .removeBackground) ?? false
+            self.removeBackgroundFeather = try container.decodeIfPresent(Float.self, forKey: .removeBackgroundFeather) ?? 0
+            self.removeBackgroundShift = try container.decodeIfPresent(Float.self, forKey: .removeBackgroundShift) ?? 0
+            self.removeBackgroundSharpness = try container.decodeIfPresent(Float.self, forKey: .removeBackgroundSharpness) ?? 0
             self.additionalFFmpegCommand = try container.decodeIfPresent(String.self, forKey: .additionalFFmpegCommand)
             self.sceneConfig = try container.decodeIfPresent(String.self, forKey: .sceneConfig)
             self.textureClipName = try container.decodeIfPresent(String.self, forKey: .textureClipName)
@@ -370,6 +377,9 @@ extension EditingView {
             try container.encode(isLockedForTemplate, forKey: .isLockedForTemplate)
             try container.encode(isReverse, forKey: .isReverse)
             try container.encode(removeBackground, forKey: .removeBackground)
+            try container.encode(removeBackgroundFeather, forKey: .removeBackgroundFeather)
+            try container.encode(removeBackgroundShift, forKey: .removeBackgroundShift)
+            try container.encode(removeBackgroundSharpness, forKey: .removeBackgroundSharpness)
             try container.encode(audioVolume, forKey: .audioVolume)
             try container.encode(audioGainDb, forKey: .audioGainDb)
             try container.encode(audioPan, forKey: .audioPan)

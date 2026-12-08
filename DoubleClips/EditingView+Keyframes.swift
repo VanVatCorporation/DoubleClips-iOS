@@ -261,6 +261,9 @@ extension EditingView.Clip {
         c.unknownKeys = unknownKeys   // another platform's keys go with the copy (split, duplicate, paste)
         c.isReverse = isReverse
         c.removeBackground = removeBackground
+        c.removeBackgroundFeather = removeBackgroundFeather
+        c.removeBackgroundShift = removeBackgroundShift
+        c.removeBackgroundSharpness = removeBackgroundSharpness
         c.audioVolume = audioVolume
         c.audioGainDb = audioGainDb
         c.audioPan = audioPan

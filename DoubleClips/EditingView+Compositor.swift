@@ -64,6 +64,9 @@ extension EditingView {
         var chromaKeys: [ChromaKey] = []
         /// Remove Background (EditingView+RemoveBackground.swift): the clip's picture is cut out of its background first.
         var removeBackground = false
+        /// Remove Background's Edge controls and brush strokes (EditingView+RemoveBackground.swift).
+        var cutoutEdge = CutoutEdge()
+        var cutoutStrokes: CIImage?
         /// The clip's own effect (EditingView+ClipEffect.swift): filters this clip's picture alone. nil = none.
         var ownEffect: OwnEffect?
         /// The Motion panel (EditingView+Motion.swift): optical flow / motion blur of a video clip. nil = none.
@@ -316,7 +319,8 @@ extension EditingView {
                 var upright = Self.upright(motionPicture ?? CIImage(cvPixelBuffer: buffer), preferredTransform)
                 var hasAlpha = false
                 if layer.removeBackground {
-                    upright = SubjectCutout.cutFrame(upright, clipID: layer.clipID, localTime: time - layer.startTime)
+                    upright = SubjectCutout.cutFrame(upright, clipID: layer.clipID, localTime: time - layer.startTime,
+                                                     edge: layer.cutoutEdge, strokes: layer.cutoutStrokes)
                     hasAlpha = true
                 }
                 return place(upright, layer: layer, props: props, canvas: canvas, stretchToFull: stretchToFull,
@@ -325,7 +329,7 @@ extension EditingView {
                 
             case .image(let url):
                 guard var source = Self.cachedImage(url) else { return nil }
-                if layer.removeBackground { source = SubjectCutout.cutStill(source, key: url.path) }
+                if layer.removeBackground { source = SubjectCutout.cutStill(source, key: url.path, edge: layer.cutoutEdge, strokes: layer.cutoutStrokes) }
                 return place(source, layer: layer, props: props, canvas: canvas, stretchToFull: stretchToFull,
                              anim: Self.animationFrame(layer, at: time).merged(with: extraAnim), masks: masks,
                              chroma: chroma, sourceHasAlpha: true)

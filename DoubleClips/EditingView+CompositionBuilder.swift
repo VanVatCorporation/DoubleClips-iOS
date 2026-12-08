@@ -91,6 +91,9 @@ extension EditingView {
                                     inAnimation: clip.inAnimation, outAnimation: clip.outAnimation,
                                     duration: clip.duration, masks: clip.masks, blendMode: clip.blendMode,
                                     chromaKeys: clip.chromaKeys, removeBackground: clip.removeBackground,
+                                    cutoutEdge: CutoutEdge(feather: clip.removeBackgroundFeather, shift: clip.removeBackgroundShift,
+                                                           sharpness: clip.removeBackgroundSharpness),
+                                    cutoutStrokes: clip.removeBackground ? CutoutStrokes.image(projectPath: projectDir.path, clipName: clip.clipName) : nil,
                                     ownEffect: clip.ownEffect)
                     }
                     

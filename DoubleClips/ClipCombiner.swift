@@ -179,7 +179,9 @@ enum ClipCombiner {
         if abs(left.audioVolume - right.audioVolume) > 0.0051 { out.append(Difference(id: "audioVolume", channel: nil, label: L("Clip volume"))) }
         if left.blendMode != right.blendMode { out.append(Difference(id: "blend", channel: nil, label: L("Blend mode"))) }
         if maskLooks(left.masks) != maskLooks(right.masks) { out.append(Difference(id: "masks", channel: nil, label: L("Masks"))) }
-        if left.removeBackground != right.removeBackground || left.chromaKeys != right.chromaKeys {
+        if left.removeBackground != right.removeBackground || left.removeBackgroundFeather != right.removeBackgroundFeather
+            || left.removeBackgroundShift != right.removeBackgroundShift || left.removeBackgroundSharpness != right.removeBackgroundSharpness
+            || left.chromaKeys != right.chromaKeys {
             out.append(Difference(id: "background", channel: nil, label: L("Background")))
         }
         if !effectsCompatible(left, right) { out.append(Difference(id: "clipEffect", channel: nil, label: L("Clip effect"))) }
@@ -289,6 +291,9 @@ enum ClipCombiner {
             m.blendMode = right.blendMode
             m.chromaKeys = right.chromaKeys
             m.removeBackground = right.removeBackground
+            m.removeBackgroundFeather = right.removeBackgroundFeather
+            m.removeBackgroundShift = right.removeBackgroundShift
+            m.removeBackgroundSharpness = right.removeBackgroundSharpness
             m.clipEffect = right.clipEffect
             m.opticalFlow = right.opticalFlow
             m.motionBlur = right.motionBlur

@@ -1009,3 +1009,14 @@
 "Send an email" = "Gửi email";
 "DoubleClips feedback" = "Phản hồi về DoubleClips";
 "No mail app is set up on this device. The addresses were copied." = "Thiết bị này chưa cài ứng dụng thư. Đã sao chép các địa chỉ email.";
+"Edge" = "Viền";
+"Sharpness" = "Độ sắc nét";
+"Brush…" = "Cọ vẽ…";
+"Paint red where the picture must go and green where it must stay. For a video the strokes hold for every frame." = "Tô đỏ vào phần cần xóa và tô xanh vào phần cần giữ. Với video, nét cọ áp dụng cho mọi khung hình.";
+"Erase (red)" = "Xóa (đỏ)";
+"Keep (green)" = "Giữ (xanh)";
+"Brush size" = "Cỡ cọ";
+"Undo" = "Hoàn tác";
+"Clear all" = "Xóa hết";
+"Brush" = "Cọ vẽ";
+"Apply" = "Áp dụng";
