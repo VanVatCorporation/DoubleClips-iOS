@@ -4,7 +4,12 @@ import SwiftUI
 /// Fetches current known issues from the server and displays them.
 /// Controlled by `early_access_issues_notification` UserDefaults key.
 struct EarlyAccessPopup: View {
+    /// Opened from the Profile tab's Feedback row: no "Don't show again" then (that is for the start-up popup).
+    var fromFeedback = false
+
     @Environment(\.dismiss) var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var mailNote: String?
     @AppStorage("early_access_issues_notification") private var showEarlyAccess: Bool = true
     
     @State private var issues: String = "Loading…"
@@ -75,18 +80,45 @@ struct EarlyAccessPopup: View {
                             .cornerRadius(12)
                     }
                     
-                    Button(action: {
-                        // Write false to UserDefaults — same as Android's "Don't show again"
-                        showEarlyAccess = false
-                        dismiss()
-                    }) {
-                        Text("Don't show again")
+                    // Feedback: the project's GitHub issues, or an email
+                    Button(action: { openURL(Feedback.issuesURL) }) {
+                        Label("Report on GitHub", systemImage: "arrow.up.right.square")
                             .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(.red)
+                            .foregroundColor(.mdPrimary)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(Color.red.opacity(0.1))
+                            .background(Color.mdPrimary.opacity(0.1))
                             .cornerRadius(12)
+                    }
+
+                    Button(action: sendEmail) {
+                        Label("Send an email", systemImage: "envelope")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(.mdPrimary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color.mdPrimary.opacity(0.1))
+                            .cornerRadius(12)
+                    }
+
+                    if let mailNote {
+                        Text(mailNote).font(.system(size: 13)).foregroundColor(.secondary)
+                    }
+
+                    if !fromFeedback {
+                        Button(action: {
+                            // Write false to UserDefaults — same as Android's "Don't show again"
+                            showEarlyAccess = false
+                            dismiss()
+                        }) {
+                            Text("Don't show again")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundColor(.red)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 14)
+                                .background(Color.red.opacity(0.1))
+                                .cornerRadius(12)
+                        }
                     }
                 }
                 .padding(.horizontal, 24)
@@ -102,6 +134,16 @@ struct EarlyAccessPopup: View {
         }
     }
     
+    /// Opens the mail app; with no mail account set up the addresses are copied instead, so the report is not lost.
+    private func sendEmail() {
+        guard let url = Feedback.mailURL else { return }
+        UIApplication.shared.open(url) { opened in
+            guard !opened else { return }
+            UIPasteboard.general.string = Feedback.emails.joined(separator: ", ")
+            mailNote = L("No mail app is set up on this device. The addresses were copied.")
+        }
+    }
+
     // MARK: - Fetch Issues from Server
     
     private func fetchIssues() {

@@ -5,6 +5,8 @@ struct ProfileView: View {
     @State private var isLoading: Bool = false
     @State private var showLoginView: Bool = false
     @State private var showSettingsView: Bool = false
+    /// Feedback: the early access popup, which has the GitHub issues and email buttons.
+    @State private var showFeedback: Bool = false
     /// Statistics: the phone's own numbers, plus (signed in) how the account's templates perform.
     @State private var showStatistics: Bool = false
     /// The account's Liked / Saved templates, shown full screen.
@@ -135,6 +137,10 @@ struct ProfileView: View {
                             }) {
                                 SettingsRow(icon: "gearshape.fill", title: "Settings", height: 50)
                             }
+                            Divider().padding(.leading, 56)
+                            Button(action: { showFeedback = true }) {
+                                SettingsRow(icon: "exclamationmark.bubble.fill", title: "Feedback", height: 50)
+                            }
                         }
                         .background(.ultraThinMaterial)
                         .cornerRadius(16)
@@ -208,6 +214,9 @@ struct ProfileView: View {
                 NavigationStack {
                     LoginView()
                 }
+            }
+            .sheet(isPresented: $showFeedback) {
+                EarlyAccessPopup(fromFeedback: true)
             }
             .sheet(isPresented: $showSettingsView) {
                 NavigationStack {
