@@ -719,6 +719,7 @@ extension EditingView.Clip {
         if let job = ProcessingTracker.shared.job(source: clipName) {
             if job.feature == ConvertManager.feature { return "\(L("Converting"))… \(job.percentText)" }
             if job.feature == AudioDenoiseManager.feature { return "\(L("Noise"))… \(job.percentText)" }
+            if job.feature == VoiceCleanupManager.feature { return "\(L("Voice clean-up"))… \(job.percentText)" }
             if job.feature == AudioPitchManager.feature { return "\(L("Pitch"))… \(job.percentText)" }
             if job.feature == ProxyManager.feature { return "\(L("Proxy"))… \(job.percentText)" }
             if isReverse { return "\(L("Applying")) \(L(job.feature))… \(job.percentText)" }

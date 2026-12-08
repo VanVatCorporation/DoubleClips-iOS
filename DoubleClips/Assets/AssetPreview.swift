@@ -180,7 +180,8 @@ struct StreamPlayerView: View {
         }
         // coming back from full screen must not restart the video (and going to it must not stop it)
         .onAppear { if model.player == nil { model.start(target) } }
-        .onChange(of: target) { _ in model.start(target) }
+        // use the NEW target the closure is handed: `target` captured here is still the previous one (the picture lagged one item behind its title)
+        .onChange(of: target) { newTarget in model.start(newTarget) }
         .onReceive(model.$ratio) { if target.kind != .audio { ratio = $0 } }
         .onDisappear { if !showFull { model.stop() } }
         .fullScreenCover(isPresented: $showFull) {
@@ -266,13 +267,13 @@ struct AssetPreviewPane: View {
 
 // MARK: - A folder asset's tree
 
-/// The folder's files and sub-folders as an outline: a folder opens and closes, a media file is previewed when tapped.
+/// The folder's files and sub-folders as an outline: a folder opens and closes (all closed at first, two buttons open or close them all), a media file is previewed when tapped.
 struct FolderTreeView: View {
     let tree: AssetsClient.FolderTree
     let selectedID: String?
     let onSelect: (AssetsClient.FolderEntry) -> Void
 
-    @State private var collapsed: Set<String> = []      // paths of folders that are closed (everything starts open)
+    @State private var expanded: Set<String> = []       // paths of folders that are open (everything starts closed)
 
     private struct Row: Identifiable {
         let entry: AssetsClient.FolderEntry
@@ -293,7 +294,7 @@ struct FolderTreeView: View {
         func walk(_ folder: String, _ depth: Int) {
             for entry in children(of: folder) {
                 out.append(Row(entry: entry, depth: depth))
-                if entry.isFolder && !collapsed.contains(entry.path) { walk(entry.path, depth + 1) }
+                if entry.isFolder && expanded.contains(entry.path) { walk(entry.path, depth + 1) }
             }
         }
         walk("", 0)
@@ -305,6 +306,16 @@ struct FolderTreeView: View {
             HStack(spacing: 6) {
                 Image(systemName: "folder.fill").foregroundColor(.secondary)
                 Text(tree.root).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Spacer()
+                // open every folder / close every folder
+                Button { expanded = Set(tree.items.filter { $0.isFolder }.map { $0.path }) } label: {
+                    Image(systemName: "rectangle.expand.vertical").font(.system(size: 15)).frame(width: 32, height: 28)
+                }
+                .buttonStyle(.plain).accessibilityLabel(Text("Expand all"))
+                Button { expanded = [] } label: {
+                    Image(systemName: "rectangle.compress.vertical").font(.system(size: 15)).frame(width: 32, height: 28)
+                }
+                .buttonStyle(.plain).accessibilityLabel(Text("Collapse all"))
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
             ForEach(rows) { row in
@@ -325,14 +336,14 @@ struct FolderTreeView: View {
         let media = MediaKind(pathExtension: (entry.path as NSString).pathExtension)
         Button {
             if entry.isFolder {
-                if collapsed.contains(entry.path) { collapsed.remove(entry.path) } else { collapsed.insert(entry.path) }
+                if expanded.contains(entry.path) { expanded.remove(entry.path) } else { expanded.insert(entry.path) }
             } else {
                 onSelect(entry)
             }
         } label: {
             HStack(spacing: 8) {
                 if entry.isFolder {
-                    Image(systemName: collapsed.contains(entry.path) ? "chevron.right" : "chevron.down")
+                    Image(systemName: expanded.contains(entry.path) ? "chevron.down" : "chevron.right")
                         .font(.system(size: 11, weight: .bold)).frame(width: 14)
                     Image(systemName: "folder").foregroundColor(.accentColor)
                 } else {

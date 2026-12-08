@@ -34,6 +34,7 @@ extension EditingView {
             var duckDb: Float
             var denoise: Bool
             var denoiseDb: Float
+            var voiceCleanup: String?
 
             init(_ clip: Clip) {
                 properties = clip.videoProperties
@@ -47,6 +48,7 @@ extension EditingView {
                 duckDb = clip.audioDuckDb
                 denoise = clip.audioDenoise
                 denoiseDb = clip.audioDenoiseDb
+                voiceCleanup = clip.voiceCleanup
             }
 
             func restore(_ clip: Clip) {
@@ -61,6 +63,7 @@ extension EditingView {
                 clip.audioDuckDb = duckDb
                 clip.audioDenoise = denoise
                 clip.audioDenoiseDb = denoiseDb
+                clip.voiceCleanup = voiceCleanup
             }
         }
 
@@ -96,6 +99,7 @@ extension EditingView {
                     .font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 normalizeBlock
+                if clip.type == .audio { voiceCleanupBlock }
                 denoiseBlock
                 duckBlock
                 Button(L("Reset audio effects")) { resetAll() }
@@ -166,6 +170,27 @@ extension EditingView {
             }
         }
 
+        /// Voice clean-up (VoiceCleanup.swift): Off / Echo reduction / Enhance voice, one undo step; non-destructive.
+        private var voiceCleanupBlock: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L("Voice clean-up")).font(.system(size: 13)).foregroundColor(.white.opacity(0.85))
+                Picker("", selection: Binding(get: { clip.voiceCleanupMode ?? "" }, set: { value in
+                    let before = Snap(clip); var after = before
+                    after.voiceCleanup = value.isEmpty ? nil : value
+                    commit(before: before, after: after)
+                })) {
+                    Text(L("Off")).tag("")
+                    Text(L("Echo reduction")).tag(VoiceCleanupMedia.echo)
+                    Text(L("Enhance voice")).tag(VoiceCleanupMedia.enhance)
+                }
+                .pickerStyle(.segmented)
+                Text(L(clip.voiceCleanupMode == nil
+                       ? "Removes the project's sound picked up while recording a voiceover, or background noise; Enhance voice does it more strongly and evens out the level."
+                       : "The cleaned copy is made in the background; until it is ready the original plays. Off plays the original again."))
+                    .font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
+            }
+        }
+
         private var denoiseBlock: some View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -176,6 +201,7 @@ extension EditingView {
                         if on && after.denoiseDb <= 0 { after.denoiseDb = 12 }
                         commit(before: before, after: after)
                     })).labelsHidden().tint(Color.mdPrimary)
+                    .disabled(clip.voiceCleanupMode != nil && !clip.audioDenoise)   // the clean-up already removes the noise
                 }
                 if clip.audioDenoise {
                     HStack(spacing: 6) {

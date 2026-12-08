@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import Combine
 
 // MARK: - Voiceover (Desktop / Android parity: DoubleClips-Voiceover-Spec + their VoiceoverController / Panel)
 //
@@ -81,7 +82,7 @@ final class VoiceoverSession: ObservableObject {
         var speakerMix: () -> (AVComposition, AVAudioMix?)?
         var projectPath: () -> String
         /// Adds the audio clip as ONE undo step and selects it.
-        var addClip: (_ fileName: String, _ start: Float, _ duration: Float, _ track: Int) -> Void
+        var addClip: (_ fileName: String, _ start: Float, _ duration: Float, _ track: Int, _ cleanup: String?) -> Void
     }
 
     @Published private(set) var state: State = .idle
@@ -263,6 +264,7 @@ final class VoiceoverSession: ObservableObject {
     private func process(take: [Float], rate: Int, start: Float, onTrack: Int, doEcho: Bool, doEnhance: Bool,
                          mix: (AVComposition, AVAudioMix?)?, search: Bool, projectPath: String) {
         var x = take
+        var withoutProject: [Float]?      // the take with the project's sound taken out (only when the canceller ran)
         var note: String?
         if doEcho || doEnhance {
             let label = L(doEnhance ? "Enhancing voice..." : "Reducing echo...")
@@ -275,6 +277,7 @@ final class VoiceoverSession: ObservableObject {
                     self?.status("\(label) \(Int((p * 50).rounded()))%")
                 }
                 x = res.output
+                if res.applied { withoutProject = res.output }
                 echoEstimate = res.echoEstimate
                 if !res.applied && doEcho && !doEnhance { note = L("no project sound was heard") }
             }
@@ -289,12 +292,25 @@ final class VoiceoverSession: ObservableObject {
             let clipsDir = projectDir.appendingPathComponent(Constants.DEFAULT_CLIP_DIRECTORY)
             let base = Self.nextName(clipsDir)
             let fileName = base + ".wav"
-            try WavFiles.writeMono16(clipsDir.appendingPathComponent(fileName), samples: x, rate: rate)
+            // Non-destructive (VoiceCleanup.swift): the clip's file is the untouched take; the cleaned version is its voice
+            // clean-up copy, so the Audio panel can switch it off or change it later. The take without the project's sound is
+            // kept too: it can only be made now, while the project's mix as it played is known.
+            try WavFiles.writeMono16(clipsDir.appendingPathComponent(fileName), samples: take, rate: rate)
             // The preview copy Desktop and Android read for every audio clip: PreviewClips/<name>.wav, 22.05 kHz mono.
             try? WavFiles.writeMono16(projectDir.appendingPathComponent(Constants.DEFAULT_PREVIEW_CLIP_DIRECTORY).appendingPathComponent(fileName),
-                                      samples: WavFiles.resample(x, from: rate, to: 22050), rate: 22050)
-            let duration = Float(x.count) / Float(rate)
-            DispatchQueue.main.async { [weak self] in self?.finish(fileName: fileName, start: start, duration: duration, track: onTrack, note: note) }
+                                      samples: WavFiles.resample(take, from: rate, to: 22050), rate: 22050)
+            let mode: String? = doEnhance ? VoiceCleanupMedia.enhance : (doEcho ? VoiceCleanupMedia.echo : nil)
+            if let mode {
+                if let withoutProject {
+                    try? WavFiles.writeMono16(VoiceCleanupMedia.sourceTakeURL(projectPath: projectPath, clipName: fileName),
+                                              samples: withoutProject, rate: rate)
+                }
+                try? WavFiles.writeMono16(VoiceCleanupMedia.url(projectPath: projectPath, clipName: fileName, mode: mode), samples: x, rate: rate)
+            }
+            let duration = Float(take.count) / Float(rate)
+            DispatchQueue.main.async { [weak self] in
+                self?.finish(fileName: fileName, start: start, duration: duration, track: onTrack, note: note, cleanup: mode)
+            }
         } catch {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -317,9 +333,9 @@ final class VoiceoverSession: ObservableObject {
         }
     }
 
-    private func finish(fileName: String, start: Float, duration: Float, track: Int, note: String?) {
+    private func finish(fileName: String, start: Float, duration: Float, track: Int, note: String?, cleanup: String?) {
         liveTrack = nil
-        host?.addClip(fileName, start, duration, track)
+        host?.addClip(fileName, start, duration, track, cleanup)
         state = .idle
         statusText = note.map { L("Done") + " (\($0))" } ?? L("Recording not started")
         timerSeconds = 0

@@ -1704,9 +1704,10 @@ struct EditingView: View {
                 return (built.composition, built.audioMix)
             },
             projectPath: { project.projectPath },
-            addClip: { fileName, start, duration, trackIndex in
+            addClip: { fileName, start, duration, trackIndex, cleanup in
                 let clip = Clip(clipName: fileName, startTime: start, duration: duration, trackIndex: trackIndex,
                                 type: .audio, isClipHasAudio: true, width: 0, height: 0)
+                clip.voiceCleanup = cleanup          // its cleaned copy is already written (VoiceCleanup.swift)
                 if trackIndex < timeline.tracks.count {
                     commandManager.execute(AddClipCommand(track: timeline.tracks[trackIndex], clip: clip, onDeselect: {
                         if selectedClipID == clip.id { selectedClipID = nil; updateToolbarState() }
