@@ -191,6 +191,9 @@
 "Pick a shape to show only part of the clip. Drag it on the preview, or type the numbers. The diamond beside a value animates it. Add more masks and combine them." = "Chọn một hình để chỉ hiện một phần của clip. Kéo nó trên bản xem trước hoặc nhập số. Hình thoi cạnh giá trị sẽ tạo hoạt ảnh cho nó. Có thể thêm nhiều mặt nạ và kết hợp chúng.";
 "Project Files" = "Tệp dự án";
 "Import to project…" = "Nhập vào dự án…";
+"Photos & Videos" = "Ảnh & Video";
+"Import photos & videos…" = "Nhập ảnh & video…";
+"Import files…" = "Nhập tệp…";
 "Solid colour image…" = "Ảnh màu đơn sắc…";
 "Solid colour image" = "Ảnh màu đơn sắc";
 "Sort by" = "Sắp xếp theo";

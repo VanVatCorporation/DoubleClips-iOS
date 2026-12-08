@@ -130,6 +130,7 @@ extension EditingView {
         
         private enum PickerMode { case library, replace(ProjectFileItem) }
         @State private var showPicker = false
+        @State private var showPhotoPicker = false
         @State private var pickerMode: PickerMode = .library
         
         @State private var showSolidSheet = false
@@ -234,6 +235,16 @@ extension EditingView {
                 allowedContentTypes: MediaCompat.importTypes,
                 allowsMultipleSelection: isLibraryPicker
             ) { result in handlePicked(result) })
+            .background(Color.clear.sheet(isPresented: $showPhotoPicker) {
+                PhotoLibraryPicker { result in
+                    showPhotoPicker = false
+                    switch result {
+                    case .failure(let error): message = error.localizedDescription
+                    case .success(let urls): if !urls.isEmpty { importToLibrary(urls) }
+                    }
+                }
+                .ignoresSafeArea()
+            })
             .background(Color.clear.sheet(isPresented: $showAssets, onDismiss: { model.reload() }) {
                 if let project = AssetLibrary.projects().first(where: { $0.projectPath == projectPath }) {
                     AssetsView(target: project, onClose: { showAssets = false })
@@ -304,8 +315,11 @@ extension EditingView {
                     .accessibilityLabel(Text("Assets"))
                 
                 Menu {
+                    Button { showPhotoPicker = true } label: {
+                        Label("Import photos & videos…", systemImage: "photo.on.rectangle")
+                    }
                     Button { pick(.library) } label: {
-                        Label("Import to project…", systemImage: "square.and.arrow.down")
+                        Label("Import files…", systemImage: "folder")
                     }
                     Button { showSolidSheet = true } label: {
                         Label("Solid colour image…", systemImage: "square.fill")
