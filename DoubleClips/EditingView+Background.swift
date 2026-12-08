@@ -135,6 +135,7 @@ extension EditingView {
         @ObservedObject private var state = ChromaEditState.shared
         @State private var drag = ChromaDragState()
         @State private var showBrush = false
+        @State private var strokesBefore: Data?
         
         private var localTime: Float { min(max(playhead - clip.startTime, 0), clip.duration) }
         private var playheadInsideClip: Bool {
@@ -211,7 +212,11 @@ extension EditingView {
                     edgeSlider(L("Feather"), range: 0...100, value: clip.removeBackgroundFeather) { clip.removeBackgroundFeather = $0 }
                     edgeSlider(L("Edge"), range: -100...100, value: clip.removeBackgroundShift) { clip.removeBackgroundShift = $0 }
                     edgeSlider(L("Sharpness"), range: 0...100, value: clip.removeBackgroundSharpness) { clip.removeBackgroundSharpness = $0 }
-                    Button { showBrush = true } label: {
+                    Button {
+                        // the strokes as they are now: what one undo step puts back
+                        strokesBefore = try? Data(contentsOf: CutoutStrokes.url(projectPath: projectPath, clipName: clip.clipName))
+                        showBrush = true
+                    } label: {
                         Label(L("Brush…"), systemImage: "paintbrush.pointed")
                             .font(.system(size: 13, weight: .semibold))
                             .frame(maxWidth: .infinity).padding(.vertical, 8)
@@ -222,8 +227,30 @@ extension EditingView {
                 }
             }
             .sheet(isPresented: $showBrush) {
-                BackgroundBrushSheet(clip: clip, projectPath: projectPath, localTime: localTime, onSaved: { onChanged() })
+                BackgroundBrushSheet(clip: clip, projectPath: projectPath, localTime: localTime, onSaved: { brushSaved() })
             }
+        }
+        
+        /// The sheet has written (or deleted) the strokes file: the change becomes ONE undo step holding the file's old and new bytes.
+        private func brushSaved() {
+            let url = CutoutStrokes.url(projectPath: projectPath, clipName: clip.clipName)
+            let before = strokesBefore
+            let after = try? Data(contentsOf: url)
+            strokesBefore = after
+            func put(_ data: Data?) {
+                if let data {
+                    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try? data.write(to: url, options: .atomic)
+                } else {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+            let target = clip
+            commandManager.execute(GenericCommand(
+                description: "Remove Background brush: \(clip.clipName)",
+                undo: { put(before); target.objectWillChange.send(); onChanged() },
+                redo: { put(after); target.objectWillChange.send(); onChanged() }
+            ))
         }
         
         /// One Edge slider: dragging only moves the number, letting go is ONE undo step (and rebuilds the preview).
