@@ -24,15 +24,17 @@ private struct PreviewWidthKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
-/// A box as wide as the screen allows and as tall as `ratio` (width / height) needs, at most 60% of the screen: a 9:16 video gets tall,
+/// A box as wide as the screen allows and as tall as `ratio` (width / height) needs, at most 60% of the screen (`heightCap`): a 9:16 video gets tall,
 /// a 16:9 one stays wide. It used to be a fixed 220 pt high, which squeezed a portrait video into a small strip.
 struct ShapedBox<Content: View>: View {
     let ratio: CGFloat?
+    /// The most of the screen's height the box may take (a preview pinned above a list takes less).
+    var heightCap: CGFloat = 0.6
     @ViewBuilder var content: () -> Content
     @State private var width: CGFloat = 0
 
     var body: some View {
-        let cap = UIScreen.main.bounds.height * 0.6
+        let cap = UIScreen.main.bounds.height * heightCap
         let shape = max(ratio ?? 16.0 / 9.0, 0.2)
         let height = width > 0 ? min(width / shape, cap) : 220
         content()
@@ -100,11 +102,12 @@ struct FullScreenPicture: View {
 struct AssetCoverView: View {
     let url: URL?
     let kind: AssetKind
+    var heightCap: CGFloat = 0.6
     @State private var image: UIImage?
     @State private var showFull = false
 
     var body: some View {
-        ShapedBox(ratio: image.map { $0.size.width / max($0.size.height, 1) } ?? 16.0 / 10.0) {
+        ShapedBox(ratio: image.map { $0.size.width / max($0.size.height, 1) } ?? 16.0 / 10.0, heightCap: heightCap) {
             ZStack(alignment: .topTrailing) {
                 Color.mdSurfaceContainerHigh
                 if let image {
@@ -235,6 +238,7 @@ struct StreamImageView: View {
 /// The preview area: the player or image of `target`, with a title bar and a close button.
 struct AssetPreviewPane: View {
     let target: AssetPreviewTarget
+    var heightCap: CGFloat = 0.6
     let onClose: () -> Void
     @State private var ratio: CGFloat?
 
@@ -250,7 +254,7 @@ struct AssetPreviewPane: View {
             if target.kind == .audio {
                 StreamPlayerView(target: target, ratio: $ratio).frame(maxWidth: .infinity).frame(height: 120)
             } else {
-                ShapedBox(ratio: ratio) {
+                ShapedBox(ratio: ratio, heightCap: heightCap) {
                     Group {
                         if target.kind == .image { StreamImageView(target: target, ratio: $ratio) }
                         else { StreamPlayerView(target: target, ratio: $ratio) }
