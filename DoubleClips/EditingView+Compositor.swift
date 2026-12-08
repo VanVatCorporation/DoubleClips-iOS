@@ -62,6 +62,8 @@ extension EditingView {
         var blendMode: ClipBlendMode = .normal
         /// The clip's chroma keys (EditingView+ChromaKey.swift): applied to its own picture first. Empty = none.
         var chromaKeys: [ChromaKey] = []
+        /// Remove Background (EditingView+RemoveBackground.swift): the clip's picture is cut out of its background first.
+        var removeBackground = false
         /// The clip's own effect (EditingView+ClipEffect.swift): filters this clip's picture alone. nil = none.
         var ownEffect: OwnEffect?
         /// The Motion panel (EditingView+Motion.swift): optical flow / motion blur of a video clip. nil = none.
@@ -311,13 +313,19 @@ extension EditingView {
                 let motionPicture = layer.motion.flatMap {
                     motionImage(layer, motion: $0, props: props, current: buffer, request: request, time: time)
                 }
-                let upright = Self.upright(motionPicture ?? CIImage(cvPixelBuffer: buffer), preferredTransform)
+                var upright = Self.upright(motionPicture ?? CIImage(cvPixelBuffer: buffer), preferredTransform)
+                var hasAlpha = false
+                if layer.removeBackground {
+                    upright = SubjectCutout.cutFrame(upright, clipID: layer.clipID, localTime: time - layer.startTime)
+                    hasAlpha = true
+                }
                 return place(upright, layer: layer, props: props, canvas: canvas, stretchToFull: stretchToFull,
                              anim: Self.animationFrame(layer, at: time).merged(with: extraAnim), masks: masks,
-                             chroma: chroma, sourceHasAlpha: false)
+                             chroma: chroma, sourceHasAlpha: hasAlpha)
                 
             case .image(let url):
-                guard let source = Self.cachedImage(url) else { return nil }
+                guard var source = Self.cachedImage(url) else { return nil }
+                if layer.removeBackground { source = SubjectCutout.cutStill(source, key: url.path) }
                 return place(source, layer: layer, props: props, canvas: canvas, stretchToFull: stretchToFull,
                              anim: Self.animationFrame(layer, at: time).merged(with: extraAnim), masks: masks,
                              chroma: chroma, sourceHasAlpha: true)

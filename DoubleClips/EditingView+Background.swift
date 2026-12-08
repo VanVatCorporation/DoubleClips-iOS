@@ -6,8 +6,7 @@ import Combine
 // MARK: - Background panel (toolbar "Background", ported from desktop's Background tab)
 //
 // What the panel offers, as on desktop (CapCut's "Remove BG"):
-//   - "Remove Background": the AI cut-out switch. A stub on iOS, like on desktop for now: the flag is stored in the clip
-//     (`removeBackground`) and nothing draws it yet.
+//   - "Remove Background": the cut-out switch. Drawn live with Apple's subject lifting (EditingView+RemoveBackground.swift).
 //   - Chroma keys, up to `ChromaKey.maxKeys` of them (CapCut allows one): each a colour that goes transparent, with its own
 //     Intensity / Shadow / Feather edge / Clean up edge, 0...100. What they do is described in EditingView+ChromaKey.swift.
 //
@@ -195,7 +194,7 @@ extension EditingView {
             }
         }
         
-        // MARK: Remove Background (stub)
+        // MARK: Remove Background
         
         private var removeBackgroundRow: some View {
             VStack(alignment: .leading, spacing: 4) {
@@ -206,7 +205,7 @@ extension EditingView {
                         .labelsHidden()
                         .tint(Color.mdPrimary)
                 }
-                note(L("The cut-out is not drawn on iOS yet; the switch is stored in the clip."))
+                note(SubjectCutout.isAvailable ? L("Cuts the subject (a person, an animal or an object) out of the picture. Works on the device; nothing is downloaded.") : L("Remove Background needs iOS 17 or later."))
             }
         }
         
