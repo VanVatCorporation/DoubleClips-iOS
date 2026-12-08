@@ -93,6 +93,8 @@ struct HomeView: View {
         IOHelper.createEmptyDirectories(IOHelper.combinePath(projectPath, Constants.DEFAULT_CLIP_TEMP_DIRECTORY, "frames"))
         IOHelper.createEmptyDirectories(IOHelper.combinePath(projectPath, Constants.DEFAULT_PREVIEW_CLIP_DIRECTORY))
         IOHelper.createEmptyDirectories(IOHelper.combinePath(projectPath, Constants.DEFAULT_CLIP_DIRECTORY))
+        // A new project starts with the app's setting for imports (copy into the project, or keep pointers to the originals).
+        MediaLinks.initNewProject(projectPath, copyImports: MediaLinks.globalCopyImports)
         
         // Build and save project.properties
         let now = Int64(Date().timeIntervalSince1970 * 1000)

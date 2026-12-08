@@ -9,6 +9,8 @@ struct SettingsView: View {
     @AppStorage(AppLanguage.storageKey) private var appLanguage: String = AppLanguage.system
     @AppStorage("ads_popup") private var adsPopup: Bool = true
     @AppStorage("early_access_issues_notification") private var earlyAccessIssuesNotification: Bool = true
+    /// Default for NEW projects: copy imported media into the project, or keep pointers to the originals (each project has its own switch).
+    @AppStorage(MediaLinks.globalKey) private var importCopiesMedia: Bool = true
 
     // Van Vat Drive: this setting lives on the account (shared with the web and the Drive apps), not on this device.
     @State private var signedIn = DoubleClipsDrive.sessionToken() != nil
@@ -44,6 +46,9 @@ struct SettingsView: View {
                 
                 // Early Access Notification
                 Toggle("Early access & Issues Notification Popup", isOn: $earlyAccessIssuesNotification)
+                
+                // Copy imported media (new projects)
+                Toggle("Copy imported media into new projects", isOn: $importCopiesMedia)
             }
             
             // Van Vat Drive

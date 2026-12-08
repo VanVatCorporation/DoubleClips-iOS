@@ -65,7 +65,16 @@ extension EditingView {
                 // A track where every clip is plain needs no instructions. As soon as one clip changes the level, EVERY clip
                 // of the track gets one, or a quiet clip's level would carry on into the plain clip after it.
                 let segments = list.compactMap { $0.fx }
-                let tap = AudioFx.makeTap(segments: segments)
+                // The effects tap also feeds the level meter (before the volume, so it is told the volume); a track without one gets
+                // a tap that only measures (after the volume).
+                let sorted = list.sorted(by: { $0.startTime < $1.startTime })
+                let volumeAt: (Double) -> Float = { t in
+                    guard let entry = sorted.last(where: { Double($0.startTime) <= t }), t < Double(entry.startTime + entry.duration) else { return 1 }
+                    let local = Float(t) - entry.startTime
+                    return Self.gain(entry.baseProperties, entry.keyframes, clipStart: entry.startTime, at: entry.startTime + local)
+                        * AudioDuck.factor(entry.duck, t)
+                }
+                let tap = AudioFx.makeTap(segments: segments, volumeAt: volumeAt) ?? AudioLevelMeter.makeTap()
                 guard list.contains(where: { !$0.isTrivial }) || tap != nil,
                       let track = composition.track(withTrackID: trackID) else { continue }
                 let input = AVMutableAudioMixInputParameters(track: track)

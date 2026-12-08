@@ -64,6 +64,7 @@ struct EditingView: View {
     
     // File Importer state
     @State private var showFileImporter = false
+    @State private var showLinkMedia = false             // media a project points at that is gone or changed (LinkMediaSheet)
     @State private var showMediaSource = false            // "Photos & Videos or Files?" for the Import / Add media buttons
     /// Clip and track files (EditingView+FileExchange.swift): the file waiting to be saved, the open sheet, and what it is for.
     @State private var jsonExport: JSONExport?
@@ -295,6 +296,12 @@ struct EditingView: View {
                             .frame(height: 40)
                             .padding(.horizontal, 16)
                             .background(Color.black.opacity(0.5))
+                            // the two level bars of what is playing, left of the play button's row
+                            .overlay(alignment: .leading) {
+                                AudioLevelMeterView()
+                                    .padding(.leading, 16 + 40 + 8)
+                                    .allowsHitTesting(false)
+                            }
                         }
                     }
                 }
@@ -803,6 +810,13 @@ struct EditingView: View {
                 askAboutProxies()                    // "Use proxy clips" on and proxies missing (an imported project): ask first
             }
             if hasLoadedProject, !timeline.tracks.isEmpty, !isPreview { rebuildPreview(markDirty: false) }   // the Home preview has no canvas
+            if !isPreview {
+                // Media the project only points at: the access is held while it is open, and lost media is offered to link again
+                // (cancelling keeps the project open; it asks again next time).
+                MediaLinks.activeProject = project.projectPath
+                MediaLinks.of(project.projectPath).holdAll()
+                if !MediaLinks.of(project.projectPath).lostLinks().isEmpty { showLinkMedia = true }
+            }
         }
         .overlay(alignment: .bottom) {
             if showVoiceover && !isPreview {
@@ -816,6 +830,10 @@ struct EditingView: View {
             voiceover.shutdown()
             saveNow()
             engine.releaseAudio()
+            if !isPreview {
+                MediaLinks.activeProject = nil
+                MediaLinks.close(project.projectPath)
+            }
         }
         // Playback drives the ruler through engine.currentTime, but the track area is a
         // UIScrollView whose offset only ever came from the user's finger: while playing, the
@@ -848,10 +866,20 @@ struct EditingView: View {
             ExportSheetView(project: project, timeline: timeline)
         }
         .sheet(isPresented: $showProjectSettings) {
-            ProjectSettingsSheet(initial: engine.settings, engine: engine) { edited in
+            ProjectSettingsSheet(initial: engine.settings, engine: engine, projectPath: project.projectPath,
+                                 onMediaCopied: { rebuildPreview(markDirty: false) }) { edited in
                 applyProjectSettings(edited)
             }
             .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showLinkMedia) {
+            LinkMediaSheet(projectPath: project.projectPath) {
+                // Some lost media got linked: the clips read their file again.
+                ConvertManager.shared.syncAll()
+                ReverseManager.shared.syncAll()
+                rebuildPreview(markDirty: false)
+            }
+            .presentationDetents([.large])
         }
         // Auto captions / Translate (TextAi/): the sheet shows the OpenEditz terms popup itself when a service asks for it.
         .sheet(item: $textAiSheet) { kind in
@@ -1042,6 +1070,11 @@ struct EditingView: View {
     /// EXPORT button (Android: exportButton -> ExportActivity). Stops playback, makes sure the project
     /// on disk matches what is about to be rendered, then opens the export sheet.
     private func launchExport() {
+        // Media a project points at that is gone or changed can't be rendered: offer to link it first.
+        if !MediaLinks.of(project.projectPath).lostLinks().isEmpty {
+            showLinkMedia = true
+            return
+        }
         engine.pause()
         timeline.recalculateDuration()
         saveNow()
@@ -2375,12 +2408,12 @@ struct EditingView: View {
                     // one, and audio files become AUDIO clips (they used to become VIDEO).
                     let filename: String
                     do {
-                        filename = try ProjectLibrary.copyIn(url, projectPath: project.projectPath)
+                        filename = try ProjectLibrary.importFile(url, projectPath: project.projectPath)
                     } catch {
                         print("File copy error: \(error)")
                         continue
                     }
-                    let targetUrl = ProjectLibrary.clipsDirectory(project.projectPath).appendingPathComponent(filename)
+                    let targetUrl = ProjectLibrary.mediaURL(project.projectPath, filename)
                     // .mkv / .avi ...: wait for the playable copy (it has the duration), or skip a file that can't be converted
                     if MediaCompat.needsConversion(filename), !(await ConvertManager.shared.convertAndWait(source: filename)) { continue }
                     let info = await MediaProbe.probe(targetUrl)

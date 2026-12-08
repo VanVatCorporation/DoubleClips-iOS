@@ -223,13 +223,18 @@ final class MotionFlowEngine {
     static var flowSide = 320
     static let maxBlurPasses = 24
     private static let maxBlurTaps = 48
-    /// Per pyramid level: radius, step, block half size, stride (tuned on the desktop against ground truth).
-    private static let coarse = (radius: 8, step: Float(1), win: 4, stride: 2)
-    private static let mid = (radius: 2, step: Float(1), win: 3, stride: 2)
-    private static let fine = (radius: 2, step: Float(1), win: 3, stride: 2)
-    private static let sub = (radius: 1, step: Float(0.5), win: 1, stride: 1)
-    private static let bias: Float = 0.002
+    /// The coarsest level's block match: radius, step, block half size, stride (tuned on the desktop against real footage with
+    /// repeating texture and against pictures with known motion), and the cost per pixel a candidate moves from "no motion".
+    private static let coarse = (radius: 4, step: Float(1), win: 7, stride: 2)
+    private static let coarseBias: Float = 0.01
+    /// Lucas-Kanade steps (each followed by a median of the motion) at the coarsest level, the ones in between and the finest.
+    private static let lkCoarse = 4, lkMid = 2, lkFine = 2
+    private static let lkWin = 2
+    private static let lkLambda: Float = 0.05, lkMaxStep: Float = 1.0
+    /// Compose: cost against contrast and the jump of the motion between neighbours pick the cross-fade; so does the pulled pictures
+    /// agreeing (ratio) no better than the plain frames, measured on taps `tapGap` pixels apart.
     private static let costLo: Float = 0.4, costHi: Float = 1.0, jumpLo: Float = 3.0, jumpHi: Float = 8.0
+    private static let ratioLo: Float = 0.8, ratioHi: Float = 1.2, tapGap: Float = 2.0
 
     struct Blur {
         var length: Float, blend: Float
@@ -243,27 +248,34 @@ final class MotionFlowEngine {
     }
 
     // Must match the structs in MotionFlow.metal.
-    private struct SearchParams { var lod: Int32, hasPrev: Int32, radius: Int32, win: Int32, stride: Int32; var alpha: Float, step: Float, bias: Float }
-    private struct ComposeParams { var alpha: Float, costLo: Float, costHi: Float, incLo: Float, incHi: Float }
+    private struct SearchParams { var median: Int32, hasPrev: Int32, radius: Int32, win: Int32, stride: Int32; var alpha: Float, step: Float, bias: Float }
+    private struct LKParams { var alpha: Float; var win: Int32; var lambda: Float, maxStep: Float }
+    private struct DownParams { var horizontal: Int32 }
+    private struct ComposeParams { var alpha: Float, costLo: Float, costHi: Float, incLo: Float, incHi: Float, ratioLo: Float, ratioHi: Float, tapGap: Float }
     private struct StreakParams { var length: Float; var direction: Int32; var blend: Float, costLo: Float, costHi: Float; var maxTaps: Int32 }
 
     /// What one clip layer keeps: the two frames, the pyramid and where the result goes.
     private final class State {
         let width: Int, height: Int, finest: Int, levels: Int
         let texA: MTLTexture, texB: MTLTexture
-        let flow: [MTLTexture]            // per level, index 0 = the finest
-        let sub: MTLTexture               // the finest level's half pixel pass
+        /// The Gaussian pyramids of frames A and B by mip level (index 0 is the frame itself), and the X-only half step of each level.
+        let pyrA: [MTLTexture], pyrB: [MTLTexture], pyrTmp: [MTLTexture]
+        let flow: [[MTLTexture]]          // per level (index 0 = the finest) two textures the passes swap between
+        var finalFlow: MTLTexture         // where the finished motion of the finest level is
         let outBuffer: CVPixelBuffer
         let outTexture: MTLTexture
         var base: MTLTexture?, ping: MTLTexture?, pong: MTLTexture?
         var uploadedPair = Int.min
+        var pyramidPair = Int.min
         var cutPair = Int.min
         var cut = false
 
-        init(width: Int, height: Int, finest: Int, levels: Int, texA: MTLTexture, texB: MTLTexture, flow: [MTLTexture],
-             sub: MTLTexture, outBuffer: CVPixelBuffer, outTexture: MTLTexture) {
+        init(width: Int, height: Int, finest: Int, levels: Int, texA: MTLTexture, texB: MTLTexture,
+             pyrA: [MTLTexture], pyrB: [MTLTexture], pyrTmp: [MTLTexture], flow: [[MTLTexture]],
+             outBuffer: CVPixelBuffer, outTexture: MTLTexture) {
             self.width = width; self.height = height; self.finest = finest; self.levels = levels
-            self.texA = texA; self.texB = texB; self.flow = flow; self.sub = sub
+            self.texA = texA; self.texB = texB; self.pyrA = pyrA; self.pyrB = pyrB; self.pyrTmp = pyrTmp
+            self.flow = flow; self.finalFlow = flow[0][0]
             self.outBuffer = outBuffer; self.outTexture = outTexture
         }
     }
@@ -271,6 +283,9 @@ final class MotionFlowEngine {
     private let device: MTLDevice
     private let queue: MTLCommandQueue
     private let searchPipeline: MTLComputePipelineState
+    private let downPipeline: MTLComputePipelineState
+    private let lkPipeline: MTLComputePipelineState
+    private let medianPipeline: MTLComputePipelineState
     private let composePipeline: MTLComputePipelineState
     private let streakPipeline: MTLComputePipelineState
     private var textureCache: CVMetalTextureCache?
@@ -284,14 +299,23 @@ final class MotionFlowEngine {
               let queue = device.makeCommandQueue(),
               let library = device.makeDefaultLibrary(),
               let search = library.makeFunction(name: "flowSearch"),
+              let down = library.makeFunction(name: "flowDown"),
+              let lk = library.makeFunction(name: "flowLK"),
+              let median = library.makeFunction(name: "flowMedian"),
               let compose = library.makeFunction(name: "flowCompose"),
               let streak = library.makeFunction(name: "motionStreak"),
               let searchPipeline = try? device.makeComputePipelineState(function: search),
+              let downPipeline = try? device.makeComputePipelineState(function: down),
+              let lkPipeline = try? device.makeComputePipelineState(function: lk),
+              let medianPipeline = try? device.makeComputePipelineState(function: median),
               let composePipeline = try? device.makeComputePipelineState(function: compose),
               let streakPipeline = try? device.makeComputePipelineState(function: streak) else { return nil }
         self.device = device
         self.queue = queue
         self.searchPipeline = searchPipeline
+        self.downPipeline = downPipeline
+        self.lkPipeline = lkPipeline
+        self.medianPipeline = medianPipeline
         self.composePipeline = composePipeline
         self.streakPipeline = streakPipeline
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &textureCache)
@@ -337,7 +361,6 @@ final class MotionFlowEngine {
                 blit.copy(from: source, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
                           sourceSize: MTLSize(width: width, height: height, depth: 1),
                           to: target, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
-                blit.generateMipmaps(for: target)       // the pyramid samples the frames at coarser sizes
             }
             blit.endEncoding()
             state.uploadedPair = pairIndex
@@ -346,6 +369,10 @@ final class MotionFlowEngine {
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return plain() }
         // the motion is looked for at the moment of the picture: A for the first frame, B for the second, between for a mix
         let searchAlpha: Float = mode == .first ? 0 : mode == .second ? 1 : Float(alpha)
+        if state.pyramidPair != pairIndex {
+            buildPyramid(encoder, state)
+            state.pyramidPair = pairIndex
+        }
         runPyramid(encoder, state, alpha: searchAlpha)
         if let blur {
             var base = state.texA
@@ -386,39 +413,92 @@ final class MotionFlowEngine {
 
     // MARK: The passes
 
-    private func runPyramid(_ encoder: MTLComputeCommandEncoder, _ s: State, alpha: Float) {
-        encoder.setComputePipelineState(searchPipeline)
-        var previous: MTLTexture?
-        for k in stride(from: s.levels - 1, through: 0, by: -1) {
-            let p = k == s.levels - 1 ? Self.coarse : (k == 0 ? Self.fine : Self.mid)
-            searchPass(encoder, s, level: k, previous: previous, radius: p.radius, step: p.step, win: p.win, stride: p.stride,
-                       alpha: alpha, target: s.flow[k])
-            previous = s.flow[k]
+    /// The Gaussian pyramid of both frames (once per pair): each level is the one before blurred and halved, X then Y.
+    private func buildPyramid(_ encoder: MTLComputeCommandEncoder, _ s: State) {
+        encoder.setComputePipelineState(downPipeline)
+        for lod in 1..<s.pyrA.count {
+            for pyramid in [s.pyrA, s.pyrB] {
+                var x = DownParams(horizontal: 1)
+                encoder.setTexture(pyramid[lod - 1], index: 0)
+                encoder.setTexture(s.pyrTmp[lod], index: 1)
+                encoder.setBytes(&x, length: MemoryLayout<DownParams>.stride, index: 0)
+                dispatch(encoder, downPipeline, width: s.pyrTmp[lod].width, height: s.pyrTmp[lod].height)
+                var y = DownParams(horizontal: 0)
+                encoder.setTexture(s.pyrTmp[lod], index: 0)
+                encoder.setTexture(pyramid[lod], index: 1)
+                encoder.setBytes(&y, length: MemoryLayout<DownParams>.stride, index: 0)
+                dispatch(encoder, downPipeline, width: pyramid[lod].width, height: pyramid[lod].height)
+            }
         }
-        // half pixel refinement of the finest level (written to its own texture, never read and written at once)
-        let r = Self.sub
-        searchPass(encoder, s, level: 0, previous: previous, radius: r.radius, step: r.step, win: r.win, stride: r.stride,
-                   alpha: alpha, target: s.sub)
     }
 
-    private func searchPass(_ encoder: MTLComputeCommandEncoder, _ s: State, level k: Int, previous: MTLTexture?,
-                            radius: Int, step: Float, win: Int, stride: Int, alpha: Float, target: MTLTexture) {
-        var params = SearchParams(lod: Int32(s.finest + k), hasPrev: previous == nil ? 0 : 1, radius: Int32(radius), win: Int32(win),
-                                  stride: Int32(stride), alpha: alpha, step: step, bias: Self.bias)
-        encoder.setTexture(s.texA, index: 0)
-        encoder.setTexture(s.texB, index: 1)
-        encoder.setTexture(previous ?? s.texA, index: 2)        // never read when hasPrev is 0
+    /// The motion between the two frames at the moment `alpha`, coarse to fine, left in `s.finalFlow`. The coarsest level is a block
+    /// match; every finer level starts from the (median of the) coarser one and is improved by Lucas-Kanade steps, each followed by
+    /// a median of the motion.
+    private func runPyramid(_ encoder: MTLComputeCommandEncoder, _ s: State, alpha: Float) {
+        var previous: MTLTexture?
+        for k in stride(from: s.levels - 1, through: 0, by: -1) {
+            let lod = s.finest + k
+            if k == s.levels - 1 {
+                let c = Self.coarse
+                searchPass(encoder, s, lod: lod, previous: nil, radius: c.radius, step: c.step, win: c.win, stride: c.stride,
+                           bias: Self.coarseBias, alpha: alpha, target: s.flow[k][0])
+            } else {
+                // radius 0: just the one candidate, the median of the coarser motion
+                searchPass(encoder, s, lod: lod, previous: previous, radius: 0, step: 1, win: 1, stride: 1,
+                           bias: 0, alpha: alpha, target: s.flow[k][0])
+            }
+            let steps = k == s.levels - 1 ? Self.lkCoarse : (k == 0 ? Self.lkFine : Self.lkMid)
+            var cur = 0     // which of the level's two textures holds the motion now
+            for _ in 0..<steps {
+                lkPass(encoder, s, lod: lod, alpha: alpha, source: s.flow[k][cur], target: s.flow[k][1 - cur])
+                cur = 1 - cur
+                medianPass(encoder, source: s.flow[k][cur], target: s.flow[k][1 - cur])
+                cur = 1 - cur
+            }
+            previous = s.flow[k][cur]
+        }
+        s.finalFlow = previous ?? s.flow[0][0]
+    }
+
+    private func searchPass(_ encoder: MTLComputeCommandEncoder, _ s: State, lod: Int, previous: MTLTexture?,
+                            radius: Int, step: Float, win: Int, stride: Int, bias: Float, alpha: Float, target: MTLTexture) {
+        var params = SearchParams(median: 1, hasPrev: previous == nil ? 0 : 1, radius: Int32(radius), win: Int32(win),
+                                  stride: Int32(stride), alpha: alpha, step: step, bias: bias)
+        encoder.setComputePipelineState(searchPipeline)
+        encoder.setTexture(s.pyrA[lod], index: 0)
+        encoder.setTexture(s.pyrB[lod], index: 1)
+        encoder.setTexture(previous ?? s.pyrA[lod], index: 2)        // never read when hasPrev is 0
         encoder.setTexture(target, index: 3)
         encoder.setBytes(&params, length: MemoryLayout<SearchParams>.stride, index: 0)
         dispatch(encoder, searchPipeline, width: target.width, height: target.height)
     }
 
+    private func lkPass(_ encoder: MTLComputeCommandEncoder, _ s: State, lod: Int, alpha: Float, source: MTLTexture, target: MTLTexture) {
+        var params = LKParams(alpha: alpha, win: Int32(Self.lkWin), lambda: Self.lkLambda, maxStep: Self.lkMaxStep)
+        encoder.setComputePipelineState(lkPipeline)
+        encoder.setTexture(s.pyrA[lod], index: 0)
+        encoder.setTexture(s.pyrB[lod], index: 1)
+        encoder.setTexture(source, index: 2)
+        encoder.setTexture(target, index: 3)
+        encoder.setBytes(&params, length: MemoryLayout<LKParams>.stride, index: 0)
+        dispatch(encoder, lkPipeline, width: target.width, height: target.height)
+    }
+
+    private func medianPass(_ encoder: MTLComputeCommandEncoder, source: MTLTexture, target: MTLTexture) {
+        encoder.setComputePipelineState(medianPipeline)
+        encoder.setTexture(source, index: 0)
+        encoder.setTexture(target, index: 1)
+        dispatch(encoder, medianPipeline, width: target.width, height: target.height)
+    }
+
     private func compose(_ encoder: MTLComputeCommandEncoder, _ s: State, alpha: Float, target: MTLTexture) {
-        var params = ComposeParams(alpha: alpha, costLo: Self.costLo, costHi: Self.costHi, incLo: Self.jumpLo, incHi: Self.jumpHi)
+        var params = ComposeParams(alpha: alpha, costLo: Self.costLo, costHi: Self.costHi, incLo: Self.jumpLo, incHi: Self.jumpHi,
+                                   ratioLo: Self.ratioLo, ratioHi: Self.ratioHi, tapGap: Self.tapGap)
         encoder.setComputePipelineState(composePipeline)
         encoder.setTexture(s.texA, index: 0)
         encoder.setTexture(s.texB, index: 1)
-        encoder.setTexture(s.sub, index: 2)
+        encoder.setTexture(s.finalFlow, index: 2)
         encoder.setTexture(target, index: 3)
         encoder.setBytes(&params, length: MemoryLayout<ComposeParams>.stride, index: 0)
         dispatch(encoder, composePipeline, width: s.width, height: s.height)
@@ -438,7 +518,7 @@ final class MotionFlowEngine {
                                       costLo: Self.costLo, costHi: Self.costHi, maxTaps: Int32(Self.maxBlurTaps))
             encoder.setTexture(source, index: 0)
             encoder.setTexture(base, index: 1)
-            encoder.setTexture(s.sub, index: 2)
+            encoder.setTexture(s.finalFlow, index: 2)
             encoder.setTexture(target, index: 3)
             encoder.setBytes(&params, length: MemoryLayout<StreakParams>.stride, index: 0)
             dispatch(encoder, streakPipeline, width: s.width, height: s.height)
@@ -495,10 +575,26 @@ final class MotionFlowEngine {
     private func makeState(width: Int, height: Int) -> State? {
         let plan = MotionMath.plan(width: width, height: height, flowSide: Self.flowSide)
 
-        let frame = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: true)
-        frame.usage = [.shaderRead, .renderTarget]
-        frame.storageMode = .private
-        guard let texA = device.makeTexture(descriptor: frame), let texB = device.makeTexture(descriptor: frame) else { return nil }
+        // The frames are copied in at full size (a Gaussian pyramid is built from them, not mipmaps: see MotionFlow.metal).
+        func plain(_ w: Int, _ h: Int) -> MTLTexture? {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+            d.usage = [.shaderRead, .shaderWrite]
+            d.storageMode = .private
+            return device.makeTexture(descriptor: d)
+        }
+        guard let texA = plain(width, height), let texB = plain(width, height) else { return nil }
+
+        // level 0 of the pyramids is the frame itself; the coarsest level the flow works at is finest + levels - 1
+        let top = plan.finest + plan.levels - 1
+        var pyrA: [MTLTexture] = [texA], pyrB: [MTLTexture] = [texB], pyrTmp: [MTLTexture] = [texA]   // pyrTmp[0] unused
+        if top >= 1 {
+            for lod in 1...top {
+                let lw = MotionMath.mipSize(width, lod), lh = MotionMath.mipSize(height, lod)
+                guard let a = plain(lw, lh), let b = plain(lw, lh),
+                      let t = plain(lw, MotionMath.mipSize(height, lod - 1)) else { return nil }     // t: halved in X only
+                pyrA.append(a); pyrB.append(b); pyrTmp.append(t)
+            }
+        }
 
         func flowTexture(_ lod: Int) -> MTLTexture? {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float,
@@ -508,12 +604,11 @@ final class MotionFlowEngine {
             d.storageMode = .private
             return device.makeTexture(descriptor: d)
         }
-        var flow: [MTLTexture] = []
+        var flow: [[MTLTexture]] = []
         for k in 0..<plan.levels {
-            guard let t = flowTexture(plan.finest + k) else { return nil }
-            flow.append(t)
+            guard let t0 = flowTexture(plan.finest + k), let t1 = flowTexture(plan.finest + k) else { return nil }
+            flow.append([t0, t1])
         }
-        guard let sub = flowTexture(plan.finest) else { return nil }
 
         // The result goes into a pixel buffer, so the rest of the Core Image pipeline takes it like any decoded frame.
         let attributes: [String: Any] = [kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
@@ -526,6 +621,6 @@ final class MotionFlowEngine {
         guard let outTexture = device.makeTexture(descriptor: out, iosurface: surface, plane: 0) else { return nil }
 
         return State(width: width, height: height, finest: plan.finest, levels: plan.levels, texA: texA, texB: texB,
-                     flow: flow, sub: sub, outBuffer: outBuffer, outTexture: outTexture)
+                     pyrA: pyrA, pyrB: pyrB, pyrTmp: pyrTmp, flow: flow, outBuffer: outBuffer, outTexture: outTexture)
     }
 }

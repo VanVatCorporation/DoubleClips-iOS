@@ -36,6 +36,10 @@ struct ProjectSettingsSheet: View {
     @State private var preset: String
     @State private var tune: String
     @State private var stretch: Bool
+    /// "Copy imported media" of THIS project (MediaLinks); applied when the sheet closes.
+    @State private var copyImports: Bool
+    private let projectPath: String
+    private let onMediaCopied: () -> Void
     
     // Playback / thumbnails (live)
     @State private var previewFps: String
@@ -57,11 +61,14 @@ struct ProjectSettingsSheet: View {
                           "fast", "faster", "veryfast", "superfast", "ultrafast"]
     static let tunes = ["film", "animation", "grain", "stillimage", "fastdecode", "zerolatency"]
     
-    init(initial: EditingView.VideoSettings, engine: EditingView.EditingPlayer,
-         onCommit: @escaping (EditingView.VideoSettings) -> Void) {
+    init(initial: EditingView.VideoSettings, engine: EditingView.EditingPlayer, projectPath: String,
+         onMediaCopied: @escaping () -> Void = {}, onCommit: @escaping (EditingView.VideoSettings) -> Void) {
         self.initial = initial
         self.engine = engine
         self.onCommit = onCommit
+        self.projectPath = projectPath
+        self.onMediaCopied = onMediaCopied
+        _copyImports = State(initialValue: MediaLinks.of(projectPath).copyImports)
         _width = State(initialValue: String(initial.videoWidth))
         _height = State(initialValue: String(initial.videoHeight))
         _frameRate = State(initialValue: String(initial.frameRate))
@@ -212,6 +219,10 @@ struct ProjectSettingsSheet: View {
                 SettingRow(icon: "arrow.up.left.and.arrow.down.right", label: "Stretch media to fit") {
                     Toggle("", isOn: $stretch).labelsHidden()
                 }
+                RowDivider()
+                SettingRow(icon: "doc.on.doc", label: "Copy imported media") {
+                    Toggle("", isOn: $copyImports).labelsHidden()
+                }
             }
         }
     }
@@ -317,6 +328,18 @@ struct ProjectSettingsSheet: View {
     }
     
     /// Android: ParserHelper.TryParse(field, current) — unparsable text keeps the old value.
+    /// Off: what is copied stays copied, new imports only point at the original file. On: every valid pointer is copied into Clips now.
+    private func applyCopyImports() {
+        let links = MediaLinks.of(projectPath)
+        guard links.copyImports != copyImports else { return }
+        guard copyImports else { links.setCopyImports(false); return }
+        let refresh = onMediaCopied
+        Task.detached(priority: .userInitiated) {
+            let result = links.setCopyImports(true)
+            if result.copied > 0 { await MainActor.run { refresh() } }
+        }
+    }
+    
     private func commit() {
         func parse(_ text: String, _ fallback: Int, _ lo: Int, _ hi: Int) -> Int {
             let value = Int(text.trimmingCharacters(in: .whitespaces)) ?? fallback
@@ -334,6 +357,7 @@ struct ProjectSettingsSheet: View {
         edited.preset = preset
         edited.tune = tune
         edited.isStretchToFull = stretch
+        applyCopyImports()
         onCommit(edited)
     }
 }
