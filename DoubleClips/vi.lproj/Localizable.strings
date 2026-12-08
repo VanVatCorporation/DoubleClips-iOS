@@ -1020,3 +1020,6 @@
 "Clear all" = "Xóa hết";
 "Brush" = "Cọ vẽ";
 "Apply" = "Áp dụng";
+"Auto Remove Background" = "Tự động tách nền";
+"Manual Remove Background" = "Tách nền thủ công";
+"Paint red where the picture must go and green where it must stay. For a video the strokes hold for every frame. Using the brush replaces Auto Remove Background, and the other way round." = "Tô đỏ vào phần cần xóa và tô xanh vào phần cần giữ. Với video, nét cọ áp dụng cho mọi khung hình. Dùng cọ sẽ thay thế Tự động tách nền, và ngược lại.";
