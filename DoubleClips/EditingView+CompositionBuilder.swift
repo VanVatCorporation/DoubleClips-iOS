@@ -90,7 +90,8 @@ extension EditingView {
                                     baseProperties: clip.videoProperties, keyframes: clip.keyframes,
                                     inAnimation: clip.inAnimation, outAnimation: clip.outAnimation,
                                     duration: clip.duration, masks: clip.masks, blendMode: clip.blendMode,
-                                    chromaKeys: clip.chromaKeys, ownEffect: clip.ownEffect)
+                                    chromaKeys: clip.chromaKeys, removeBackground: clip.removeBackground,
+                                    ownEffect: clip.ownEffect)
                     }
                     
                     switch clip.type {

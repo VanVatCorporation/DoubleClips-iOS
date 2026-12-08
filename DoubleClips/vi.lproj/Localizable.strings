@@ -583,7 +583,8 @@
 "Tap the colour to remove in the preview." = "Chạm vào màu cần xóa trên bản xem trước.";
 "Tap the colour to remove" = "Chạm vào màu cần xóa";
 "The keys filter the clip's own picture before its colour grade and masks." = "Các khóa lọc hình của clip trước khi chỉnh màu và áp mặt nạ.";
-"The cut-out is not drawn on iOS yet; the switch is stored in the clip." = "iOS chưa vẽ phần tách nền; công tắc chỉ được lưu trong clip.";
+"Cuts the subject (a person, an animal or an object) out of the picture. Works on the device; nothing is downloaded." = "Tách chủ thể (người, động vật hoặc đồ vật) khỏi nền. Chạy ngay trên thiết bị, không cần tải gì thêm.";
+"Remove Background needs iOS 17 or later." = "Tách nền cần iOS 17 trở lên.";
 
 /* Custom group (template export) */
 "Custom group" = "Nhóm tùy chỉnh";
