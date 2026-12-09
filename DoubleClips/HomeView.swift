@@ -15,6 +15,7 @@ struct HomeView: View {
     @State private var pendingImport = false
     // "Open in DoubleClips" (IncomingFiles.swift) and Share project as ZIP (ProjectExporter.swift)
     @ObservedObject private var incoming = IncomingFileCenter.shared
+    @ObservedObject private var notifications = AppNotifications.shared
     @StateObject private var shareController = ProjectShareController()
     @State private var showAddProjectPopup: Bool = false
     @State private var editingProject: ProjectData? = nil
@@ -58,6 +59,19 @@ struct HomeView: View {
     
     /// Starts the import of a ZIP that was opened from outside the app, as soon as nothing else is
     /// in the way (editor closed, no other import running). Safe to call at any time.
+    /// Opens the project a tapped reminder points at (if it still exists). Another project open in the editor is closed first.
+    private func openProjectFromNotification() {
+        guard let path = notifications.takePendingProject(),
+              let project = ProjectData.loadProperties(from: path) else { return }
+        if let open = editingProject {
+            if open.projectPath == path { return }
+            editingProject = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { editingProject = project }
+        } else {
+            editingProject = project
+        }
+    }
+
     private func processIncomingZip() {
         guard editingProject == nil, !importer.isRunning, !shareController.isRunning,
               let url = incoming.takePending() else { return }
@@ -208,8 +222,11 @@ struct HomeView: View {
         .onAppear {
             loadProjects()
             processIncomingZip()
+            openProjectFromNotification()   // a cold launch from a tapped reminder
         }
         .onChange(of: incoming.pendingZip) { _, _ in processIncomingZip() }
+        // A tapped "finish your project" reminder: straight into that project's editor.
+        .onChange(of: notifications.pendingProjectPath) { _, _ in openProjectFromNotification() }
         // Back from the editor: a ZIP that arrived meanwhile can be imported now.
         .onChange(of: editingProject) { _, newValue in
             if newValue == nil { processIncomingZip() }

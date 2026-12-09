@@ -1041,3 +1041,12 @@
 "Copy imported media into new projects" = "Sao chép phương tiện đã nhập vào dự án mới";
 "Copying media into the project…" = "Đang sao chép phương tiện vào dự án…";
 "Some media is lost. Link it before exporting." = "Một số phương tiện bị mất. Hãy liên kết trước khi xuất.";
+
+/* Local notifications (AppNotifications) */
+"Your edit is waiting" = "Bản dựng đang chờ bạn";
+"Almost there?" = "Sắp xong rồi?";
+"Ready to finish it?" = "Hoàn thành nhé?";
+"Pick up \"%@\" where you left off." = "Tiếp tục \"%@\" từ chỗ bạn dừng lại.";
+"\"%@\" is one export away from done." = "Chỉ còn một lần xuất nữa là \"%@\" hoàn thành.";
+"Jump back into \"%@\"." = "Quay lại với \"%@\".";
+"Project reminders" = "Nhắc nhở dự án";

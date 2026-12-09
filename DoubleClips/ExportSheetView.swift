@@ -92,7 +92,12 @@ struct ExportSheetView: View {
             }
         }
         .onChange(of: exporter.state) { state in
-            if case .finished(let url) = state { onFinished?(url) }
+            if case .finished(let url) = state {
+                onFinished?(url)
+                // No reminder for this project until it changes again; and the first time, ask to send notifications.
+                AppNotifications.shared.exportFinished(projectPath: project.projectPath)
+                AppNotifications.shared.askPermissionOnce()
+            }
             guard exportingForTemplate else { return }
             switch state {
             case .finished(let url):
