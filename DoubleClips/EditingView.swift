@@ -374,7 +374,7 @@ struct EditingView: View {
                                     pps: timelinePPS(width: geo.size.width),
                                     fitted: isPreview
                                 )
-                                .frame(width: geo.size.width - Constants.TRACK_LABEL_WIDTH, height: 20)
+                                .frame(width: max(0, geo.size.width - Constants.TRACK_LABEL_WIDTH), height: 20)
                             }
                             .frame(height: 20)
                             
@@ -585,7 +585,7 @@ struct EditingView: View {
                                         .padding(.leading, centerOffset)
                                         .padding(.trailing, centerOffset)
                                     }
-                                    .frame(width: geo.size.width - Constants.TRACK_LABEL_WIDTH, height: contentHeight)
+                                    .frame(width: max(0, geo.size.width - Constants.TRACK_LABEL_WIDTH), height: max(0, contentHeight))
                                     .simultaneousGesture(
                                         MagnificationGesture()
                                             .updating($pinchScale) { currentState, gestureState, _ in

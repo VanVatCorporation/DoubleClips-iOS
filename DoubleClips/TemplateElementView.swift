@@ -18,7 +18,7 @@ struct TemplateElementView: View {
                         image
                             .resizable()
                             .scaledToFill() // Fill the width
-                            .frame(width: itemWidth - (Dimens.spacingXs * 2)) // Adjust width for inner padding
+                            .frame(width: max(0, itemWidth - (Dimens.spacingXs * 2))) // Adjust width for inner padding
                             .frame(maxHeight: (itemWidth - (Dimens.spacingXs * 2)) * 16 / 9) // Cap height
                             .clipped()
                     } else if phase.error != nil {
