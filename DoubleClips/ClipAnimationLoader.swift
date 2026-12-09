@@ -344,8 +344,9 @@ enum ClipAnimationLoader {
 
 // MARK: - Strict JSON parser (RFC 8259)
 //
-// Numbers are returned as Double, strings as String, arrays as [Any], objects as [String: Any];
-// null / booleans are rejected outright (no animation file needs them). Rejects duplicate keys,
+// Numbers are returned as Double, strings as String, arrays as [Any], objects as [String: Any],
+// true / false as Bool (effect and transition styles use them as flags: "invert", "normalized",
+// "randomSign"); null is rejected outright (no file needs it). Rejects duplicate keys,
 // trailing data, leading zeros, NaN / Infinity, control characters in strings, and nesting deeper
 // than 12 levels.
 
@@ -396,10 +397,23 @@ private struct StrictJSON {
         case UInt8(ascii: "["): return try parseArray(depth: depth + 1)
         case UInt8(ascii: "\""): return try parseString()
         case UInt8(ascii: "-"), UInt8(ascii: "0")...UInt8(ascii: "9"): return try parseNumber()
-        default: throw error("unexpected character (only objects, arrays, strings and numbers are allowed)")
+        case UInt8(ascii: "t") where matches("true"): pos += 4; return true
+        case UInt8(ascii: "f") where matches("false"): pos += 5; return false
+        default: throw error("unexpected character (only objects, arrays, strings, numbers, true and false are allowed)")
         }
     }
     
+    /// The literal `word` starts at the current position (and is not the start of a longer word).
+    private func matches(_ word: String) -> Bool {
+        let w = Array(word.utf8)
+        guard pos + w.count <= bytes.count, Array(bytes[pos..<(pos + w.count)]) == w else { return false }
+        if pos + w.count < bytes.count {
+            let next = bytes[pos + w.count]
+            if (next >= 97 && next <= 122) || (next >= 65 && next <= 90) || (next >= 48 && next <= 57) || next == 95 { return false }
+        }
+        return true
+    }
+
     private mutating func parseObject(depth: Int) throws -> [String: Any] {
         pos += 1   // {
         var object: [String: Any] = [:]

@@ -536,7 +536,7 @@ struct VoiceoverLiveClipView: View {
                 }
                 ctx.stroke(path, with: .color(.white.opacity(0.85)), lineWidth: 1)
             }
-            .frame(width: CGFloat(to - from) * pps, height: Constants.TRACK_CLIP_HEIGHT)
+            .frame(width: max(0, CGFloat(to - from) * pps), height: Constants.TRACK_CLIP_HEIGHT)
             .offset(x: CGFloat(from) * pps)
             .allowsHitTesting(false)
         }
