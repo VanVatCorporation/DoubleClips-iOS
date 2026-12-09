@@ -798,6 +798,7 @@ struct EditingView: View {
             setupToolbars()
             handleEditZoneInteraction()
             if !isPreview {
+                AppNotifications.shared.cancelProjectReminder()   // back in the editor: last time's reminder isn't needed
                 ReverseManager.shared.configure(projectPath: project.projectPath, timeline: timeline, commandManager: commandManager,
                                                 onChanged: { rebuildPreview() })
                 ReverseManager.shared.syncAll()      // flagged clips without their reversed copy get it made
@@ -831,6 +832,7 @@ struct EditingView: View {
             voiceover.shutdown()
             saveNow()
             engine.releaseAudio()
+            scheduleReminderOnLeaving()
             if !isPreview {
                 MediaLinks.activeProject = nil
                 MediaLinks.close(project.projectPath)
@@ -847,6 +849,9 @@ struct EditingView: View {
         }
         .onChange(of: scenePhase) { phase in
             if phase != .active { saveNow() }   // Android saves in onPause/onStop too
+            // Leaving the app from the editor counts as leaving the editor; coming back cancels the reminder again.
+            if phase == .background { scheduleReminderOnLeaving() }
+            if phase == .active && !isPreview { AppNotifications.shared.cancelProjectReminder() }
         }
         .alert("Process proxy clips?", isPresented: Binding(get: { proxyPrompt != nil }, set: { if !$0 { proxyPrompt = nil } })) {
             Button("Process") { proxyPrompt = nil; ProxyManager.shared.processMissing() }
@@ -2713,6 +2718,13 @@ private struct TrackRowView: View {
         return right >= media.scrollOffset - margin && left <= media.scrollOffset + viewport + margin
     }
     
+    /// One "finish your project" reminder about a day later (AppNotifications), if there is something in this project. An
+    /// export of it cancels the reminder; so does coming back.
+    private func scheduleReminderOnLeaving() {
+        guard !isPreview, timeline.tracks.contains(where: { !$0.clips.isEmpty }) else { return }
+        AppNotifications.shared.scheduleProjectReminder(project: project)
+    }
+
     private var clipsOnScreen: [EditingView.Clip] {
         track.clips.filter { clip in
             clip.id == selectedClipID || selectedClipIDs.contains(clip.id) || draggingClipIDs.contains(clip.id) || isNearScreen(clip)

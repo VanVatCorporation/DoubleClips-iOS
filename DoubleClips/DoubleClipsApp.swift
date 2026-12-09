@@ -17,6 +17,11 @@ struct DoubleClipsApp: App {
     
     @State private var showAdsPopup: Bool = false
     @State private var showEarlyAccessPopup: Bool = false
+
+    init() {
+        // Before anything else: a tap on a reminder that launched the app is delivered to this delegate.
+        AppNotifications.shared.activate()
+    }
     
     var colorScheme: ColorScheme? {
         switch themeMode {
