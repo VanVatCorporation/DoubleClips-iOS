@@ -104,6 +104,8 @@ struct MyAsset: Decodable, Identifiable, Hashable {
     let downloads: Int64
     let reportCount: Int
     let createdAt: Date
+    /// The author lets people comment (nil from an older server = yes).
+    let commentsEnabled: Bool?
     /// public (listed) | restricted (no active link) | review (hidden by reports) | deleted (file in the trash)
     let state: String
     /// link | folder: what makes it public (folder = a link on a folder above it)
@@ -122,7 +124,7 @@ struct AssetsClient {
 
     private struct Ok: Decodable {}
 
-    private func send<T: Decodable>(_ type: T.Type, _ method: String, _ path: String, query: [String: String?] = [:],
+    func send<T: Decodable>(_ type: T.Type, _ method: String, _ path: String, query: [String: String?] = [:],
                                     body: (any Encodable)? = nil, auth: Bool = true) async throws -> T {
         let req = try drive.makeRequest(method, path, query: query, body: body, auth: auth)
         let (data, response) = try await drive.session.data(for: req)
@@ -277,17 +279,19 @@ struct AssetsClient {
         return try await send(R.self, "GET", "/assets/mine").items
     }
 
-    func publish(node: DriveNode, kind: AssetKind, title: String, description: String, tags: [String]) async throws -> MyAsset {
-        struct B: Encodable { let nodeId: String; let kind: String; let title: String; let description: String; let tags: [String]; let rights: Bool }
+    func publish(node: DriveNode, kind: AssetKind, title: String, description: String, tags: [String], commentsEnabled: Bool = true) async throws -> MyAsset {
+        struct B: Encodable { let nodeId: String; let kind: String; let title: String; let description: String; let tags: [String]; let commentsEnabled: Bool; let rights: Bool }
         struct R: Decodable { let asset: MyAsset }
         return try await send(R.self, "POST", "/assets",
-                              body: B(nodeId: node.id, kind: kind.rawValue, title: title, description: description, tags: tags, rights: true)).asset
+                              body: B(nodeId: node.id, kind: kind.rawValue, title: title, description: description, tags: tags,
+                                      commentsEnabled: commentsEnabled, rights: true)).asset
     }
 
-    func update(_ asset: MyAsset, title: String, description: String, tags: [String]) async throws -> MyAsset {
-        struct B: Encodable { let title: String; let description: String; let tags: [String] }
+    func update(_ asset: MyAsset, title: String, description: String, tags: [String], commentsEnabled: Bool? = nil) async throws -> MyAsset {
+        struct B: Encodable { let title: String; let description: String; let tags: [String]; let commentsEnabled: Bool }
         struct R: Decodable { let asset: MyAsset }
-        return try await send(R.self, "PATCH", "/assets/\(asset.id)", body: B(title: title, description: description, tags: tags)).asset
+        return try await send(R.self, "PATCH", "/assets/\(asset.id)",
+                              body: B(title: title, description: description, tags: tags, commentsEnabled: commentsEnabled ?? asset.commentsEnabled ?? true)).asset
     }
 
     /// A JPEG of at most 200 KB.

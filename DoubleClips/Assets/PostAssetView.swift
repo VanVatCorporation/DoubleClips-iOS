@@ -28,6 +28,7 @@ struct PostAssetView: View {
     @State private var preview: Data?
     @State private var photo: PhotosPickerItem?
     @State private var rights = false
+    @State private var allowComments = true
     @State private var showPicker = false
     @State private var showImporter = false
     @StateObject private var transfer = PostTransfer()
@@ -64,6 +65,7 @@ struct PostAssetView: View {
                         TextField("Title", text: $title)
                         TextField("Tags (comma separated)", text: $tags).textInputAutocapitalization(.never)
                         TextField("Description (optional)", text: $text, axis: .vertical).lineLimit(2...6)
+                        Toggle("Let people comment on this", isOn: $allowComments)
                     }
                     Section("Preview picture") {
                         if let preview, let image = UIImage(data: preview) {
@@ -165,6 +167,7 @@ struct PostAssetView: View {
         let assetTitle = title.trimmingCharacters(in: .whitespaces)
         let assetText = text
         let assetTags = Self.splitTags(tags)
+        let assetComments = allowComments
         let picture = preview
         transfer.begin(name: name, uploading: pickedNode == nil && (pickedLocal != nil || pickedFolder != nil))
 
@@ -197,7 +200,7 @@ struct PostAssetView: View {
                 guard let target else { return }
                 transfer.phase = .posting
                 let asset = try await AssetsClient.shared.publish(node: target, kind: assetKind, title: assetTitle,
-                                                                  description: assetText, tags: assetTags)
+                                                                  description: assetText, tags: assetTags, commentsEnabled: assetComments)
                 if let picture { try? await AssetsClient.shared.uploadPreview(assetId: asset.id, jpeg: picture) }
                 onPosted()
             } catch is CancellationError {

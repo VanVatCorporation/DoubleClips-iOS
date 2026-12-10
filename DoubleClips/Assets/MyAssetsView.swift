@@ -160,6 +160,7 @@ struct EditAssetSheet: View {
     @State private var title: String
     @State private var text: String
     @State private var tags: String
+    @State private var allowComments: Bool
     @State private var saving = false
     @State private var errorText: String?
 
@@ -169,6 +170,7 @@ struct EditAssetSheet: View {
         _title = State(initialValue: asset.title)
         _text = State(initialValue: asset.description ?? "")
         _tags = State(initialValue: asset.tags.joined(separator: ", "))
+        _allowComments = State(initialValue: asset.commentsEnabled ?? true)
     }
 
     var body: some View {
@@ -177,6 +179,7 @@ struct EditAssetSheet: View {
                 Section("Title") { TextField("Title", text: $title) }
                 Section("Tags (comma separated)") { TextField("beat, smooth, 4k", text: $tags).textInputAutocapitalization(.never) }
                 Section("Description") { TextField("What is it, how to use it", text: $text, axis: .vertical).lineLimit(3...8) }
+                Section { Toggle("Let people comment on this", isOn: $allowComments) }
                 if let errorText { Text(errorText).foregroundColor(.red).font(.footnote) }
             }
             .navigationTitle("Edit asset")
@@ -192,7 +195,7 @@ struct EditAssetSheet: View {
         saving = true
         Task {
             do {
-                let updated = try await AssetsClient.shared.update(asset, title: title, description: text, tags: PostAssetView.splitTags(tags))
+                let updated = try await AssetsClient.shared.update(asset, title: title, description: text, tags: PostAssetView.splitTags(tags), commentsEnabled: allowComments)
                 onSaved(updated)
                 dismiss()
             } catch {
