@@ -64,6 +64,7 @@ enum TemplateSearchAPI {
         var body: [String: Any] = ["query": query]
         if let viewer = TemplateAPI.viewer { body["username"] = viewer }
         var request = URLRequest(url: url)
+        request.addAccountToken()
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(TemplateAPI.deviceId, forHTTPHeaderField: "X-Device-Id")
@@ -81,6 +82,7 @@ enum TemplateSearchAPI {
         components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         guard let url = components.url else { throw TemplateAPIError.badResponse }
         var request = URLRequest(url: url)
+        request.addAccountToken()
         request.setValue(TemplateAPI.deviceId, forHTTPHeaderField: "X-Device-Id")
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { throw TemplateAPIError.badResponse }

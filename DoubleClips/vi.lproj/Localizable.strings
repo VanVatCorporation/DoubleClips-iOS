@@ -1061,3 +1061,7 @@
 "Log in to comment" = "Đăng nhập để bình luận";
 "No comments yet" = "Chưa có bình luận nào";
 "Couldn't load the comments" = "Không tải được bình luận";
+"Photo or video" = "Ảnh hoặc video";
+"Only images, videos and audio can be attached" = "Chỉ có thể đính kèm ảnh, video và âm thanh";
+"That file is too large (images 5 MB, video 50 MB, audio 10 MB)" = "Tệp quá lớn (ảnh 5 MB, video 50 MB, âm thanh 10 MB)";
+"You can attach up to %d files" = "Bạn chỉ có thể đính kèm tối đa %d tệp";

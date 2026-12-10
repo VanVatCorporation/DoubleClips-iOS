@@ -92,6 +92,8 @@ enum AuthorStatsAPI {
         guard let url = components.url else { throw TemplateAPIError.badResponse }
 
         var request = URLRequest(url: url)
+
+        request.addAccountToken()
         request.setValue(TemplateAPI.deviceId, forHTTPHeaderField: "X-Device-Id")
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw TemplateAPIError.badResponse }

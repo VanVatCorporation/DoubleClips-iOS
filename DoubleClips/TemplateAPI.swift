@@ -167,7 +167,7 @@ enum TemplateAPI {
         return URLSession(configuration: config)
     }()
 
-    /// The signed-in username, or nil. (Self-asserted for now: the server has no token for the native apps yet.)
+    /// The signed-in username, or nil. Every request also carries the account's token (URLRequest.addAccountToken), which is what the server trusts.
     static var viewer: String? {
         let name = AuthRepository.shared.currentUser?.username?.trimmingCharacters(in: .whitespacesAndNewlines)
         return (name?.isEmpty == false) ? name : nil
@@ -214,6 +214,8 @@ enum TemplateAPI {
         guard let url = components.url else { throw TemplateAPIError.badResponse }
 
         var request = URLRequest(url: url)
+
+        request.addAccountToken()
         request.setValue(deviceId, forHTTPHeaderField: "X-Device-Id")
         let (data, response) = try await session.data(for: request)
         try check(response, data)
@@ -257,6 +259,7 @@ enum TemplateAPI {
         // 2. ask the server
         do {
             var request = URLRequest(url: URL(string: base + path)!)
+            request.addAccountToken()
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue(deviceId, forHTTPHeaderField: "X-Device-Id")
@@ -299,6 +302,7 @@ enum TemplateAPI {
         var body: [String: Any] = ["templateId": templateId]
         if let viewer = viewer { body["username"] = viewer }
         var request = URLRequest(url: url)
+        request.addAccountToken()
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(deviceId, forHTTPHeaderField: "X-Device-Id")
