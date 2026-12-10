@@ -32,6 +32,8 @@ struct TemplateData: Identifiable, Codable, Hashable {
     var isBookmarked: Bool?
     /// false = the author turned comments off: the list can still be read, nothing new can be added. (Older servers send nothing = on.)
     var commentsEnabled: Bool = true
+    /// The author lets viewers open the filled template in the editor. (Older servers send nothing = yes.)
+    var editable: Bool = true
 }
 
 // MARK: - Tolerant decoding
@@ -51,7 +53,7 @@ extension TemplateData {
         case templateSnapshotLink, templateVideoLink, templateTimestamp, templateDuration
         case templateTotalClip, additionalResourceName, viewCount, useCount, heartCount
         case templateTimelineLink, templateContentLink
-        case bookmarkCount, commentCount, isLiked, isBookmarked, commentsEnabled
+        case bookmarkCount, commentCount, isLiked, isBookmarked, commentsEnabled, editable
     }
 
     init(from decoder: Decoder) throws {
@@ -83,7 +85,8 @@ extension TemplateData {
                   commentCount: Int(clamping: c.lenientInt64(.commentCount)),
                   isLiked: c.lenientBool(.isLiked),
                   isBookmarked: c.lenientBool(.isBookmarked),
-                  commentsEnabled: c.lenientBool(.commentsEnabled) ?? true)
+                  commentsEnabled: c.lenientBool(.commentsEnabled) ?? true,
+                  editable: c.lenientBool(.editable) ?? true)
     }
 
     /// Decodes the server's template list, dropping entries that are unusable instead of failing

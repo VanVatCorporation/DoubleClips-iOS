@@ -1065,3 +1065,12 @@
 "Only images, videos and audio can be attached" = "Chỉ có thể đính kèm ảnh, video và âm thanh";
 "That file is too large (images 5 MB, video 50 MB, audio 10 MB)" = "Tệp quá lớn (ảnh 5 MB, video 50 MB, âm thanh 10 MB)";
 "You can attach up to %d files" = "Bạn chỉ có thể đính kèm tối đa %d tệp";
+"Let viewers edit this template" = "Cho phép mọi người chỉnh sửa mẫu này";
+"Clip %lld is shorter than the template's clip" = "Clip %d ngắn hơn clip của mẫu";
+"Your video is %.1fs and the template keeps this clip for %.1fs. What should happen for the rest?" = "Video của bạn dài %.1fs còn mẫu giữ clip này %.1fs. Phần còn lại nên thế nào?";
+"Repeat it" = "Lặp lại";
+"Hold the last picture" = "Giữ khung hình cuối";
+"Slow it down" = "Làm chậm lại";
+"Do the same for the other short clips" = "Làm tương tự cho các clip ngắn khác";
+"Don't use it" = "Không dùng";
+"EDIT" = "CHỈNH SỬA";

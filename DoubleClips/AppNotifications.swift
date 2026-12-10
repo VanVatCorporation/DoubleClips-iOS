@@ -46,6 +46,9 @@ final class AppNotifications: NSObject, ObservableObject, UNUserNotificationCent
         center.delegate = self
     }
 
+    /// Asks HomeView to open this project in the editor (a filled template that became a project).
+    func requestOpenProject(_ path: String) { pendingProjectPath = path }
+
     func takePendingProject() -> String? {
         defer { pendingProjectPath = nil }
         return pendingProjectPath

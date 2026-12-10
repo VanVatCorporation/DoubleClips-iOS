@@ -36,8 +36,10 @@ enum TemplateRenderer {
     private static let fontExtensions: Set<String> = ["ttf", "otf", "ttc", "otc"]
     
     @MainActor
+    /// `asProject`: the working folder is a real project in the projects folder (named after the template), saved with its
+    /// timeline and settings and ready for the editor; it must NOT be cleaned up. Otherwise it is a temporary folder for the export.
     static func prepare(template: TemplateData, slots: [TemplateClipSlot], settings: EditingView.VideoSettings,
-                        log: @escaping (String) -> Void) async throws -> PreparedTemplateRender {
+                        asProject: Bool = false, log: @escaping (String) -> Void) async throws -> PreparedTemplateRender {
         let fm = FileManager.default
         
         // 1. A fresh timeline (never the one the screen shows: this one gets edited).
@@ -48,8 +50,25 @@ enum TemplateRenderer {
             throw RenderError(Lf("The template changed: it now has %lld replaceable clips, not %lld. Reopen it.", info.slots.count, slots.count))
         }
         
-        let directory = fm.temporaryDirectory.appendingPathComponent(Constants.TEMPLATE_RENDER_FOLDER_PREFIX + UUID().uuidString,
+        let directory: URL
+        if asProject {
+            let projects = URL(fileURLWithPath: Constants.DEFAULT_PROJECT_DIRECTORY, isDirectory: true)
+            try fm.createDirectory(at: projects, withIntermediateDirectories: true)
+            let illegal = CharacterSet(charactersIn: "\\/:*?\"<>|")
+            var safe = (template.templateTitle.isEmpty ? "Template" : template.templateTitle)
+                .components(separatedBy: illegal).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+            if safe.isEmpty { safe = "Template" }
+            var candidate = projects.appendingPathComponent(safe, isDirectory: true)
+            var n = 1
+            while fm.fileExists(atPath: candidate.path) {
+                candidate = projects.appendingPathComponent("\(safe) (\(n))", isDirectory: true)
+                n += 1
+            }
+            directory = candidate
+        } else {
+            directory = fm.temporaryDirectory.appendingPathComponent(Constants.TEMPLATE_RENDER_FOLDER_PREFIX + UUID().uuidString,
                                                                       isDirectory: true)
+        }
         let clipsDirectory = directory.appendingPathComponent(Constants.DEFAULT_CLIP_DIRECTORY, isDirectory: true)
         let fontsDirectory = directory.appendingPathComponent(Constants.PROJECT_FONTS_DIRECTORY, isDirectory: true)
         try fm.createDirectory(at: clipsDirectory, withIntermediateDirectories: true)
@@ -117,6 +136,10 @@ enum TemplateRenderer {
                 }
                 log(String(format: "Clip %d placed: %@, %.1fs of %.1fs", i + 1, isVideo ? "video" : "image",
                            clip.duration, target))
+                if isVideo, let fix = slot.shortFix, clip.duration < target - 0.05 {
+                    await applyShortFix(timeline, clip, fix, slotDuration: target, video: destination,
+                                        clipsDirectory: clipsDirectory, number: i + 1, log: log)
+                }
             }
             
             // 4. Settings, fonts, the project record.
@@ -124,15 +147,114 @@ enum TemplateRenderer {
             try JSONEncoder().encode(settings).write(to: settingsURL, options: .atomic)
             ProjectFonts.registerAll(projectPath: directory.path)
             
-            let title = template.templateTitle.isEmpty ? "Template" : template.templateTitle
-            let project = ProjectData(projectPath: directory.path, projectTitle: title,
+            let title = asProject ? directory.lastPathComponent
+                : (template.templateTitle.isEmpty ? "Template" : template.templateTitle)
+            var project = ProjectData(projectPath: directory.path, projectTitle: title,
                                       projectTimestamp: Int64(Date().timeIntervalSince1970 * 1000),
                                       projectSize: 0, projectDuration: Int64(timeline.duration * 1000))
-            log("Ready to render.")
+            if asProject {
+                IOHelper.createEmptyDirectories(IOHelper.combinePath(directory.path, Constants.DEFAULT_CLIP_TEMP_DIRECTORY, "frames"))
+                IOHelper.createEmptyDirectories(IOHelper.combinePath(directory.path, Constants.DEFAULT_PREVIEW_CLIP_DIRECTORY))
+                MediaLinks.initNewProject(directory.path, copyImports: MediaLinks.globalCopyImports)   // later imports follow the app setting
+                project.version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+                project.savePropertiesAtProject()
+                // The timeline is written NOW (the editor opens right after); the store then adds the preview picture.
+                timeline.recalculateDuration()
+                timeline.reloadTrackIndex()
+                let json = try JSONEncoder().encode(timeline)
+                try json.write(to: directory.appendingPathComponent(Constants.DEFAULT_TIMELINE_FILENAME), options: .atomic)
+                try? EditingView.TimelineStore.save(project: project, timeline: timeline, settings: settings)
+                log("Project \"\(title)\" created.")
+            } else {
+                log("Ready to render.")
+            }
             return PreparedTemplateRender(project: project, timeline: timeline, directory: directory)
         } catch {
             try? fm.removeItem(at: directory)
             throw error
+        }
+    }
+    
+    // MARK: A video shorter than the template's clip
+    
+    /// The clip is shorter than the slot: fill the rest of the slot's time the way the person chose.
+    /// stretch slows the clip down so it lasts the whole slot (not below the slowest speed the editor allows), loop puts copies of it
+    /// one after the other, freeze holds the last picture as a still. Whatever cannot be done leaves the clip ending early.
+    @MainActor
+    private static func applyShortFix(_ timeline: EditingView.Timeline, _ clip: EditingView.Clip, _ fix: TemplateClipSlot.ShortFix,
+                                      slotDuration: Float, video: URL, clipsDirectory: URL, number: Int,
+                                      log: @escaping (String) -> Void) async {
+        let minLength: Float = 0.05
+        let source = max(minLength, clip.originalDuration - clip.startClipTrim - clip.endClipTrim)   // source seconds it plays
+        let length = clip.duration
+        guard let track = timeline.tracks.first(where: { $0.clips.contains(where: { $0 === clip }) }),
+              let at = track.clips.firstIndex(where: { $0 === clip }) else { return }
+        
+        switch fix {
+        case .stretch:
+            let speed = max(Float(EditingView.ClipTimeMap.minSpeed), source / slotDuration)
+            clip.videoProperties.valueSpeed = speed
+            clip.refitDuration()
+            clip.duration = min(slotDuration, max(minLength, clip.duration))
+            log(String(format: "Clip %d stretched to %.1fs (speed %.2fx).", number, clip.duration, speed))
+            
+        case .loop:
+            guard length > minLength else { return }
+            var filled = length
+            var copies = 0
+            while filled < slotDuration - 0.02, copies < 200 {
+                let copy = clip.copy()
+                copy.startTime = clip.startTime + filled
+                let remaining = slotDuration - filled
+                if remaining < length {            // the last copy plays only the first part of the source
+                    let playSource = Float(clip.timeMap.sourceOffset(atLocal: Double(remaining)))
+                    let span = max(minLength, min(source, playSource))
+                    copy.endClipTrim = max(0, copy.originalDuration - copy.startClipTrim - span)
+                    copy.duration = max(minLength, remaining)
+                }
+                track.clips.insert(copy, at: at + 1 + copies)
+                filled += copy.duration
+                copies += 1
+            }
+            log("Clip \(number) repeated \(copies) more time(s) to fill " + String(format: "%.1fs.", slotDuration))
+            
+        case .freeze:
+            let lastSecond = max(0, Double(clip.originalDuration - clip.endClipTrim - 0.05))
+            let still = clipsDirectory.appendingPathComponent("template-freeze-\(number).png")
+            guard await grabFrame(of: video, at: lastSecond, to: still) else {
+                log("Clip \(number): the last picture couldn't be read, the clip ends early.")
+                return
+            }
+            let hold = clip.copy()
+            hold.type = .image
+            hold.clipName = still.lastPathComponent
+            hold.startTime = clip.startTime + length
+            hold.videoProperties.valueSpeed = 1
+            let rest = slotDuration - length
+            hold.originalDuration = rest
+            hold.startClipTrim = 0
+            hold.endClipTrim = 0
+            hold.duration = rest
+            hold.isClipHasAudio = false
+            hold.audioVolume = 0
+            track.clips.insert(hold, at: at + 1)
+            log(String(format: "Clip %d holds its last picture for %.1fs.", number, rest))
+        }
+    }
+    
+    /// Writes the frame of `video` at `seconds` to `url` as a PNG; true when the picture exists afterwards.
+    private static func grabFrame(of video: URL, at seconds: Double, to url: URL) async -> Bool {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: video))
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        do {
+            let image = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
+            guard let data = UIImage(cgImage: image).pngData() else { return false }
+            try data.write(to: url, options: .atomic)
+            return true
+        } catch {
+            return false
         }
     }
     

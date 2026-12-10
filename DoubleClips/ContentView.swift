@@ -15,6 +15,7 @@ struct ContentView: View {
     @State private var selection: Tab = .home
     @State private var isBlockingGestures: Bool = false // Prevents tabs swipe when in Editor
     @ObservedObject private var incoming = IncomingFileCenter.shared
+    @ObservedObject private var notifications = AppNotifications.shared
     /// Shared between HomeView ("Back up" context-menu shortcut) and StorageView (full Storage tab).
     @StateObject private var storageModel = StorageModel()
     
@@ -67,6 +68,10 @@ struct ContentView: View {
         }
         // A project ZIP opened from Files is imported by HomeView: make sure it is on screen.
         .onChange(of: incoming.pendingZip) { _, newValue in
+            if newValue != nil { selection = .home }
+        }
+        // A project to open (a tapped reminder, or a filled template opened for editing): HomeView opens it, so show HomeView.
+        .onChange(of: notifications.pendingProjectPath) { _, newValue in
             if newValue != nil { selection = .home }
         }
         // Swipe left/right to change tabs, just like Android ViewPager.

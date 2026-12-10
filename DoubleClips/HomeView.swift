@@ -61,8 +61,9 @@ struct HomeView: View {
     /// in the way (editor closed, no other import running). Safe to call at any time.
     /// Opens the project a tapped reminder points at (if it still exists). Another project open in the editor is closed first.
     private func openProjectFromNotification() {
-        guard let path = notifications.takePendingProject(),
-              let project = ProjectData.loadProperties(from: path) else { return }
+        guard let path = notifications.takePendingProject() else { return }
+        loadProjects()   // a project made while the list was not on screen (a template opened for editing)
+        guard let project = ProjectData.loadProperties(from: path) else { return }
         if let open = editingProject {
             if open.projectPath == path { return }
             editingProject = nil
