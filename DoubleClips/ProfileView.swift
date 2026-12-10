@@ -11,6 +11,8 @@ struct ProfileView: View {
     @State private var showStatistics: Bool = false
     /// The account's Liked / Saved templates, shown full screen.
     @State private var templateCollection: TemplateFeedSource?
+    /// The account's Liked / Saved assets, shown full screen.
+    @State private var assetCollection: AssetsMode?
     
     var isLoggedIn: Bool {
         authRepo.currentUser != nil
@@ -169,6 +171,14 @@ struct ProfileView: View {
                                     SettingsRow(icon: "bookmark.fill", title: "Saved Templates", height: 50)
                                 }
                                 Divider().padding(.leading, 56)
+                                Button(action: { assetCollection = .hearted }) {
+                                    SettingsRow(icon: "heart.circle.fill", title: "Liked Assets", height: 50)
+                                }
+                                Divider().padding(.leading, 56)
+                                Button(action: { assetCollection = .bookmarked }) {
+                                    SettingsRow(icon: "bookmark.circle.fill", title: "Saved Assets", height: 50)
+                                }
+                                Divider().padding(.leading, 56)
                                 SettingsRow(icon: "questionmark.circle.dashed", title: "Legal information", height: 50)
                                 
                                 // Log Out
@@ -225,6 +235,9 @@ struct ProfileView: View {
             }
             .fullScreenCover(item: $templateCollection) { source in
                 TemplateCollectionView(source: source)
+            }
+            .fullScreenCover(item: $assetCollection) { mode in
+                AssetsView(onClose: { assetCollection = nil }, initialMode: mode)
             }
             .fullScreenCover(isPresented: $showStatistics) {
                 StatisticsView()
