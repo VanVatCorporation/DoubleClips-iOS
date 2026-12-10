@@ -45,9 +45,19 @@ struct TemplateClipSlot: Identifiable {
     /// Where the template's own clip starts inside its source (seconds): where a grouped clip starts by default.
     var sourceTrim: Double = 0
     
+    /// What a video that is shorter than the template's clip does for the rest of the clip's time.
+    enum ShortFix: String { case loop, freeze, stretch }
+    /// The person's answer to "this video is shorter than the clip"; nil = not asked yet (the clip just ends early).
+    var shortFix: ShortFix?
+    
     var isFilled: Bool { kind != .empty }
     
     var trimmedLength: Double { max(0, endTrim - startTrim) }
+    
+    /// A video that ends before the template's clip does.
+    var endsEarly: Bool { kind == .video && targetDuration > 0 && trimmedLength < targetDuration - 0.05 }
+    /// Too short and no answer yet.
+    var needsShortChoice: Bool { endsEarly && shortFix == nil }
 }
 
 /// A movie handed over by the Photos picker, copied out of the picker's scratch location.
@@ -371,6 +381,15 @@ final class TemplateExportModel: ObservableObject {
         log("Tile cleared.")
     }
     
+    /// Indices of the filled videos that are shorter than their clip and have no answer yet.
+    var shortWithoutChoice: [Int] { slots.indices.filter { slots[$0].needsShortChoice } }
+    
+    func setShortFix(_ index: Int, _ fix: TemplateClipSlot.ShortFix?) {
+        guard slots.indices.contains(index) else { return }
+        slots[index].shortFix = fix
+        log("Clip \(index + 1): a short video will \(fix?.rawValue ?? "end early").")
+    }
+    
     func setTrim(_ index: Int, start: Double, end: Double) {
         guard slots.indices.contains(index), slots[index].kind == .video else { return }
         slots[index].startTrim = start
@@ -428,6 +447,9 @@ struct TemplateExportView: View {
     @State private var renderDirectory: URL?
     @State private var countedUse = false
     @State private var scrollLock = true
+    /// The short videos still to ask about, the one being asked first.
+    @State private var shortQueue: [Int] = []
+    @State private var shortSameForRest = false
     
     private struct SlotRef: Identifiable { let id: Int }
     
@@ -474,6 +496,7 @@ struct TemplateExportView: View {
             Task {
                 if model.stage == .groups { await model.fillEntries(from: start, with: items) }
                 else { await model.fill(from: start, with: items) }
+                askShortClips()
             }
         }
         .sheet(isPresented: $showSettings) {
@@ -486,9 +509,18 @@ struct TemplateExportView: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .sheet(item: $propertiesRef) { ref in
+        .sheet(item: $propertiesRef, onDismiss: { askShortClips() }) { ref in
             TemplateClipPropertiesSheet(model: model, index: ref.id)
                 .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: Binding(get: { !shortQueue.isEmpty }, set: { if !$0 { shortQueue = [] } })) {
+            if let index = shortQueue.first, model.slots.indices.contains(index) {
+                TemplateShortClipSheet(number: index + 1, slot: model.slots[index], sameForRest: $shortSameForRest) { choice in
+                    answerShort(index, choice)
+                }
+                .presentationDetents([.medium])
+                .interactiveDismissDisabled()
+            }
         }
         .alert("Delete media?", isPresented: Binding(get: { deleteIndex != nil },
                                                      set: { if !$0 { deleteIndex = nil } })) {
@@ -520,6 +552,30 @@ struct TemplateExportView: View {
         }
     }
     
+    // MARK: A video shorter than the template's clip
+    
+    /// Asks, one clip at a time, what a too-short video should do (repeat / hold the last picture / slow down / don't use it).
+    private func askShortClips() {
+        guard shortQueue.isEmpty else { return }
+        shortSameForRest = false
+        shortQueue = model.shortWithoutChoice
+    }
+    
+    /// `nil` = "Don't use it" (the clip is emptied). With "same for the other short clips" the rest is answered without asking.
+    private func answerShort(_ index: Int, _ choice: TemplateClipSlot.ShortFix?) {
+        if let choice {
+            model.setShortFix(index, choice)
+            if shortSameForRest {
+                for other in shortQueue.dropFirst() where model.slots.indices.contains(other) && model.slots[other].needsShortChoice {
+                    model.setShortFix(other, choice)
+                }
+            }
+        } else {
+            model.clear(index)
+        }
+        shortQueue = shortQueue.dropFirst().filter { model.slots.indices.contains($0) && model.slots[$0].needsShortChoice }
+    }
+    
     // MARK: Timeline + render
     
     private func loadTimeline() async {
@@ -536,7 +592,7 @@ struct TemplateExportView: View {
         }
     }
     
-    private func startRender() async {
+    private func startRender(asProject: Bool = false) async {
         if let problem = model.timelineProblem { alertMessage = problem; return }
         guard model.info != nil else { alertMessage = L("The template's timeline is still loading. Try again in a moment."); return }
         let missing = model.slots.indices.filter { !model.slots[$0].isFilled }.map { $0 + 1 }
@@ -548,7 +604,14 @@ struct TemplateExportView: View {
         defer { model.isPreparing = false }
         do {
             let prepared = try await TemplateRenderer.prepare(template: template, slots: model.slots,
-                                                              settings: model.settings) { model.log($0) }
+                                                              settings: model.settings, asProject: asProject) { model.log($0) }
+            if asProject {
+                // The template is now a project of the person's own: HomeView opens it in the editor.
+                TemplateUseCounter.increment(template.templateId)
+                AppNotifications.shared.requestOpenProject(prepared.directory.path)
+                dismiss()
+                return
+            }
             renderDirectory = prepared.directory
             countedUse = false
             rendered = prepared
@@ -579,6 +642,19 @@ struct TemplateExportView: View {
                 .lineLimit(1)
             Spacer()
             
+            if template.editable {
+                Button(action: { Task { await startRender(asProject: true) } }) {
+                    Text("EDIT")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Color.mdPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.mdPrimary, lineWidth: 1.5))
+                }
+                .disabled(model.isPreparing || model.stage == .groups)
+                .opacity(model.stage == .groups ? 0 : 1)
+                .padding(.trailing, 8)
+            }
             Button(action: { Task { await startRender() } }) {
                 Group {
                     if model.isPreparing {
@@ -1048,5 +1124,46 @@ struct TrimRangeSlider: View {
             .frame(maxHeight: .infinity)
             .coordinateSpace(name: "trimTrack")
         }
+    }
+}
+
+
+// MARK: - "Your video is shorter than the template's clip"
+
+struct TemplateShortClipSheet: View {
+    let number: Int
+    let slot: TemplateClipSlot
+    @Binding var sameForRest: Bool
+    let answer: (TemplateClipSlot.ShortFix?) -> Void
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(Lf("Clip %lld is shorter than the template's clip", number))
+                .font(.system(size: 18, weight: .bold))
+            Text(Lf("Your video is %.1fs and the template keeps this clip for %.1fs. What should happen for the rest?",
+                    slot.trimmedLength, slot.targetDuration))
+                .font(.system(size: 14))
+                .foregroundColor(.secondary)
+            choice("Repeat it", "repeat") { answer(.loop) }
+            choice("Hold the last picture", "pause.rectangle") { answer(.freeze) }
+            choice("Slow it down", "tortoise") { answer(.stretch) }
+            Toggle("Do the same for the other short clips", isOn: $sameForRest)
+                .font(.system(size: 14))
+            Button(role: .destructive) { answer(nil) } label: {
+                Text("Don't use it").frame(maxWidth: .infinity)
+            }
+        }
+        .padding(20)
+    }
+    
+    private func choice(_ title: LocalizedStringKey, _ icon: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(Color.secondary.opacity(0.12))
+                .cornerRadius(10)
+        }
+        .buttonStyle(.plain)
     }
 }
