@@ -109,6 +109,7 @@ struct AssetsView: View {
     @State private var hotIndex = 0                      // the hot search showing in the bar (rotates every ~3 s)
     @State private var showPost = false
     @State private var showMine = false
+    @State private var showPacks = false
     @State private var showSignIn = false
     @State private var blockedVersion = 0               // refreshes the grid after someone is blocked in the detail
     /// Hidden authors (here or in Settings > Hidden content): the grid redraws at once.
@@ -128,7 +129,8 @@ struct AssetsView: View {
                         path.append(AssetSearchRoute(placeholder: currentHotTerm))
                     }
                     AssetKindChips(selection: Binding(get: { model.kind }, set: { setKind($0) }),
-                                   mode: Binding(get: { model.mode }, set: { setMode($0) }))
+                                   mode: Binding(get: { model.mode }, set: { setMode($0) }),
+                                   onPacks: { showPacks = true })
                     content
                 }
                 .padding(.horizontal, 16)
@@ -155,6 +157,7 @@ struct AssetsView: View {
             }
             .sheet(isPresented: $showPost) { PostAssetView(onPosted: { showPost = false; showMine = true }) }
             .sheet(isPresented: $showMine) { MyAssetsView() }
+            .sheet(isPresented: $showPacks) { PacksView(target: target) }
             .sheet(item: $reportAsset) { ReportAssetSheet(asset: $0) }
             .hideAuthorConfirmation($pendingHideOwner) { hidden.hideAuthor($0) }
             .alert("Sign in to post assets", isPresented: $showSignIn) { Button("OK", role: .cancel) {} } message: {
@@ -347,6 +350,8 @@ struct AssetKindChips: View {
     @Binding var selection: AssetKind?
     /// The tab also lists what I hearted / bookmarked (the search window passes nothing and shows kinds only).
     var mode: Binding<AssetsMode>? = nil
+    /// The tab opens Packs from a chip of its own (a screen, not a filter).
+    var onPacks: (() -> Void)? = nil
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -360,6 +365,7 @@ struct AssetKindChips: View {
                 ForEach(AssetKind.allCases) { kind in
                     chip(kind.title, icon: kind.icon, selected: selection == kind && listing == .all) { selection = kind }
                 }
+                if let onPacks { chip("Packs", icon: "square.stack.3d.up", selected: false, action: onPacks) }
             }
             .padding(.vertical, 4)
         }
