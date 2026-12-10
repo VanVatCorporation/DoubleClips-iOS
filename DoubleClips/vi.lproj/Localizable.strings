@@ -1050,3 +1050,14 @@
 "\"%@\" is one export away from done." = "Chỉ còn một lần xuất nữa là \"%@\" hoàn thành.";
 "Jump back into \"%@\"." = "Quay lại với \"%@\".";
 "Project reminders" = "Nhắc nhở dự án";
+
+"Let viewers comment" = "Cho phép mọi người bình luận";
+"Comments are turned off" = "Bình luận đã bị tắt";
+"Add a comment..." = "Thêm bình luận...";
+"Replying to @%@" = "Đang trả lời @%@";
+"Reply" = "Trả lời";
+"Delete this comment?" = "Xóa bình luận này?";
+"Its replies will be deleted too." = "Các câu trả lời của nó cũng sẽ bị xóa.";
+"Log in to comment" = "Đăng nhập để bình luận";
+"No comments yet" = "Chưa có bình luận nào";
+"Couldn't load the comments" = "Không tải được bình luận";

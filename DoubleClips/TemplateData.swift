@@ -24,12 +24,14 @@ struct TemplateData: Identifiable, Codable, Hashable {
     var heartCount: Int
     // var comments: [TemplateComment] // Deferred for now as per "handle later" instruction
     var bookmarkCount: Int
-    /// Comments on the template, as the server counts them (the comments panel itself is not on iOS yet).
+    /// Comments on the template, as the server counts them (the list is TemplateCommentsView).
     var commentCount: Int = 0
     
     // User Interaction State
     var isLiked: Bool?
     var isBookmarked: Bool?
+    /// false = the author turned comments off: the list can still be read, nothing new can be added. (Older servers send nothing = on.)
+    var commentsEnabled: Bool = true
 }
 
 // MARK: - Tolerant decoding
@@ -49,7 +51,7 @@ extension TemplateData {
         case templateSnapshotLink, templateVideoLink, templateTimestamp, templateDuration
         case templateTotalClip, additionalResourceName, viewCount, useCount, heartCount
         case templateTimelineLink, templateContentLink
-        case bookmarkCount, commentCount, isLiked, isBookmarked
+        case bookmarkCount, commentCount, isLiked, isBookmarked, commentsEnabled
     }
 
     init(from decoder: Decoder) throws {
@@ -80,7 +82,8 @@ extension TemplateData {
                   bookmarkCount: Int(clamping: c.lenientInt64(.bookmarkCount)),
                   commentCount: Int(clamping: c.lenientInt64(.commentCount)),
                   isLiked: c.lenientBool(.isLiked),
-                  isBookmarked: c.lenientBool(.isBookmarked))
+                  isBookmarked: c.lenientBool(.isBookmarked),
+                  commentsEnabled: c.lenientBool(.commentsEnabled) ?? true)
     }
 
     /// Decodes the server's template list, dropping entries that are unusable instead of failing

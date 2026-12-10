@@ -20,6 +20,8 @@ struct PostTemplateView: View {
     @State private var forward = true
     @State private var title = ""
     @State private var descriptionText = ""
+    /// "Let viewers comment": on by default; off = existing comments stay readable, nobody can add new ones.
+    @State private var allowComments = true
     @State private var showLoginAlert = false
     @State private var templateId = ""
     /// "Group the same clip": on by default, like CapCut's template maker.
@@ -144,6 +146,11 @@ struct PostTemplateView: View {
                     }
                     Divider()
                     groupSwitch
+                    Divider()
+                    Toggle(isOn: $allowComments) {
+                        Text("Let viewers comment").font(.system(size: 16, weight: .semibold))
+                    }
+                    .tint(Color.mdPrimary)
                     Divider()
                     contentsSummary
                 }
@@ -342,7 +349,8 @@ struct PostTemplateView: View {
             ("templateTitle", finalTitle),
             ("templateDescription", finalDescription),
             ("templateTimelineJson", groupSameClips && grouping.groupCount > 0 ? grouping.json : draft.timelineJSON),
-            ("templateTotalClips", String(draft.replaceableCount))
+            ("templateTotalClips", String(draft.replaceableCount)),
+            ("commentsEnabled", allowComments ? "true" : "false")
         ]
         var files: [(field: String, file: PostFile)] = draft.contentFiles.map { ("videoFiles", $0) }
         if let image = draft.previewImage { files.append(("previewFiles", PostFile(url: image, name: "preview.png"))) }

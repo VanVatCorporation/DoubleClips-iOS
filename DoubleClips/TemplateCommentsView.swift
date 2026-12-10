@@ -1,0 +1,281 @@
+import SwiftUI
+
+/// The comments of one template (opened from the comment button of the template preview), on the real server:
+/// newest first and paged, replies grouped under their top-level comment (a reply to a reply stays under the same one),
+/// like, reply, delete (your own, its replies go with it), post. When the author turned comments off the list is still
+/// readable and the input says so.
+///
+/// Posting is text only for now; attachments other clients posted show as a line under the text and open on a tap.
+struct TemplateCommentsView: View {
+    let template: TemplateData
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var loaded: [TemplateCommentItem] = []
+    @State private var nextPage = 1
+    @State private var hasMore = true
+    @State private var loading = false
+    @State private var commentsEnabled: Bool
+    @State private var draft = ""
+    @State private var replyTo: TemplateCommentItem?
+    @State private var posting = false
+    @State private var errorText: String?
+    @State private var deleteTarget: TemplateCommentItem?
+    @State private var firstLoadDone = false
+    /// Bumped on every (re)load so an answer for a page that is no longer wanted is dropped.
+    @State private var session = 0
+    @FocusState private var inputFocused: Bool
+
+    init(template: TemplateData) {
+        self.template = template
+        _commentsEnabled = State(initialValue: template.commentsEnabled)
+    }
+
+    private struct Row: Identifiable {
+        let comment: TemplateCommentItem
+        let isReply: Bool
+        var id: String { comment.id }
+    }
+
+    /// Top-level comments (newest first), each followed by its replies (oldest first).
+    private var rows: [Row] {
+        var byId: [String: TemplateCommentItem] = [:]
+        for c in loaded { byId[c.id] = c }
+        var roots: [TemplateCommentItem] = []
+        var replies: [String: [TemplateCommentItem]] = [:]
+        for c in loaded {
+            var root = c
+            var guardCount = 0
+            while let parent = root.replyTo, let next = byId[parent], guardCount < 50 { root = next; guardCount += 1 }
+            if root.id == c.id { roots.append(c) } else { replies[root.id, default: []].append(c) }
+        }
+        var out: [Row] = []
+        for root in roots {
+            out.append(Row(comment: root, isReply: false))
+            let list = (replies[root.id] ?? []).sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+            for r in list { out.append(Row(comment: r, isReply: true)) }
+        }
+        return out
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                list
+                Divider()
+                inputBar
+            }
+            .navigationTitle(Text("Comments"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .task { await reload() }
+        .alert("Delete this comment?", isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } })) {
+            Button("Delete", role: .destructive) {
+                if let target = deleteTarget { Task { await delete(target) } }
+                deleteTarget = nil
+            }
+            Button("Cancel", role: .cancel) { deleteTarget = nil }
+        } message: {
+            Text("Its replies will be deleted too.")
+        }
+        .alert("Couldn't update", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(errorText ?? "")
+        }
+    }
+
+    // MARK: List
+
+    private var list: some View {
+        let shown = rows
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                if shown.isEmpty && firstLoadDone && !loading {
+                    Text("No comments yet")
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 40)
+                }
+                ForEach(shown) { row in
+                    commentRow(row)
+                        .onAppear {
+                            if row.id == shown.last?.id { Task { await loadMore() } }
+                        }
+                }
+                if loading { ProgressView().frame(maxWidth: .infinity).padding() }
+            }
+            .padding(16)
+        }
+    }
+
+    private func commentRow(_ row: Row) -> some View {
+        let c = row.comment
+        let mine = TemplateAPI.viewer?.lowercased() == c.username.lowercased()
+        return HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text("@" + c.username).font(.system(size: 13, weight: .bold))
+                    if let date = c.createdAt {
+                        Text(relative(date)).font(.system(size: 12)).foregroundColor(.secondary)
+                    }
+                }
+                if !c.text.isEmpty { Text(c.text).font(.system(size: 14)) }
+                ForEach(Array(c.media.enumerated()), id: \.offset) { _, m in
+                    if let url = m.url {
+                        Link("\u{1F4CE} " + m.type, destination: url).font(.system(size: 13))
+                    }
+                }
+                HStack(spacing: 16) {
+                    if commentsEnabled {
+                        Button("Reply") { replyTo = c; inputFocused = true }
+                    }
+                    if mine { Button("Delete", role: .destructive) { deleteTarget = c } }
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button { Task { await toggleLike(c) } } label: {
+                VStack(spacing: 2) {
+                    Image(systemName: c.isLiked ? "heart.fill" : "heart").foregroundColor(c.isLiked ? .red : .secondary)
+                    if c.likeCount > 0 { Text("\(c.likeCount)").font(.system(size: 11)).foregroundColor(.secondary) }
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, row.isReply ? 36 : 0)
+    }
+
+    private func relative(_ date: Date) -> String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = Locale(identifier: AppLanguage.currentCode)
+        formatter.unitsStyle = .abbreviated
+        return formatter.localizedString(for: date, relativeTo: Date())
+    }
+
+    // MARK: Input
+
+    @ViewBuilder
+    private var inputBar: some View {
+        if commentsEnabled {
+            VStack(spacing: 6) {
+                if let target = replyTo {
+                    HStack {
+                        Text(Lf("Replying to @%@", target.username)).font(.system(size: 12)).foregroundColor(.secondary)
+                        Spacer()
+                        Button { replyTo = nil } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }
+                            .buttonStyle(.plain)
+                    }
+                }
+                HStack(alignment: .bottom, spacing: 8) {
+                    TextField("Add a comment...", text: $draft, axis: .vertical)
+                        .lineLimit(1...4)
+                        .focused($inputFocused)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(Color.secondary.opacity(0.12))
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                        .onChange(of: draft) { value in
+                            if value.count > TemplateAPI.commentMaxChars { draft = String(value.prefix(TemplateAPI.commentMaxChars)) }
+                        }
+                    Button { Task { await post() } } label: {
+                        Image(systemName: "paperplane.fill").font(.system(size: 20))
+                    }
+                    .disabled(posting || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(12)
+        } else {
+            Text("Comments are turned off")
+                .font(.system(size: 14))
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity)
+                .padding(16)
+        }
+    }
+
+    // MARK: Actions
+
+    private func reload() async {
+        session += 1
+        loaded = []
+        nextPage = 1
+        hasMore = true
+        loading = false
+        firstLoadDone = false
+        await loadMore()
+    }
+
+    private func loadMore() async {
+        guard hasMore, !loading else { return }
+        loading = true
+        let mine = session
+        do {
+            let page = try await TemplateAPI.fetchComments(templateId: template.templateId, page: nextPage)
+            guard mine == session else { return }
+            nextPage += 1
+            hasMore = page.hasMore
+            commentsEnabled = page.commentsEnabled
+            let known = Set(loaded.map { $0.id })
+            loaded.append(contentsOf: page.comments.filter { !known.contains($0.id) })
+        } catch {
+            guard mine == session else { return }
+            errorText = error.localizedDescription
+        }
+        loading = false
+        firstLoadDone = true
+    }
+
+    private func post() async {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, commentsEnabled else { return }
+        guard TemplateAPI.viewer != nil else { errorText = L("Log in to comment"); return }
+        posting = true
+        defer { posting = false }
+        do {
+            try await TemplateAPI.postComment(templateId: template.templateId, text: text, replyTo: replyTo?.id)
+            draft = ""
+            replyTo = nil
+            inputFocused = false
+            await reload()   // from the newest again: the new comment is on top (or under its parent)
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func toggleLike(_ c: TemplateCommentItem) async {
+        guard let index = loaded.firstIndex(where: { $0.id == c.id }) else { return }
+        guard TemplateAPI.viewer != nil else { errorText = L("Log in to comment"); return }
+        let want = !loaded[index].isLiked
+        let before = loaded[index]
+        loaded[index].isLiked = want
+        loaded[index].likeCount = max(0, before.likeCount + (want ? 1 : -1))
+        do {
+            let answer = try await TemplateAPI.setCommentLike(commentId: c.id, liked: want)
+            if let i = loaded.firstIndex(where: { $0.id == c.id }) {
+                loaded[i].isLiked = answer.isLiked
+                loaded[i].likeCount = answer.likeCount
+            }
+        } catch {
+            if let i = loaded.firstIndex(where: { $0.id == c.id }) {
+                loaded[i].isLiked = before.isLiked
+                loaded[i].likeCount = before.likeCount
+            }
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func delete(_ c: TemplateCommentItem) async {
+        do {
+            let gone = Set(try await TemplateAPI.deleteComment(templateId: template.templateId, commentId: c.id))
+            loaded.removeAll { gone.contains($0.id) }
+            if let target = replyTo, gone.contains(target.id) { replyTo = nil }
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+}
