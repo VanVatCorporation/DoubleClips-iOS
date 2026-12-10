@@ -1,4 +1,6 @@
 import SwiftUI
+import PhotosUI
+import UniformTypeIdentifiers
 
 /// The comments of one template (opened from the comment button of the template preview), on the real server:
 /// newest first and paged, replies grouped under their top-level comment (a reply to a reply stays under the same one),
@@ -21,6 +23,9 @@ struct TemplateCommentsView: View {
     @State private var errorText: String?
     @State private var deleteTarget: TemplateCommentItem?
     @State private var firstLoadDone = false
+    @State private var attachments: [TemplateCommentAttachment] = []
+    @State private var photoItems: [PhotosPickerItem] = []
+    @State private var showFilePicker = false
     /// Bumped on every (re)load so an answer for a page that is no longer wanted is dropped.
     @State private var session = 0
     @FocusState private var inputFocused: Bool
@@ -73,6 +78,14 @@ struct TemplateCommentsView: View {
             }
         }
         .task { await reload() }
+        .onChange(of: photoItems) { items in
+            guard !items.isEmpty else { return }
+            Task { await addPhotos(items) }
+        }
+        .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.image, .movie, .audio], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            for url in urls { add { try TemplateAPI.makeCommentAttachment(from: url) } }
+        }
         .alert("Delete this comment?", isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } })) {
             Button("Delete", role: .destructive) {
                 if let target = deleteTarget { Task { await delete(target) } }
@@ -172,7 +185,34 @@ struct TemplateCommentsView: View {
                             .buttonStyle(.plain)
                     }
                 }
+                if !attachments.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(attachments) { file in
+                                HStack(spacing: 4) {
+                                    Image(systemName: file.kind == "image" ? "photo" : file.kind == "video" ? "film" : "waveform")
+                                    Text(file.name).lineLimit(1).frame(maxWidth: 120)
+                                    Button { remove(file) } label: { Image(systemName: "xmark.circle.fill") }
+                                        .buttonStyle(.plain)
+                                }
+                                .font(.system(size: 12))
+                                .padding(.horizontal, 8).padding(.vertical, 5)
+                                .background(Color.secondary.opacity(0.15))
+                                .clipShape(Capsule())
+                            }
+                        }
+                    }
+                }
                 HStack(alignment: .bottom, spacing: 8) {
+                    Menu {
+                        PhotosPicker(selection: $photoItems, maxSelectionCount: max(1, TemplateAPI.commentMaxFiles - attachments.count), matching: .any(of: [.images, .videos])) {
+                            Label("Photo or video", systemImage: "photo.on.rectangle")
+                        }
+                        Button { showFilePicker = true } label: { Label("Files", systemImage: "folder") }
+                    } label: {
+                        Image(systemName: "paperclip").font(.system(size: 20))
+                    }
+                    .disabled(attachments.count >= TemplateAPI.commentMaxFiles)
                     TextField("Add a comment...", text: $draft, axis: .vertical)
                         .lineLimit(1...4)
                         .focused($inputFocused)
@@ -185,7 +225,7 @@ struct TemplateCommentsView: View {
                     Button { Task { await post() } } label: {
                         Image(systemName: "paperplane.fill").font(.system(size: 20))
                     }
-                    .disabled(posting || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(posting || (draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty))
                 }
             }
             .padding(12)
@@ -232,18 +272,49 @@ struct TemplateCommentsView: View {
 
     private func post() async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, commentsEnabled else { return }
+        guard !(text.isEmpty && attachments.isEmpty), commentsEnabled else { return }
         guard TemplateAPI.viewer != nil else { errorText = L("Log in to comment"); return }
         posting = true
         defer { posting = false }
         do {
-            try await TemplateAPI.postComment(templateId: template.templateId, text: text, replyTo: replyTo?.id)
+            try await TemplateAPI.postComment(templateId: template.templateId, text: text, replyTo: replyTo?.id, attachments: attachments)
             draft = ""
+            attachments = []
             replyTo = nil
             inputFocused = false
             await reload()   // from the newest again: the new comment is on top (or under its parent)
         } catch {
             errorText = error.localizedDescription
+        }
+    }
+
+    /// Adds one picked file when the server would take it, otherwise tells the user why not.
+    private func add(_ make: () throws -> TemplateCommentAttachment) {
+        guard attachments.count < TemplateAPI.commentMaxFiles else {
+            errorText = Lf("You can attach up to %d files", TemplateAPI.commentMaxFiles)
+            return
+        }
+        do { attachments.append(try make()) } catch { errorText = error.localizedDescription }
+    }
+
+    private func remove(_ file: TemplateCommentAttachment) {
+        attachments.removeAll { $0.id == file.id }
+        try? FileManager.default.removeItem(at: file.fileURL)
+    }
+
+    /// Photos and videos from the library: written to a temp file with the right extension, then checked like any file.
+    private func addPhotos(_ items: [PhotosPickerItem]) async {
+        photoItems = []
+        for item in items {
+            let type = item.supportedContentTypes.first(where: { $0.conforms(to: .image) || $0.conforms(to: .movie) }) ?? item.supportedContentTypes.first
+            let ext = type?.preferredFilenameExtension ?? "jpg"
+            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
+            let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "." + ext)
+            do {
+                try data.write(to: temp)
+                defer { try? FileManager.default.removeItem(at: temp) }
+                add { try TemplateAPI.makeCommentAttachment(from: temp, suggestedName: "photo." + ext) }
+            } catch { errorText = error.localizedDescription }
         }
     }
 

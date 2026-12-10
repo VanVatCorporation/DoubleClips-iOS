@@ -304,6 +304,7 @@ final class TemplateUploader: NSObject, ObservableObject, URLSessionDataDelegate
                     guard let self, self.state == .uploading else { try? FileManager.default.removeItem(at: body); return }
                     self.bodyURL = body
                     var request = URLRequest(url: url)
+                    request.addAccountToken()
                     request.httpMethod = "POST"
                     request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
                     let task = self.session.uploadTask(with: request, fromFile: body)
