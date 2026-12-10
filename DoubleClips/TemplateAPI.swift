@@ -116,6 +116,14 @@ final class TemplateStateStore: ObservableObject {
         states[key(id)] = state
     }
 
+    /// The server's new comment count for a template (after a comment was posted or deleted).
+    func setCommentCount(_ id: String, _ count: Int) {
+        syncOwner()
+        guard var s = states[key(id)] else { return }
+        s.commentCount = count
+        states[key(id)] = s
+    }
+
     func syncOwner() {
         let now = TemplateAPI.currentOwner
         if owner != now {
@@ -151,7 +159,7 @@ enum TemplateAPI {
     static let pageSize = 20
 
     /// No local HTTP cache: the lists and counters must always be the server's.
-    private static let session: URLSession = {
+    static let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.urlCache = nil
@@ -317,7 +325,7 @@ enum TemplateAPI {
         if let v = object["commentCount"] as? Int { state.commentCount = v }
     }
 
-    private static func check(_ response: URLResponse, _ data: Data) throws {
+    static func check(_ response: URLResponse, _ data: Data) throws {
         guard let http = response as? HTTPURLResponse else { throw TemplateAPIError.badResponse }
         guard (200...299).contains(http.statusCode) else {
             var message = "Error \(http.statusCode)"

@@ -183,6 +183,8 @@ struct TemplatePreviewItemView: View {
     @State private var actionError: String?
     // "Use template" -> TemplateExportView (Android: TemplateExportActivity)
     @State private var showTemplateExport: Bool = false
+    /// The comments sheet of this template.
+    @State private var showComments: Bool = false
     
     // Like / bookmark: the heart answers at once, the request carries the wanted state, the server's numbers replace ours,
     // and a failure puts everything back (all in TemplateAPI).
@@ -316,10 +318,10 @@ struct TemplatePreviewItemView: View {
                     // Comment
                     ActionItem(
                         icon: "bubble.right.fill", // baseline_comment_24
-                        label: "\(live.commentCount)", // the server's count (the comments panel is not on iOS yet)
+                        label: "\(live.commentCount)", // the server's count
                         color: .white
                     ) {
-                        print("Open Comments")
+                        showComments = true
                     }
                     
                     // Bookmark
@@ -412,6 +414,9 @@ struct TemplatePreviewItemView: View {
         }
         .fullScreenCover(isPresented: $showTemplateExport) {
             TemplateExportView(template: template)
+        }
+        .sheet(isPresented: $showComments) {
+            TemplateCommentsView(template: live)
         }
         .alert("Login Required", isPresented: $showLoginAlert) {
             Button("Cancel", role: .cancel) { }
