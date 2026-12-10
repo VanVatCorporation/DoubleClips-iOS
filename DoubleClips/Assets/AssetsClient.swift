@@ -82,6 +82,10 @@ struct CommunityAsset: Decodable, Identifiable, Hashable {
     let previewUrl: URL?
     let downloads: Int64
     let createdAt: Date
+    /// Hearts, bookmarks and comments, as the server counts them (nil from an older server).
+    let heartCount: Int?
+    let bookmarkCount: Int?
+    let commentCount: Int?
 
     var kindValue: AssetKind { AssetKind(rawValue: kind) ?? .pack }
 }
@@ -135,6 +139,47 @@ struct AssetsClient {
                                query: ["kind": kind?.rawValue, "q": q.isEmpty ? nil : q, "sort": sort, "cursor": cursor, "limit": "24"],
                                auth: false)
         return Page(items: r.items, next: r.nextCursor)
+    }
+
+    // MARK: Hearts and bookmarks (signed in)
+
+    /// Whether it is on now, and how many people have it.
+    struct ToggleResult { let active: Bool; let count: Int }
+
+    /// Hearts the asset (`on` true), takes the heart back (false), or flips it (nil).
+    func heart(_ asset: CommunityAsset, on: Bool?) async throws -> ToggleResult {
+        struct R: Decodable { let active: Bool; let heartCount: Int? }
+        struct B: Encodable { let on: Bool? }
+        let r = try await send(R.self, "POST", "/assets/\(asset.id)/heart", body: B(on: on))
+        return ToggleResult(active: r.active, count: r.heartCount ?? 0)
+    }
+
+    func bookmark(_ asset: CommunityAsset, on: Bool?) async throws -> ToggleResult {
+        struct R: Decodable { let active: Bool; let bookmarkCount: Int? }
+        struct B: Encodable { let on: Bool? }
+        let r = try await send(R.self, "POST", "/assets/\(asset.id)/bookmark", body: B(on: on))
+        return ToggleResult(active: r.active, count: r.bookmarkCount ?? 0)
+    }
+
+    struct Flags: Decodable { let hearted: Bool; let bookmarked: Bool }
+
+    /// My heart / bookmark flags for these assets (id -> flags).
+    func states(_ ids: [String]) async throws -> [String: Flags] {
+        struct R: Decodable { let states: [String: Flags] }
+        struct B: Encodable { let ids: [String] }
+        return try await send(R.self, "POST", "/assets/states", body: B(ids: ids)).states
+    }
+
+    /// The assets I hearted, newest heart first. `cursor` is `next` of the page before (nil = the first page).
+    func hearted(cursor: String?) async throws -> Page { try await collection("/assets/hearted", cursor) }
+
+    /// The assets I bookmarked, newest first.
+    func bookmarked(cursor: String?) async throws -> Page { try await collection("/assets/bookmarked", cursor) }
+
+    private func collection(_ path: String, _ cursor: String?) async throws -> Page {
+        struct R: Decodable { let items: [CommunityAsset]; let nextOffset: Int? }
+        let r = try await send(R.self, "GET", path, query: ["offset": cursor, "limit": "24"])
+        return Page(items: r.items, next: r.nextOffset.map(String.init))
     }
 
     // MARK: Search: hot searches and suggestions (public), logging a search (signed in)

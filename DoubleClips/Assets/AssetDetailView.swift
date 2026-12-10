@@ -37,6 +37,12 @@ struct AssetDetailView: View {
     /// What the preview area plays or shows now (nil = the cover picture).
     @State private var previewing: AssetPreviewTarget?
     @State private var previewingEntryID: String?
+    /// Heart, bookmark and comments: my flags and the counts (the counts start from what the list said).
+    @State private var hearted = false
+    @State private var bookmarked = false
+    @State private var heartCount = 0
+    @State private var bookmarkCount = 0
+    @State private var showComments = false
 
     var body: some View {
         // A folder asset keeps its preview PINNED above (phone) or beside (iPad) the file list, so a file can be tried without swiping
@@ -87,6 +93,18 @@ struct AssetDetailView: View {
             folderTree = tree
             let files = Lf(tree.fileCount == 1 ? "%lld file" : "%lld files", tree.fileCount)
             folderSummary = files + " · " + ByteCountFormatter.string(fromByteCount: tree.totalSize, countStyle: .file)
+        }
+        .task {
+            heartCount = asset.heartCount ?? 0
+            bookmarkCount = asset.bookmarkCount ?? 0
+            guard DoubleClipsDrive.sessionToken() != nil,
+                  let flags = try? await AssetsClient.shared.states([asset.id])[asset.id] else { return }
+            hearted = flags.hearted
+            bookmarked = flags.bookmarked
+        }
+        .sheet(isPresented: $showComments) {
+            // The comments of an asset are the template comments of the server under the id "asset-<id>".
+            if let target = commentsTarget { TemplateCommentsView(template: target) }
         }
         .sheet(isPresented: $showReport) { ReportAssetSheet(asset: asset) }
         .sheet(isPresented: $showProjects) {
@@ -175,11 +193,62 @@ struct AssetDetailView: View {
                 }
             }
 
+            socialRow
             actions
             Text("Posted by a member of the community. Only use what you have the right to use; report anything that shouldn't be here.")
                 .font(.system(size: 11)).foregroundColor(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: hearts, bookmarks, comments
+
+    private var commentsTarget: TemplateData? {
+        try? JSONDecoder().decode(TemplateData.self, from: Data("{\"templateId\":\"asset-\(asset.id)\"}".utf8))
+    }
+
+    private var socialRow: some View {
+        HStack(spacing: 6) {
+            Button { toggleSocial(heart: true) } label: {
+                Label(socialCount(heartCount), systemImage: hearted ? "heart.fill" : "heart")
+                    .foregroundColor(hearted ? .red : .primary)
+            }
+            Button { toggleSocial(heart: false) } label: {
+                Label(socialCount(bookmarkCount), systemImage: bookmarked ? "bookmark.fill" : "bookmark")
+            }
+            Button { showComments = true } label: {
+                Label(socialCount(asset.commentCount ?? 0), systemImage: "bubble.left")
+            }
+            Spacer()
+        }
+        .font(.system(size: 15, weight: .medium))
+        .buttonStyle(.bordered)
+        .tint(.primary)
+    }
+
+    private func socialCount(_ n: Int) -> String {
+        if n < 1000 { return String(n) }
+        if n < 1_000_000 { return String(format: "%.1fK", Double(n) / 1000) }
+        return String(format: "%.1fM", Double(n) / 1_000_000)
+    }
+
+    private func toggleSocial(heart: Bool) {
+        guard DoubleClipsDrive.sessionToken() != nil else { showSignIn = true; return }
+        let was = heart ? hearted : bookmarked
+        let wasCount = heart ? heartCount : bookmarkCount
+        let want = !was
+        // lit at once; put back when the server says no
+        if heart { hearted = want; heartCount = max(0, heartCount + (want ? 1 : -1)) }
+        else { bookmarked = want; bookmarkCount = max(0, bookmarkCount + (want ? 1 : -1)) }
+        Task {
+            do {
+                let r = heart ? try await AssetsClient.shared.heart(asset, on: want) : try await AssetsClient.shared.bookmark(asset, on: want)
+                if heart { hearted = r.active; heartCount = r.count } else { bookmarked = r.active; bookmarkCount = r.count }
+            } catch {
+                if heart { hearted = was; heartCount = wasCount } else { bookmarked = was; bookmarkCount = wasCount }
+                errorText = (error as? DriveError)?.message ?? error.localizedDescription
+            }
+        }
     }
 
     // MARK: actions

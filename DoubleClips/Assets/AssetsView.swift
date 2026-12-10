@@ -7,8 +7,12 @@ import Combine
 // getting an asset, posting and "My assets" need the account login (Profile tab). What the tab shows is whatever is currently shared
 // with "anyone with the link": restrict a file in Drive or OpenEditz and it leaves this tab.
 
+/// What the grid lists: the whole catalog, or just what I hearted / bookmarked (needs an account).
+enum AssetsMode: String, Identifiable { case all, hearted, bookmarked; var id: String { rawValue } }
+
 @MainActor
 final class AssetsModel: ObservableObject {
+    @Published var mode: AssetsMode = .all
     @Published var kind: AssetKind?
     @Published var query = ""
     @Published var sort = "new"                       // new | popular
@@ -22,16 +26,28 @@ final class AssetsModel: ObservableObject {
     /// What the grid shows: the loaded items minus those of people this phone blocked.
     var visibleItems: [CommunityAsset] { items.filter { !BlockedAuthors.contains($0.ownerName) } }
 
+    private static func fetch(mode: AssetsMode, kind: AssetKind?, query: String, sort: String, cursor: String?) async throws -> AssetsClient.Page {
+        switch mode {
+        case .all: return try await AssetsClient.shared.list(kind: kind, query: query, sort: sort, cursor: cursor)
+        case .hearted:
+            guard DoubleClipsDrive.sessionToken() != nil else { throw DriveError(status: 401, message: L("Sign in to see your liked and saved assets.")) }
+            return try await AssetsClient.shared.hearted(cursor: cursor)
+        case .bookmarked:
+            guard DoubleClipsDrive.sessionToken() != nil else { throw DriveError(status: 401, message: L("Sign in to see your liked and saved assets.")) }
+            return try await AssetsClient.shared.bookmarked(cursor: cursor)
+        }
+    }
+
     /// Starts again from the first page (a filter, a search or a pull to refresh).
     func reload() async {
         generation += 1
         let mine = generation
         isLoading = true
         failed = nil
-        let (kind, query, sort) = (self.kind, self.query, self.sort)
+        let (kind, query, sort, mode) = (self.kind, self.query, self.sort, self.mode)
         // The request runs in a task of its own. SwiftUI cancels the task that called reload() (a pull to refresh that ends, a view
         // update) and a cancelled URLSession request would land here as an error ("cancelled") and empty the grid.
-        let result = await Task { try await AssetsClient.shared.list(kind: kind, query: query, sort: sort, cursor: nil) }.result
+        let result = await Task { try await Self.fetch(mode: mode, kind: kind, query: query, sort: sort, cursor: nil) }.result
         guard mine == generation else { return }
         switch result {
         case .success(let page):
@@ -55,8 +71,8 @@ final class AssetsModel: ObservableObject {
         generation += 1
         let mine = generation
         isLoading = true
-        let (kind, query, sort) = (self.kind, self.query, self.sort)
-        let result = await Task { try await AssetsClient.shared.list(kind: kind, query: query, sort: sort, cursor: cursor) }.result
+        let (kind, query, sort, mode) = (self.kind, self.query, self.sort, self.mode)
+        let result = await Task { try await Self.fetch(mode: mode, kind: kind, query: query, sort: sort, cursor: cursor) }.result
         guard mine == generation else { return }
         switch result {
         case .success(let page):
@@ -83,6 +99,8 @@ struct AssetsView: View {
     var target: ProjectData? = nil
     /// Set when shown as a sheet (the editor): adds a Done button.
     var onClose: (() -> Void)? = nil
+    /// Opens on my hearted / bookmarked assets (the Profile rows); `.all` = the whole catalog.
+    var initialMode: AssetsMode = .all
 
     @StateObject private var model = AssetsModel()
     @ObservedObject private var auth = AuthRepository.shared
@@ -109,7 +127,8 @@ struct AssetsView: View {
                     TemplateSearchBar(terms: hotTerms, index: $hotIndex, emptyPrompt: "Search assets...") {
                         path.append(AssetSearchRoute(placeholder: currentHotTerm))
                     }
-                    AssetKindChips(selection: Binding(get: { model.kind }, set: { setKind($0) }))
+                    AssetKindChips(selection: Binding(get: { model.kind }, set: { setKind($0) }),
+                                   mode: Binding(get: { model.mode }, set: { setMode($0) }))
                     content
                 }
                 .padding(.horizontal, 16)
@@ -119,7 +138,10 @@ struct AssetsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbarContent }
             .refreshable { await model.reload() }
-            .task { if model.items.isEmpty { await model.reload() } }
+            .task {
+                if initialMode != .all && model.mode == .all { model.mode = initialMode }
+                if model.items.isEmpty { await model.reload() }
+            }
             .task { await hints.refresh() }
             .navigationDestination(for: CommunityAsset.self) { asset in
                 AssetDetailView(asset: asset, target: target, onBlocked: { blockedVersion += 1 })
@@ -155,8 +177,16 @@ struct AssetsView: View {
     }
 
     private func setKind(_ kind: AssetKind?) {
-        guard model.kind != kind else { return }
+        guard model.kind != kind || model.mode != .all else { return }
         model.kind = kind
+        model.mode = .all
+        Task { await model.reload() }
+    }
+
+    private func setMode(_ mode: AssetsMode) {
+        guard model.mode != mode else { return }
+        model.mode = mode
+        model.kind = nil
         Task { await model.reload() }
     }
 
@@ -167,9 +197,16 @@ struct AssetsView: View {
             ContentUnavailableView("Can't load assets", systemImage: "wifi.exclamationmark", description: Text(failed))
                 .padding(.top, 40)
         } else if model.visibleItems.isEmpty && !model.isLoading {
-            ContentUnavailableView("No assets yet", systemImage: "shippingbox",
-                                   description: Text("Assets that people share with \"anyone with the link\" show up here. Post yours from the + button."))
-                .padding(.top, 40)
+            if model.mode == .all {
+                ContentUnavailableView("No assets yet", systemImage: "shippingbox",
+                                       description: Text("Assets that people share with \"anyone with the link\" show up here. Post yours from the + button."))
+                    .padding(.top, 40)
+            } else {
+                ContentUnavailableView(model.mode == .hearted ? "No liked assets yet" : "No saved assets yet",
+                                       systemImage: model.mode == .hearted ? "heart" : "bookmark",
+                                       description: Text("Open an asset and tap the heart or the bookmark."))
+                    .padding(.top, 40)
+            }
         } else {
             LazyVGrid(columns: columns, spacing: 14) {
                 ForEach(model.visibleItems) { asset in
@@ -308,13 +345,20 @@ struct AssetPreviewImage: View {
 
 struct AssetKindChips: View {
     @Binding var selection: AssetKind?
+    /// The tab also lists what I hearted / bookmarked (the search window passes nothing and shows kinds only).
+    var mode: Binding<AssetsMode>? = nil
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip("All", icon: "square.grid.2x2", selected: selection == nil) { selection = nil }
+                let listing = mode?.wrappedValue ?? .all
+                chip("All", icon: "square.grid.2x2", selected: selection == nil && listing == .all) { selection = nil }
+                if let mode {
+                    chip("Liked", icon: "heart", selected: listing == .hearted) { mode.wrappedValue = .hearted }
+                    chip("Saved", icon: "bookmark", selected: listing == .bookmarked) { mode.wrappedValue = .bookmarked }
+                }
                 ForEach(AssetKind.allCases) { kind in
-                    chip(kind.title, icon: kind.icon, selected: selection == kind) { selection = kind }
+                    chip(kind.title, icon: kind.icon, selected: selection == kind && listing == .all) { selection = kind }
                 }
             }
             .padding(.vertical, 4)
