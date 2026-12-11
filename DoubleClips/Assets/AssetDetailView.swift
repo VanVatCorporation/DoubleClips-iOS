@@ -257,6 +257,8 @@ struct AssetDetailView: View {
         switch asset.kindValue {
         case .effect: return "Install effect"
         case .pack: return "Install animation pack"
+        case .package: return "Install package"
+        case .collection: return "Open"
         case .font, .video, .image, .audio, .folder: return target == nil ? "Add to a project…" : "Add to this project"
         }
     }
@@ -320,10 +322,13 @@ struct AssetDetailView: View {
             case .pack:
                 let name = try AssetLibrary.installPack(from: file)
                 notice = "“\(name)” is installed. Its animations are in the animation pickers."
+            case .package:
+                let name = try AssetLibrary.installPackage(from: file)
+                notice = "“\(name)” is installed. Its animations, effects, transitions and text styles are in their pickers."
             case .font, .video, .image, .audio:
                 if let target { addToProject(file, target) } else { showProjects = true }
-            case .folder:
-                break                                  // handled by startFolder()
+            case .folder, .collection:
+                break                                  // folder: handled by startFolder(); a collection opens as a pack, never here
             }
         } catch {
             errorText = error.localizedDescription

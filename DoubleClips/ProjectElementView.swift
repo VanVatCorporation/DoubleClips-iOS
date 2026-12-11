@@ -37,7 +37,7 @@ struct ProjectElementView: View {
                     .foregroundColor(.mdOnSurfaceVariant)
                 
                 HStack(spacing: 4) {
-                    Text(formatDuration(project.projectDuration))
+                    Text(project.isCreator ? L("Package project") : formatDuration(project.projectDuration))
                         .font(.system(size: 12))
                         .foregroundColor(.mdOnSurfaceVariant)
                     
@@ -89,12 +89,15 @@ struct ProjectElementView: View {
             Label("Edit title", systemImage: "pencil")
         }
         
-        Button(action: onShare) {
-            Label("Share", systemImage: "square.and.arrow.up")
-        }
-        
-        Button(action: onUpload) {
-            Label("Back up to Drive", systemImage: "icloud.and.arrow.up")
+        // exporting / backing up happens inside a package project (export bundle, post as asset)
+        if !project.isCreator {
+            Button(action: onShare) {
+                Label("Share", systemImage: "square.and.arrow.up")
+            }
+            
+            Button(action: onUpload) {
+                Label("Back up to Drive", systemImage: "icloud.and.arrow.up")
+            }
         }
         
         Button(action: onClone) {
@@ -109,7 +112,23 @@ struct ProjectElementView: View {
     // MARK: - Context Menu Preview Card
     // This is the rich preview shown when the user long-presses the card.
     // Shows the project thumbnail (large), title, date, duration, and size.
+    @ViewBuilder
     private var projectPreviewCard: some View {
+        if project.isCreator {
+            // a package project has no timeline to preview
+            VStack(spacing: 10) {
+                Image(systemName: "shippingbox").font(.system(size: 44)).foregroundColor(.secondary)
+                Text(project.projectTitle).font(.system(size: 20, weight: .bold)).lineLimit(2)
+                Text("Package project").font(.system(size: 13)).foregroundColor(.secondary)
+            }
+            .padding(24)
+            .frame(width: 280)
+        } else {
+            videoPreviewCard
+        }
+    }
+
+    private var videoPreviewCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Large Thumbnail
             ZStack {

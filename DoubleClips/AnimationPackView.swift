@@ -131,6 +131,22 @@ struct AnimationPackSheet: View {
         isWorking = true
         Task {
             do {
+                // a package bundle (from a package project) is not an animation pack: it installs as a shared package
+                let bundle: Result<String, Error>? = await Task.detached(priority: .userInitiated) { () -> Result<String, Error>? in
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    guard CreatorProject.isBundle(url) else { return nil }
+                    ClipAnimationStore.loadAll()
+                    return Result { try SharedPackage.install(try CreatorProject.readBundlePackage(url)).name }
+                }.value
+                if let bundle {
+                    let name = try bundle.get()      // a bad package throws here: shown below like any install error
+                    reload()
+                    onChanged()
+                    message = PackMessage(title: "\(L("Installed")): \(name)", text: L("The package's items are in their pickers."))
+                    isWorking = false
+                    return
+                }
                 let result = try await Task.detached(priority: .userInitiated) {
                     try ClipAnimationStore.importPack(from: url)
                 }.value

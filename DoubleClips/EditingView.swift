@@ -139,7 +139,19 @@ struct EditingView: View {
     /// The toolbar is drawn (it is not in the Home preview, which has no tools).
     private var hasToolbarZone: Bool { !isPreview }
     
-    private var editorBody: some View {
+    private var proxyPromptMessage: String {
+        let count: Int32 = Int32(proxyPrompt?.clips ?? 0)
+        return Lf("Proxy clips will be made for %d clip(s) so the preview plays smoothly. Without them \"Use proxy clips\" is turned off.", count)
+    }
+    
+    /// One "finish your project" reminder about a day later (AppNotifications), if there is something in this project. An
+    /// export of it cancels the reminder; so does coming back.
+    private func scheduleReminderOnLeaving() {
+        guard !isPreview, timeline.tracks.contains(where: { !$0.clips.isEmpty }) else { return }
+        AppNotifications.shared.scheduleProjectReminder(project: project)
+    }
+
+    private var editorBodyA: some View {
         GeometryReader { geo in
             VStack(spacing: 0) {
                 
@@ -847,6 +859,11 @@ struct EditingView: View {
             guard engine.isPlaying || voiceover.isRecording || engine.consumeScrollSync() else { return }
             timelineScrollOffset = CGFloat(time) * (pixelsPerSecond * pinchScale)
         }
+    }
+    
+    /// The second half of the editor's modifier chain, split from `editorBodyA` so the compiler can type-check each half in reasonable time.
+    private var editorBody: some View {
+        editorBodyA
         .onChange(of: scenePhase) { phase in
             if phase != .active { saveNow() }   // Android saves in onPause/onStop too
             // Leaving the app from the editor counts as leaving the editor; coming back cancels the reminder again.
@@ -857,7 +874,7 @@ struct EditingView: View {
             Button("Process") { proxyPrompt = nil; ProxyManager.shared.processMissing() }
             Button("Don't use proxy", role: .cancel) { proxyPrompt = nil; turnProxyOff() }
         } message: {
-            Text(Lf("Proxy clips will be made for %d clip(s) so the preview plays smoothly. Without them \"Use proxy clips\" is turned off.", Int32(proxyPrompt?.clips ?? 0)))
+            Text(proxyPromptMessage)
         }
         .alert("Project recovered", isPresented: Binding(get: { loadNote != nil }, set: { if !$0 { loadNote = nil } })) {
             Button("OK", role: .cancel) { }
@@ -2718,12 +2735,6 @@ private struct TrackRowView: View {
         return right >= media.scrollOffset - margin && left <= media.scrollOffset + viewport + margin
     }
     
-    /// One "finish your project" reminder about a day later (AppNotifications), if there is something in this project. An
-    /// export of it cancels the reminder; so does coming back.
-    private func scheduleReminderOnLeaving() {
-        guard !isPreview, timeline.tracks.contains(where: { !$0.clips.isEmpty }) else { return }
-        AppNotifications.shared.scheduleProjectReminder(project: project)
-    }
 
     private var clipsOnScreen: [EditingView.Clip] {
         track.clips.filter { clip in

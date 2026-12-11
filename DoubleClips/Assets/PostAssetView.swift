@@ -13,6 +13,9 @@ import Combine
 
 struct PostAssetView: View {
     var onPosted: () -> Void = {}
+    /// A file the caller already has (a package exported from a package project): chosen when the sheet opens.
+    var presetFile: URL? = nil
+    var presetTitle: String? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var node: DriveNode?                 // a file already in OpenEditz
@@ -59,7 +62,7 @@ struct PostAssetView: View {
                 if fileName != nil {
                     Section("Details") {
                         Picker("Kind", selection: $kind) {
-                            ForEach(AssetKind.allCases.filter { $0 != .folder || folderChosen }) { Text(LocalizedStringKey($0.singular)).tag($0) }
+                            ForEach(AssetKind.allCases.filter { $0 != .collection && ($0 != .folder || folderChosen) }) { Text(LocalizedStringKey($0.singular)).tag($0) }
                         }
                         .disabled(folderChosen)
                         TextField("Title", text: $title)
@@ -135,6 +138,13 @@ struct PostAssetView: View {
             }
         }
         .interactiveDismissDisabled(transfer.running)
+        .onAppear {
+            if let presetFile, local == nil, node == nil {
+                local = presetFile
+                if let presetTitle { title = presetTitle }
+                adopt(name: presetFile.lastPathComponent, file: presetFile)
+            }
+        }
         .onDisappear { releaseFolder() }
     }
 

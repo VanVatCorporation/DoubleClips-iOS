@@ -11,6 +11,10 @@ struct ProjectData: Identifiable, Codable, Hashable {
     var projectTimestamp: Int64
     var projectSize: Int64
     var projectDuration: Int64
+    /// nil / "video" for an editing project, "creator" for a package project (see CreatorProject).
+    var projectKind: String?
+
+    var isCreator: Bool { projectKind == "creator" }
 
     /// Stable identity based on the project directory path
     var id: String { projectPath }

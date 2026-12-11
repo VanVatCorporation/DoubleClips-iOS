@@ -250,7 +250,7 @@ struct AssetSearchView: View {
         }
         .refreshable { await results.reload() }
         .navigationDestination(item: $openAsset) { asset in
-            AssetDetailView(asset: asset, target: target, onBlocked: { blockedVersion += 1 })
+            AssetDestination(asset: asset, target: target, onBlocked: { blockedVersion += 1 })
         }
         .sheet(item: $reportAsset) { ReportAssetSheet(asset: $0) }
         .hideAuthorConfirmation($pendingHideOwner) { hidden.hideAuthor($0) }

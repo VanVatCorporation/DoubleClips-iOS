@@ -146,10 +146,10 @@ struct AssetsView: View {
             }
             .task { await hints.refresh() }
             .navigationDestination(for: CommunityAsset.self) { asset in
-                AssetDetailView(asset: asset, target: target, onBlocked: { blockedVersion += 1 })
+                AssetDestination(asset: asset, target: target, onBlocked: { blockedVersion += 1 })
             }
             .navigationDestination(item: $openAsset) { asset in
-                AssetDetailView(asset: asset, target: target, onBlocked: { blockedVersion += 1 })
+                AssetDestination(asset: asset, target: target, onBlocked: { blockedVersion += 1 })
             }
             .navigationDestination(for: AssetSearchRoute.self) { route in
                 AssetSearchView(placeholder: route.placeholder, fallbackTitles: model.items.map(\.title), target: target,
@@ -350,7 +350,7 @@ struct AssetKindChips: View {
     @Binding var selection: AssetKind?
     /// The tab also lists what I hearted / bookmarked (the search window passes nothing and shows kinds only).
     var mode: Binding<AssetsMode>? = nil
-    /// The tab opens Packs from a chip of its own (a screen, not a filter).
+    /// The tab manages MY collections from a chip of its own (a screen, not a filter). Collections themselves are ordinary assets.
     var onPacks: (() -> Void)? = nil
 
     var body: some View {
@@ -365,7 +365,7 @@ struct AssetKindChips: View {
                 ForEach(AssetKind.allCases) { kind in
                     chip(kind.title, icon: kind.icon, selected: selection == kind && listing == .all) { selection = kind }
                 }
-                if let onPacks { chip("Packs", icon: "square.stack.3d.up", selected: false, action: onPacks) }
+                if let onPacks { chip("My collections", icon: "square.stack.3d.up", selected: false, action: onPacks) }
             }
             .padding(.vertical, 4)
         }

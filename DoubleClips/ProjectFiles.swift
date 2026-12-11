@@ -372,6 +372,20 @@ enum ProjectLibrary {
         }
     }
     
+    /// A copy next to the file ("a copy.mp4", "a copy (1).mp4"…) as a real file in Clips; returns its name. For media kept as a pointer this
+    /// makes a local copy of the original.
+    static func duplicate(name: String, projectPath: String) throws -> String {
+        let source = mediaURL(projectPath, name)
+        guard FileManager.default.fileExists(atPath: source.path) else { throw ProjectLibraryError.io("The file is missing, so it can't be copied.") }
+        let folder = parentFolder(of: name)
+        let directory = try self.directory(projectPath, folder: folder, create: true)
+        let leaf = (name as NSString).lastPathComponent
+        let ext = (leaf as NSString).pathExtension, stem = (leaf as NSString).deletingPathExtension
+        let unique = uniqueName(ext.isEmpty ? "\(stem) copy" : "\(stem) copy.\(ext)", in: directory)
+        try copy(source, to: directory.appendingPathComponent(unique))
+        return join(folder, unique)
+    }
+    
     // MARK: Import
     
     private static func fileSize(_ url: URL) -> Int64 {
