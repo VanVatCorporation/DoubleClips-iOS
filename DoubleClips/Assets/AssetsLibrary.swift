@@ -66,6 +66,19 @@ enum AssetLibrary {
         try ClipAnimationStore.importPack(from: file).pack.name
     }
 
+    /// Installs a downloaded shared package (animations, effects, transitions, text animations); returns its name.
+    static func installPackage(from file: URL) throws -> String {
+        if file.pathExtension.lowercased() == "zip" {   // a bundle from a package project
+            ClipAnimationStore.loadAll()
+            return try SharedPackage.install(try CreatorProject.readBundlePackage(file)).name
+        }
+        let data = try Data(contentsOf: file)
+        guard data.count <= SharedPackage.maxChars * 2 else { throw AssetInstallError(L("This package file is too big.")) }
+        guard let text = String(data: data, encoding: .utf8) else { throw AssetInstallError(L("This isn't a package file.")) }
+        ClipAnimationStore.loadAll()    // built-ins and installed packs must be known first
+        return try SharedPackage.install(text).name
+    }
+
     /// Copies the file into the project: fonts into Fonts (and registers them), media into Clips. Returns what to tell the user.
     static func add(_ file: URL, kind: AssetKind, to project: ProjectData) throws -> String {
         switch kind {
@@ -84,7 +97,7 @@ enum AssetLibrary {
             }
             try FileManager.default.copyItem(at: file, to: URL(fileURLWithPath: IOHelper.combinePath(dir, name)))
             return name
-        case .effect, .pack, .folder:
+        case .effect, .pack, .package, .folder, .collection:
             throw AssetInstallError(L("This kind is installed in the app, not added to a project."))
         }
     }
@@ -150,8 +163,51 @@ enum AssetPreviewMaker {
         case .image: return encode(downsample(file, edge: 640))
         case .video: return encode(await videoFrame(file))
         case .font: return encode(fontSample(file))
-        case .audio, .effect, .pack, .folder: return nil
+        case .package: return jpegForPackage((try? String(contentsOf: file, encoding: .utf8)) ?? "")
+        case .audio, .effect, .pack, .folder, .collection: return nil
         }
+    }
+
+    /// The preview picture of a package (or a package project's draft): a card with its name and what it holds. Nil when the text isn't a package.
+    static func jpegForPackage(_ json: String) -> Data? { encode(packageCard(json)) }
+
+    private static func packageCard(_ json: String) -> CGImage? {
+        guard let name = try? CreatorProject.meta(json, "name"), let items = try? CreatorProject.items(json) else { return nil }
+        let author = (try? CreatorProject.meta(json, "author")) ?? ""
+        let labels = ["animation", "effect", "transition", "text animation"]
+        var what: [String] = []
+        for (i, section) in CreatorProject.sections.enumerated() {
+            let n = items.filter { $0.section == section }.count
+            if n > 0 { what.append("\(n) \(labels[i])" + (n == 1 ? "" : "s")) }
+        }
+        let names = String(items.map { $0.name }.filter { !$0.isEmpty }.joined(separator: ", ").prefix(90))
+        let size = CGSize(width: 640, height: 360)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let cg = context.cgContext
+            let colors = [UIColor(red: 38/255, green: 32/255, blue: 92/255, alpha: 1).cgColor,
+                          UIColor(red: 168/255, green: 62/255, blue: 140/255, alpha: 1).cgColor] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                cg.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
+            }
+            UIColor(white: 1, alpha: 0.16).setFill()
+            UIBezierPath(roundedRect: CGRect(x: 36, y: 36, width: 88, height: 88), cornerRadius: 24).fill()
+            func draw(_ text: String, y: CGFloat, size fontSize: CGFloat, weight: UIFont.Weight, alpha: CGFloat, x: CGFloat = 36) {
+                let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: fontSize, weight: weight),
+                                                                 .foregroundColor: UIColor(white: 1, alpha: alpha)]
+                var t = text
+                while t.count > 1, (t as NSString).size(withAttributes: attributes).width > size.width - 72 { t.removeLast() }
+                if t != text { t += "…" }
+                (t as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: attributes)
+            }
+            draw("{ }", y: 48, size: 54, weight: .bold, alpha: 1, x: 54)
+            draw(name.isEmpty ? "Package" : name, y: 142, size: 40, weight: .bold, alpha: 1)
+            draw(what.joined(separator: "  ·  "), y: 202, size: 24, weight: .regular, alpha: 0.82)
+            draw(names, y: 252, size: 20, weight: .regular, alpha: 0.66)
+            if !author.isEmpty { draw("by \(author)", y: 288, size: 20, weight: .regular, alpha: 0.66) }
+        }
+        return image.cgImage
     }
 
     /// A picture the user picked (from Photos), shrunk to fit.

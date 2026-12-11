@@ -19,6 +19,8 @@ struct HomeView: View {
     @StateObject private var shareController = ProjectShareController()
     @State private var showAddProjectPopup: Bool = false
     @State private var editingProject: ProjectData? = nil
+    /// A package (creator) project open on its own screen.
+    @State private var editingCreator: ProjectData? = nil
     
     // Alert States
     @State private var showingRenameAlert = false
@@ -126,6 +128,36 @@ struct HomeView: View {
         return data
     }
     
+    /// A package (creator) project: a folder with the draft package and project.properties (kind creator). It opens its own screen.
+    func createPackageProject(title: String) -> ProjectData? {
+        let projectPath = IOHelper.getNextIndexPathInFolder(
+            folderPath: Constants.DEFAULT_PROJECT_DIRECTORY,
+            prefix: "project_",
+            extension: "",
+            createEmptyFile: false
+        )
+        IOHelper.createEmptyDirectories(projectPath)
+        guard IOHelper.isFileExist(projectPath) else { return nil }
+        let draft = CreatorProject.create(title: title, author: nil)
+        do {
+            try Data(draft.utf8).write(to: URL(fileURLWithPath: IOHelper.combinePath(projectPath, CreatorProject.file)), options: .atomic)
+        } catch {
+            try? FileManager.default.removeItem(atPath: projectPath)
+            return nil
+        }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        var data = ProjectData(projectPath: projectPath, projectTitle: title, projectTimestamp: now, projectSize: 0, projectDuration: 0)
+        data.version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        data.projectKind = "creator"
+        data.savePropertiesAtProject()
+        return data
+    }
+
+    /// A project opens in its own screen: the editor, or the package screen for a package project.
+    private func open(_ project: ProjectData) {
+        if project.isCreator { editingCreator = project } else { editingProject = project }
+    }
+    
     var body: some View {
         NavigationStack {
         ZStack {
@@ -174,7 +206,7 @@ struct HomeView: View {
                             ProjectElementView(
                                 project: project,
                                 image: thumbnail(for: project),
-                                onEdit: { editingProject = project },
+                                onEdit: { open(project) },
                                 onEditTitle: {
                                     projectToRename = project
                                     newProjectTitle = project.projectTitle
@@ -203,7 +235,7 @@ struct HomeView: View {
                             .padding(.horizontal, 5) // match android layout margin
                             .padding(.top, 5)
                             .onTapGesture {
-                                editingProject = project
+                                open(project)
                             }
                     }
                 }
@@ -237,6 +269,11 @@ struct HomeView: View {
                 .onAppear { isBlockingGestures = true }
                 .onDisappear { isBlockingGestures = false }
         }
+        .navigationDestination(item: $editingCreator) { project in
+            CreatorProjectView(project: project)
+                .onAppear { isBlockingGestures = true }
+                .onDisappear { isBlockingGestures = false; loadProjects() }
+        }
         .sheet(isPresented: $showAddProjectPopup, onDismiss: {
             // A file picker can't be presented while the sheet is still on its way out.
             if pendingImport {
@@ -258,6 +295,15 @@ struct HomeView: View {
                 },
                 onImportProject: {
                     pendingImport = true
+                    showAddProjectPopup = false
+                },
+                onNewPackage: { title in
+                    if let created = createPackageProject(title: title) {
+                        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+                            projects.insert(created, at: 0)
+                        }
+                        editingCreator = created
+                    }
                     showAddProjectPopup = false
                 }
             )

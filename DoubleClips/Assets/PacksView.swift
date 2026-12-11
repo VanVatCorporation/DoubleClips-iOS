@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 // MARK: - Packs: curated lists of community assets
 
@@ -610,6 +611,48 @@ struct PackAssetPicker: View {
             .navigationTitle(Lf("Choose assets (%lld)", Int64(chosen.count)))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+
+// MARK: - A collection card in the normal asset list
+
+/// What a tapped asset card opens: the asset's own page, or (for a collection, the playlist-like card) the pack.
+struct AssetDestination: View {
+    let asset: CommunityAsset
+    var target: ProjectData?
+    let onBlocked: () -> Void
+
+    var body: some View {
+        if asset.kindValue == .collection {
+            CollectionDestination(asset: asset, target: target)
+        } else {
+            AssetDetailView(asset: asset, target: target, onBlocked: onBlocked)
+        }
+    }
+}
+
+private struct CollectionDestination: View {
+    let asset: CommunityAsset
+    var target: ProjectData?
+    @State private var pack: CommunityPack?
+    @State private var errorText: String?
+
+    var body: some View {
+        Group {
+            if let pack {
+                PackDetailView(pack: pack, mine: false, target: target) { }
+            } else if let errorText {
+                ContentUnavailableView("Couldn't open this collection", systemImage: "exclamationmark.triangle", description: Text(errorText))
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task {
+            guard pack == nil else { return }
+            do { pack = try await AssetsClient.shared.pack(id: asset.id) }
+            catch { errorText = (error as? DriveError)?.message ?? error.localizedDescription }
         }
     }
 }

@@ -123,6 +123,7 @@ extension EditingView {
         @State private var showNewFolder = false
         @State private var newFolderText = ""
         @State private var moveTarget: ProjectFileItem?
+        @State private var shareItem: ProjectFileItem?          // "Share / Save to Files…" (the system share sheet: AirDrop, Files, other apps)
         
         @State private var isAdding = false
         @State private var busyText: String?
@@ -279,6 +280,9 @@ extension EditingView {
                 TextField("Folder name", text: $newFolderText)
                 Button("Cancel", role: .cancel) { }
                 Button("Create") { createFolder(newFolderText) }
+            })
+            .background(Color.clear.sheet(item: $shareItem) { item in
+                ActivityView(items: [item.url])
             })
             .background(Color.clear.sheet(item: $moveTarget) { item in
                 MoveToFolderSheet(item: item, folders: model.folders) { folder in moveFile(item, to: folder) }
@@ -571,10 +575,38 @@ extension EditingView {
                 Button { pick(.replace(item)) } label: {
                     Label("Replace file…", systemImage: "arrow.triangle.2.circlepath")
                 }
+                Button { duplicate(item) } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
+                    .disabled(item.isLost)
+                Button { shareItem = item } label: { Label("Share / Save to Files…", systemImage: "square.and.arrow.up") }
+                    .disabled(item.isLost)
+                Button { showInfo(item) } label: { Label("Details", systemImage: "info.circle") }
+                Button { UIPasteboard.general.string = item.url.path; showToast("Path copied") } label: {
+                    Label("Copy path", systemImage: "doc.on.doc")
+                }
                 Button(role: .destructive) { pendingDelete = .one(item) } label: {
                     Label("Delete", systemImage: "trash")
                 }
             }
+        }
+        
+        private func duplicate(_ item: ProjectFileItem) {
+            do {
+                let newName = try ProjectLibrary.duplicate(name: item.name, projectPath: projectPath)
+                model.reload()
+                showToast("Copied as \(newName)")
+            } catch {
+                message = error.localizedDescription
+            }
+        }
+        
+        /// Where the file really is (for a pointer, the original), how big, and whether the project only points at it.
+        private func showInfo(_ item: ProjectFileItem) {
+            var lines = [item.name,
+                         L(item.isLink ? "Kept where it is (a pointer to the original file)" : "A file in this project's Clips folder"),
+                         ByteCountFormatter.string(fromByteCount: item.bytes, countStyle: .binary)]
+            lines.append(item.url.path)
+            if item.isLost { lines.append(L("Media not found")) }
+            message = lines.joined(separator: "\n")
         }
         
         private func durationText(_ seconds: Double) -> String {

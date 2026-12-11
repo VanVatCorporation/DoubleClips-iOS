@@ -6,9 +6,12 @@ struct AddProjectPopup: View {
     // Called with the new project when user confirms
     var onNewProject: (ProjectData) -> Void
     var onImportProject: () -> Void
+    /// Called with the title when the user makes a package (creator) project.
+    var onNewPackage: (String) -> Void = { _ in }
     
     @State private var projectTitle: String = ""
     @State private var showNewProjectForm: Bool = false
+    @State private var packageMode: Bool = false
     @FocusState private var titleFieldFocused: Bool
     
     var body: some View {
@@ -17,11 +20,13 @@ struct AddProjectPopup: View {
             if showNewProjectForm {
                 // ── New Project Form ──────────────────────────────────────
                 VStack(alignment: .leading, spacing: Dimens.spacingBase) {
-                    Text("New Project")
+                    Text(packageMode ? "New Package" : "New Project")
                         .font(.mdHeadlineSmall)
                         .foregroundColor(.mdOnSurface)
                     
-                    Text("Give your project a name to get started.")
+                    Text(packageMode
+                         ? "A package holds animations, effects, transitions and text animations you can share. Give it a name."
+                         : "Give your project a name to get started.")
                         .font(.mdBodyLarge)
                         .foregroundColor(.secondary)
                     
@@ -68,6 +73,7 @@ struct AddProjectPopup: View {
                 HStack(spacing: Dimens.spacingSm) {
                     // New Project Option
                     Button(action: {
+                        packageMode = false
                         withAnimation { showNewProjectForm = true }
                     }) {
                         OptionCard(icon: "plus", text: "New Project", color: .mdPrimary)
@@ -76,6 +82,14 @@ struct AddProjectPopup: View {
                     // Import Project Option
                     Button(action: onImportProject) {
                         OptionCard(icon: "square.and.arrow.down", text: "Import Project", color: .mdSecondary)
+                    }
+                    
+                    // Package (creator) project
+                    Button(action: {
+                        packageMode = true
+                        withAnimation { showNewProjectForm = true }
+                    }) {
+                        OptionCard(icon: "shippingbox", text: "Package", color: .orange)
                     }
                 }
                 .transition(.move(edge: .leading).combined(with: .opacity))
@@ -92,6 +106,11 @@ struct AddProjectPopup: View {
     private func createProject() {
         let title = projectTitle.trimmingCharacters(in: .whitespaces)
         guard !title.isEmpty else { return }
+        if packageMode {
+            onNewPackage(title)
+            dismiss()
+            return
+        }
         
         // Generate a unique project path using timestamp
         let timestamp = Int64(Date().timeIntervalSince1970 * 1000)

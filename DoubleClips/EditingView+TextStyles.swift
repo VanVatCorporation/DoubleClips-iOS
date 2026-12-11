@@ -59,7 +59,19 @@ struct TextStylePreset: Identifiable {
 enum TextStyleCatalog {
     
     /// Android's TextStyle.builtIns(): five plain looks, then six that animate per character / word / line.
-    static let builtIns: [TextStylePreset] = {
+    /// The presets that ship with the app, then the text animations that came in installed packages.
+    static var builtIns: [TextStylePreset] { baseBuiltIns + SharedPackage.textAnimations().map(preset(from:)) }
+    
+    private static func preset(from t: PackageTextAnimation) -> TextStylePreset {
+        var p = TextStylePreset(id: t.id, name: t.name, author: t.author ?? "", colorHex: (t.colorHex ?? "#FFFFFF").uppercased(),
+                                outlineWidth: t.outlineWidth >= 0 ? t.outlineWidth : 0,
+                                outlineColorHex: (t.outlineColorHex ?? "#000000").uppercased())
+        p.unitMode = t.unit; p.stagger = t.stagger; p.order = t.order
+        p.inAnimationId = t.inId; p.outAnimationId = t.outId
+        return p
+    }
+    
+    private static let baseBuiltIns: [TextStylePreset] = {
         func plain(_ id: String, _ name: String, _ color: String, _ outline: Float, _ outlineColor: String) -> TextStylePreset {
             TextStylePreset(id: id, name: name, author: Constants.TEXT_STYLE_BUILTIN_AUTHOR,
                             colorHex: color, outlineWidth: outline, outlineColorHex: outlineColor)

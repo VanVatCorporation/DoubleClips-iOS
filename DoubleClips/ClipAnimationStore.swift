@@ -182,7 +182,9 @@ enum ClipAnimationStore {
         guard !packsLoaded else { return [] }
         loadBuiltIns()                       // pack ids are checked against the built-ins
         packsLoaded = true
-        return loadInstalled(packsDir: packsDirectory)
+        var problems = loadInstalled(packsDir: packsDirectory)
+        problems.append(contentsOf: SharedPackage.loadInstalled())      // after the packs: a package may use their animations
+        return problems
     }
     
     // MARK: App-level entry points

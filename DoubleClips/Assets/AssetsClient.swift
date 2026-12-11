@@ -8,7 +8,9 @@ import Combine
 // file in Drive or OpenEditz (or trashing it) takes it off the tab by itself. Contract: docs/vanvat-drive-assets-api.md.
 
 enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
-    case video, image, audio, font, effect, pack, folder
+    case video, image, audio, font, effect, pack, package, folder
+    /// A pack of other assets (a playlist): listed among the normal assets, opened as a pack, never posted as a file.
+    case collection
 
     var id: String { rawValue }
 
@@ -21,7 +23,9 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .font: return "Fonts"
         case .effect: return "Effects"
         case .pack: return "Packs"
+        case .package: return "Packages"
         case .folder: return "Folders"
+        case .collection: return "Collections"
         }
     }
 
@@ -34,7 +38,9 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .font: return "Font"
         case .effect: return "Effect"
         case .pack: return "Animation pack"
+        case .package: return "Package"
         case .folder: return "Folder"
+        case .collection: return "Collection"
         }
     }
 
@@ -46,7 +52,9 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .font: return "textformat"
         case .effect: return "wand.and.stars"
         case .pack: return "shippingbox"
+        case .package: return "square.stack.3d.up"
         case .folder: return "folder"
+        case .collection: return "play.square.stack"
         }
     }
 
@@ -59,7 +67,9 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .font: return ["ttf", "otf", "ttc", "otc"]
         case .effect: return ["json"]
         case .pack: return ["zip"]
+        case .package: return ["json"]      // one .json: animations, effects, transitions and text animations (SharedPackage)
         case .folder: return []          // a folder, not a file
+        case .collection: return []      // made in the collection editor, not posted as a file
         }
     }
 
@@ -86,6 +96,8 @@ struct CommunityAsset: Decodable, Identifiable, Hashable {
     let heartCount: Int?
     let bookmarkCount: Int?
     let commentCount: Int?
+    /// How many assets a collection holds (nil for everything else).
+    let itemCount: Int?
 
     var kindValue: AssetKind { AssetKind(rawValue: kind) ?? .pack }
 }
