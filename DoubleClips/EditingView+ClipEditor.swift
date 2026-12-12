@@ -100,6 +100,95 @@ extension EditingView {
         }
     }
     
+    // MARK: Formulas (Advanced editing, experimental)
+    
+    /// One f(x) line per property. A formula replaces the property's value; empty = none. While Advanced editing is off the lines are
+    /// read-only and marked "script disabled": the formulas stay stored but unused.
+    struct FormulasSection: View {
+        @ObservedObject var clip: EditingView.Clip
+        let commandManager: CommandManager
+        let onChanged: () -> Void
+        
+        @State private var drafts: [String: String] = [:]
+        @State private var errors: [String: String] = [:]
+        
+        private static let baseRows: [(key: String, label: String)] = [
+            ("PosX", "Position X"), ("PosY", "Position Y"), ("ScaleX", "Scale X"),
+            ("ScaleY", "Scale Y"), ("Rot", "Rotation"), ("Opacity", "Opacity")]
+        /// A text clip also has a formula for its text.
+        private var rows: [(key: String, label: String)] {
+            clip.type == .text ? Self.baseRows + [(Formulas.text, "Text")] : Self.baseRows
+        }
+        @State private var shareScript: ScriptShareItem?
+        private struct ScriptShareItem: Identifiable { let id = UUID(); let url: URL }
+        
+        var body: some View {
+            let on = Formulas.enabled
+            VStack(alignment: .leading, spacing: 6) {
+                Text(L(on ? "A formula replaces the property's value. Variables: time, frame, duration, progress, fps, value. Example: 100 * sin(time * 3)"
+                          : "script disabled: Advanced editing is off in Settings, so these formulas are not used and each property keeps its plain value."))
+                    .font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
+                ForEach(rows, id: \.key) { row in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text("f(x)").font(.system(size: 11, weight: .bold)).foregroundColor(Color.mdPrimary).frame(width: 34, alignment: .leading)
+                            Text(L(row.label)).font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
+                        }
+                        TextField(L("formula, e.g. 100 * sin(time * 3)"), text: binding(row.key))
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 13, design: .monospaced))
+                            .autocorrectionDisabled(true)
+                            .textInputAutocapitalization(.never)
+                            .disabled(!on)
+                            .onSubmit { commit(row.key) }
+                        if let e = errors[row.key] {
+                            Text(e).font(.system(size: 10)).foregroundColor(.red)
+                        }
+                    }
+                }
+                if on && Formulas.hasAny(clip.formulas) {
+                    Button { exportScript() } label: {
+                        Label(L("Save formulas as a script…"), systemImage: "square.and.arrow.up")
+                            .font(.system(size: 12, weight: .semibold)).foregroundColor(Color.mdPrimary)
+                    }.buttonStyle(.plain)
+                }
+            }
+            .sheet(item: $shareScript) { ActivitySheet(url: $0.url) }
+            .onAppear {
+                for r in rows { drafts[r.key] = Formulas.get(clip.formulas, r.key) ?? "" }
+            }
+        }
+        
+        /// Saves the clip's formulas as a script file and opens the share sheet (post it as a Script from Assets).
+        private func exportScript() {
+            guard let data = ScriptAsset.json(name: clip.clipName, formulas: clip.formulas) else { return }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("script.json")
+            do { try data.write(to: url, options: .atomic); shareScript = ScriptShareItem(url: url) } catch { }
+        }
+        
+        private func binding(_ key: String) -> Binding<String> {
+            Binding(get: { drafts[key] ?? "" }, set: { drafts[key] = $0 })
+        }
+        
+        private func commit(_ key: String) {
+            let text = (drafts[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let before = Formulas.get(clip.formulas, key)
+            if text == (before ?? "") { errors[key] = nil; return }
+            if let problem = Formulas.check(key: key, source: text, startTime: clip.startTime, duration: clip.duration) {
+                errors[key] = problem            // an invalid formula is not stored
+                return
+            }
+            errors[key] = nil
+            let oldMap = clip.formulas
+            var newMap = clip.formulas
+            Formulas.set(&newMap, key, text)
+            commandManager.execute(ClipPropertyCommand<[String: String]?>(
+                clip: clip, propertyName: "\(key) formula", oldValue: oldMap, newValue: newMap,
+                setter: { c, v in c.formulas = v }))
+            onChanged()
+        }
+    }
+    
     // MARK: Section header
     
     private struct SectionTitle: View {
@@ -175,6 +264,12 @@ extension EditingView {
                     SectionTitle(text: "Effect")
                     EditingView.ClipEffectSection(clip: clip, commandManager: commandManager,
                                                   playhead: playhead, frameRate: frameRate, onChanged: onChanged)
+                }
+                
+                // Advanced editing (experimental): formulas for the main properties. Hidden unless the setting is on (or the clip has some).
+                if isVisual && (Formulas.enabled || Formulas.hasAny(clip.formulas)) {
+                    SectionTitle(text: "Formulas (Experimental)")
+                    EditingView.FormulasSection(clip: clip, commandManager: commandManager, onChanged: onChanged)
                 }
                 
                 if clip.type == .video || clip.type == .audio {

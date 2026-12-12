@@ -82,23 +82,25 @@ enum AssetLibrary {
     /// Copies the file into the project: fonts into Fonts (and registers them), media into Clips. Returns what to tell the user.
     static func add(_ file: URL, kind: AssetKind, to project: ProjectData) throws -> String {
         switch kind {
-        case .font:
-            let faces = try ProjectFonts.importFont(from: file, projectPath: project.projectPath)
-            return faces.first?.title ?? file.lastPathComponent
-        case .video, .image, .audio:
-            let dir = IOHelper.combinePath(project.projectPath, Constants.DEFAULT_CLIP_DIRECTORY)
-            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-            let base = file.deletingPathExtension().lastPathComponent, ext = file.pathExtension
-            var name = file.lastPathComponent
-            var n = 1
-            while FileManager.default.fileExists(atPath: IOHelper.combinePath(dir, name)) {
-                name = "\(base) (\(n)).\(ext)"
-                n += 1
-            }
-            try FileManager.default.copyItem(at: file, to: URL(fileURLWithPath: IOHelper.combinePath(dir, name)))
-            return name
-        case .effect, .pack, .package, .folder, .collection:
-            throw AssetInstallError(L("This kind is installed in the app, not added to a project."))
+            case .font:
+                let faces = try ProjectFonts.importFont(from: file, projectPath: project.projectPath)
+                return faces.first?.title ?? file.lastPathComponent
+            case .video, .image, .audio:
+                let dir = IOHelper.combinePath(project.projectPath, Constants.DEFAULT_CLIP_DIRECTORY)
+                try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+                let base = file.deletingPathExtension().lastPathComponent, ext = file.pathExtension
+                var name = file.lastPathComponent
+                var n = 1
+                while FileManager.default.fileExists(atPath: IOHelper.combinePath(dir, name)) {
+                    name = "\(base) (\(n)).\(ext)"
+                    n += 1
+                }
+                try FileManager.default.copyItem(at: file, to: URL(fileURLWithPath: IOHelper.combinePath(dir, name)))
+                return name
+            case .effect, .pack, .package, .folder, .collection:
+                throw AssetInstallError(L("This kind is installed in the app, not added to a project."))
+        @unknown default:
+                        throw AssetInstallError(L("This kind is installed in the app, not added to a project."))
         }
     }
 
@@ -164,7 +166,7 @@ enum AssetPreviewMaker {
         case .video: return encode(await videoFrame(file))
         case .font: return encode(fontSample(file))
         case .package: return jpegForPackage((try? String(contentsOf: file, encoding: .utf8)) ?? "")
-        case .audio, .effect, .pack, .folder, .collection: return nil
+        case .audio, .effect, .pack, .folder, .collection, .script: return nil
         }
     }
 

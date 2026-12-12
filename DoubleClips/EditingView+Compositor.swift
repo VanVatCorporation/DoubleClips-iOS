@@ -71,6 +71,8 @@ extension EditingView {
         var ownEffect: OwnEffect?
         /// The Motion panel (EditingView+Motion.swift): optical flow / motion blur of a video clip. nil = none.
         var motion: MotionLayerInfo?
+        /// Advanced editing formulas of the clip (Formulas.swift), copied into the snapshot like everything else the render thread reads.
+        var formulas: [String: String]?
     }
     
     /// A transition between two clips of one track (EditingView+TransitionPlan.swift): both sides are
@@ -100,11 +102,14 @@ extension EditingView {
         /// Draw order, bottom to top.
         let entries: [RenderEntry]
         let stretchToFull: Bool
+        /// Advanced editing: the timeline copied for the render scripts (Script clips); nil when there are none.
+        let scripts: ScriptFrame.Snapshot?
         
-        init(timeRange: CMTimeRange, entries: [RenderEntry], stretchToFull: Bool) {
+        init(timeRange: CMTimeRange, entries: [RenderEntry], stretchToFull: Bool, scripts: ScriptFrame.Snapshot? = nil) {
             self.timeRange = timeRange
             self.entries = entries
             self.stretchToFull = stretchToFull
+            self.scripts = scripts
             var ids: [NSValue] = []
             var seen = Set<CMPersistentTrackID>()
             func collect(_ layer: RenderLayer) {
@@ -167,6 +172,9 @@ extension EditingView {
             renderQueue.sync {}
         }
         
+        /// What the render scripts wrote for the frame being drawn (the render queue is serial, so one table per compositor is safe).
+        private var scriptOverrides: ScriptFrame.Overrides = [:]
+        
         func startRequest(_ request: AVAsynchronousVideoCompositionRequest) {
             renderQueue.async { [self] in
                 autoreleasepool {
@@ -178,6 +186,8 @@ extension EditingView {
                     let canvas = request.renderContext.size
                     let canvasRect = CGRect(origin: .zero, size: canvas)
                     let time = Float(request.compositionTime.seconds)
+                    // Advanced editing: the Script clips run for this frame first; their values apply while the layers below are resolved.
+                    scriptOverrides = instruction.scripts.map { ScriptFrame.overrides($0, at: time) } ?? [:]
                     
                     var frame = CIImage(color: .black).cropped(to: canvasRect)
                     // A blend mode needs something drawn below to mix with; until a picture is on the canvas the first one goes on as it is.
@@ -300,8 +310,11 @@ extension EditingView {
                                    extraAnim: ClipAnimationFrame? = nil) -> CIImage? {
             // A gesture in progress overrides the snapshot without rebuilding the player item.
             let live = LiveOverrides.shared.state(for: layer.clipID)
-            let props = (live?.keyframes ?? layer.keyframes).resolved(base: live?.properties ?? layer.baseProperties,
-                                                                     clipStartTime: layer.startTime, at: time)
+            var props = (live?.keyframes ?? layer.keyframes).resolved(base: live?.properties ?? layer.baseProperties,
+                                                                     clipStartTime: layer.startTime, at: time,
+                                                                     formulas: layer.formulas, duration: layer.duration)
+            // A render script (Script clip) that wrote a property for this frame wins over the formula.
+            if let scripted = scriptOverrides[layer.clipID] { for (type, v) in scripted { props.setValue(v, type) } }
             // A mask gesture in progress overrides the snapshot's mask the same way.
             let masks = (live?.masks ?? layer.masks).map { $0.resolved(atLocal: time - layer.startTime) }
             // The chroma keys at this frame (a slider drag in flight overrides the snapshot, like the masks above).
@@ -310,7 +323,12 @@ extension EditingView {
                                                                     clipStartTime: layer.startTime, at: time)
             
             switch layer.kind {
-            case .text(let spec):
+            case .text(let baseSpec):
+                // Advanced editing: a text formula changes the text frame by frame (the render cache is keyed by the spec, so it follows).
+                var spec = baseSpec
+                if layer.formulas != nil {
+                    spec.text = Formulas.text(layer.formulas, startTime: layer.startTime, duration: layer.duration, at: time, plain: baseSpec.text)
+                }
                 // Per-character / word / line animation, while an In / Out window is open.
                 if spec.style.animatesPerUnit,
                    let units = renderTextUnits(layer, spec: spec, props: props, canvas: canvas, time: time) {

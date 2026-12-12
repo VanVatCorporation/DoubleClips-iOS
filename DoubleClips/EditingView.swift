@@ -803,6 +803,19 @@ struct EditingView: View {
         .navigationBarHidden(true)
         .statusBarHidden(true)
         .onAppear {
+            // Advanced editing (experimental): the Assets screens apply a script to the clip selected here.
+            ScriptApplyBridge.shared.provider = {
+                guard let clip = self.selectedClip else { return nil }
+                return ScriptApplyBridge.Target(clipName: clip.clipName, apply: { script in
+                    let old = clip.formulas
+                    var merged = clip.formulas ?? [:]
+                    for f in script.formulas { merged[f.key] = f.source }
+                    self.commandManager.execute(ClipPropertyCommand<[String: String]?>(
+                        clip: clip, propertyName: "script", oldValue: old, newValue: merged,
+                        setter: { c, v in c.formulas = v }))
+                    self.saveNow()
+                })
+            }
             loadProjectFromDisk()   // must run first: setupPreview() adds a track to an EMPTY timeline
             setupPreview()
             setupTimelinePinchAndZoom()
@@ -841,6 +854,7 @@ struct EditingView: View {
             }
         }
         .onDisappear {
+            ScriptApplyBridge.shared.provider = nil
             voiceover.shutdown()
             saveNow()
             engine.releaseAudio()
@@ -1417,6 +1431,7 @@ struct EditingView: View {
         timeline.tracks = result.timeline.tracks
         timeline.duration = result.timeline.duration
         engine.settings = result.settings
+        Formulas.fps = Int(result.settings.frameRate)   // the "frame" / "fps" variables of Advanced editing formulas
         ProjectFonts.registerAll(projectPath: project.projectPath)   // imported fonts, usable by name
         loadNote = result.recoveryNote
         // Only after this point may anything be written — an empty timeline can never

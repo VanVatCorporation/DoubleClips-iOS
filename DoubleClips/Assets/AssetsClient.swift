@@ -9,6 +9,8 @@ import Combine
 
 enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
     case video, image, audio, font, effect, pack, package, folder
+    /// Advanced editing (experimental): one .json of formulas for a clip (ScriptAsset). Hidden everywhere while Advanced editing is off.
+    case script
     /// A pack of other assets (a playlist): listed among the normal assets, opened as a pack, never posted as a file.
     case collection
 
@@ -24,6 +26,7 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .effect: return "Effects"
         case .pack: return "Packs"
         case .package: return "Packages"
+        case .script: return "Scripts"
         case .folder: return "Folders"
         case .collection: return "Collections"
         }
@@ -39,6 +42,7 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .effect: return "Effect"
         case .pack: return "Animation pack"
         case .package: return "Package"
+        case .script: return "Script"
         case .folder: return "Folder"
         case .collection: return "Collection"
         }
@@ -53,6 +57,7 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .effect: return "wand.and.stars"
         case .pack: return "shippingbox"
         case .package: return "square.stack.3d.up"
+        case .script: return "function"
         case .folder: return "folder"
         case .collection: return "play.square.stack"
         }
@@ -67,6 +72,7 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .font: return ["ttf", "otf", "ttc", "otc"]
         case .effect: return ["json"]
         case .pack: return ["zip"]
+        case .script: return ["json"]
         case .package: return ["json"]      // one .json: animations, effects, transitions and text animations (SharedPackage)
         case .folder: return []          // a folder, not a file
         case .collection: return []      // made in the collection editor, not posted as a file
@@ -152,7 +158,7 @@ struct AssetsClient {
         let r = try await send(R.self, "GET", "/public/assets",
                                query: ["kind": kind?.rawValue, "q": q.isEmpty ? nil : q, "sort": sort, "cursor": cursor, "limit": "24"],
                                auth: false)
-        return Page(items: r.items, next: r.nextCursor)
+        return Page(items: r.items.filter { $0.kindValue != .script || Formulas.enabled }, next: r.nextCursor)
     }
 
     // MARK: Hearts and bookmarks (signed in)
@@ -193,7 +199,7 @@ struct AssetsClient {
     private func collection(_ path: String, _ cursor: String?) async throws -> Page {
         struct R: Decodable { let items: [CommunityAsset]; let nextOffset: Int? }
         let r = try await send(R.self, "GET", path, query: ["offset": cursor, "limit": "24"])
-        return Page(items: r.items, next: r.nextOffset.map(String.init))
+        return Page(items: r.items.filter { $0.kindValue != .script || Formulas.enabled }, next: r.nextOffset.map(String.init))
     }
 
     // MARK: Search: hot searches and suggestions (public), logging a search (signed in)
