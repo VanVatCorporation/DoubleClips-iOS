@@ -362,7 +362,7 @@ struct AssetKindChips: View {
                     chip("Liked", icon: "heart", selected: listing == .hearted) { mode.wrappedValue = .hearted }
                     chip("Saved", icon: "bookmark", selected: listing == .bookmarked) { mode.wrappedValue = .bookmarked }
                 }
-                ForEach(AssetKind.allCases) { kind in
+                ForEach(AssetKind.allCases.filter { $0 != .script || Formulas.enabled }) { kind in
                     chip(kind.title, icon: kind.icon, selected: selection == kind && listing == .all) { selection = kind }
                 }
                 if let onPacks { chip("My collections", icon: "square.stack.3d.up", selected: false, action: onPacks) }

@@ -12,6 +12,12 @@ struct SettingsView: View {
     /// Default for NEW projects: copy imported media into the project, or keep pointers to the originals (each project has its own switch).
     @AppStorage(MediaLinks.globalKey) private var importCopiesMedia: Bool = true
     @AppStorage(AppNotifications.remindersKey) private var projectReminders: Bool = true
+    /// Advanced editing (EXPERIMENTAL): hidden until the About version row is tapped 7 times; off by default; only on this device.
+    @AppStorage(Formulas.unlockedKey) private var advancedUnlocked: Bool = false
+    @AppStorage(Formulas.warnedKey) private var advancedWarned: Bool = false
+    @State private var advancedOn = Formulas.enabled
+    @State private var showAdvancedWarning = false
+    @State private var versionTaps = 0
 
     // Van Vat Drive: this setting lives on the account (shared with the web and the Drive apps), not on this device.
     @State private var signedIn = DoubleClipsDrive.sessionToken() != nil
@@ -93,6 +99,17 @@ struct SettingsView: View {
             }
 
             // About / Info Section (Optional, but good for completeness)
+            if advancedUnlocked {
+                Section(header: Text("Advanced editing (Experimental)")) {
+                    Toggle("Advanced editing (Experimental)", isOn: Binding(get: { advancedOn }, set: { want in
+                        if want && !advancedWarned { showAdvancedWarning = true }
+                        else { advancedOn = want; Formulas.enabled = want }
+                    }))
+                    Text("Formulas on clip properties (text, position, scale, opacity...) and scripts from Assets. Experimental: it can break projects. Only this device has it switched on.")
+                        .font(.footnote).foregroundColor(.secondary)
+                }
+            }
+
             Section(header: Text("About")) {
                 HStack {
                     Text("Version")
@@ -100,11 +117,23 @@ struct SettingsView: View {
                     Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0")
                         .foregroundColor(.secondary)
                 }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard !advancedUnlocked else { return }
+                    versionTaps += 1
+                    if versionTaps >= 7 { advancedUnlocked = true }
+                }
                 NavigationLink { OpenSourceLicensesView() } label: { Text("Open-source licences") }
             }
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Experimental feature", isPresented: $showAdvancedWarning) {
+            Button("Turn on") { advancedWarned = true; advancedOn = true; Formulas.enabled = true }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Advanced editing is EXPERIMENTAL. Formulas and scripts can break your projects or make them behave unexpectedly. Back up your projects before using it.")
+        }
         .task {
             guard signedIn, let me = try? await DoubleClipsDrive.client.me() else { return }
             thumbnails = me.previewThumbnails

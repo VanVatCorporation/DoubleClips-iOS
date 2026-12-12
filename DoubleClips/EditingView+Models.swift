@@ -80,6 +80,8 @@ extension EditingView {
         case transition = "TRANSITION"
         case effect = "EFFECT"
         case scene3D = "SCENE_3D"
+        /// Advanced editing (experimental): a timeline clip that holds a render script (see Script.swift). Edited on Desktop for now; kept so a project round-trips.
+        case script = "SCRIPT"
         
         /// Gson stores enums by name and yields null for names it doesn't know; the desktop then
         /// falls back to VIDEO. Do the same instead of failing to open the whole project.
@@ -125,6 +127,10 @@ extension EditingView {
         
         @Published var effect: EffectTemplate?
         @Published var textContent: String?
+        /// Advanced editing (experimental): formulas by property name ("PosX", "Opacity", "text"...). Run only while the setting is on; see Formulas.swift.
+        @Published var formulas: [String: String]?
+        /// Advanced editing (experimental): the source of a SCRIPT clip; nil on every other clip. Kept so a project round-trips.
+        @Published var scriptSource: String?
         @Published var fontSize: Float?
         /// iOS addition (EditingView+Text.swift): font, colour, outline, shadow... nil = defaults.
         @Published var textStyle: TextStyle?
@@ -222,6 +228,8 @@ extension EditingView {
             case keyframes
             case effect
             case textContent
+            case formulas
+            case scriptSource
             case fontSize
             case textStyle
             case endTransition
@@ -293,6 +301,8 @@ extension EditingView {
             self.keyframes = try container.decodeIfPresent(AnimatedProperty.self, forKey: .keyframes) ?? AnimatedProperty()
             self.effect = try container.decodeIfPresent(EffectTemplate.self, forKey: .effect)
             self.textContent = try container.decodeIfPresent(String.self, forKey: .textContent)
+            self.formulas = (try? container.decodeIfPresent([String: String].self, forKey: .formulas)) ?? nil
+            self.scriptSource = (try? container.decodeIfPresent(String.self, forKey: .scriptSource)) ?? nil
             self.fontSize = try container.decodeIfPresent(Float.self, forKey: .fontSize)
             // A style that can't be read must never cost the clip: fall back to the defaults.
             self.textStyle = try? container.decodeIfPresent(TextStyle.self, forKey: .textStyle)
@@ -368,6 +378,8 @@ extension EditingView {
             try container.encode(keyframes, forKey: .keyframes)
             try container.encodeIfPresent(effect, forKey: .effect)
             try container.encodeIfPresent(textContent, forKey: .textContent)
+            if let f = formulas, !f.isEmpty { try container.encode(f, forKey: .formulas) }
+            if let src = scriptSource { try container.encode(src, forKey: .scriptSource) }
             try container.encodeIfPresent(fontSize, forKey: .fontSize)
             try container.encodeIfPresent(textStyle, forKey: .textStyle)
             try container.encodeIfPresent(endTransition, forKey: .endTransition)

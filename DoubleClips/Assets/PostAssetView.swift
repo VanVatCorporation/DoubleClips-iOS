@@ -62,7 +62,7 @@ struct PostAssetView: View {
                 if fileName != nil {
                     Section("Details") {
                         Picker("Kind", selection: $kind) {
-                            ForEach(AssetKind.allCases.filter { $0 != .collection && ($0 != .folder || folderChosen) }) { Text(LocalizedStringKey($0.singular)).tag($0) }
+                            ForEach(AssetKind.allCases.filter { $0 != .collection && ($0 != .folder || folderChosen) && ($0 != .script || Formulas.enabled) }) { Text(LocalizedStringKey($0.singular)).tag($0) }
                         }
                         .disabled(folderChosen)
                         TextField("Title", text: $title)

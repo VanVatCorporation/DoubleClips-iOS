@@ -1,0 +1,267 @@
+# Shared script test vectors. "### name", the script, then "=== expected".
+# expected: the values passed to out.emit(...) joined by "," ; "!" = must fail ; "!N" = must fail on line N.
+# Variables given: time=2 n=5 o (object: x=1 read/write, name="box" read-only, child(i) for i 0..2 with x=10*(i+1), count=3) out (emit(v)).
+### emit
+out.emit(1 + 2)
+=== 3
+### local
+a = 4
+a += 3
+a *= 2
+out.emit(a)
+=== 14
+### local-minus-div
+a = 10
+a -= 4
+a /= 3
+out.emit(a)
+=== 2
+### if-true
+if n > 3:
+    out.emit("big")
+=== big
+### if-else
+if n > 9:
+    out.emit("a")
+else:
+    out.emit("b")
+=== b
+### elif
+if n == 1:
+    out.emit(1)
+elif n == 5:
+    out.emit(5)
+elif n == 6:
+    out.emit(6)
+else:
+    out.emit(0)
+=== 5
+### nested
+if n > 1:
+    if time > 1:
+        out.emit("both")
+    else:
+        out.emit("n")
+=== both
+### for-range
+for i in range(3):
+    out.emit(i)
+=== 0,1,2
+### for-range-two
+for i in range(2, 5):
+    out.emit(i)
+=== 2,3,4
+### for-accumulate
+s = 0
+for i in range(5):
+    s += i
+out.emit(s)
+=== 10
+### for-empty
+for i in range(0):
+    out.emit(1)
+out.emit("end")
+=== end
+### for-nested
+for i in range(2):
+    for j in range(2):
+        out.emit(i * 10 + j)
+=== 0,1,10,11
+### attr-read
+out.emit(o.x)
+=== 1
+### attr-write
+o.x = 7
+out.emit(o.x)
+=== 7
+### attr-augmented
+o.x += 4
+o.x *= 3
+out.emit(o.x)
+=== 15
+### method-chain
+out.emit(o.child(1).x)
+=== 20
+### chain-write
+o.child(2).x = 99
+out.emit(o.child(2).x)
+=== 99
+### write-in-loop
+for i in range(o.count):
+    o.child(i).x = i
+out.emit(o.child(0).x + o.child(1).x + o.child(2).x)
+=== 3
+### condition-on-object
+if o.child(0).x == 10:
+    o.child(0).x = 1
+out.emit(o.child(0).x)
+=== 1
+### example-from-spec
+if time > 1:
+    o.child(1).x = 1
+out.emit(o.child(1).x)
+=== 1
+### comments
+# a comment
+a = 1  # trailing
+out.emit(a)   # another
+=== 1
+### hash-in-text
+out.emit("a#b")
+=== a#b
+### blank-lines
+a = 1
+
+out.emit(a)
+=== 1
+### pass
+if n > 1:
+    pass
+out.emit("ok")
+=== ok
+### builtins
+out.emit(clamp(n, 0, 3))
+out.emit(pad(7, 3))
+=== 3,007
+### text-concat
+out.emit("n=" + str(n))
+=== n=5
+### equality-vs-assign
+a = 1
+if a == 1:
+    out.emit("eq")
+=== eq
+### comparison-ops
+a = 2
+if a <= 2 and a >= 2 and a != 3:
+    out.emit("ok")
+=== ok
+### object-truthy
+if o:
+    out.emit("yes")
+=== yes
+### object-equal
+if o.child(0) == o.child(0):
+    out.emit("same")
+if o == o.child(0):
+    out.emit("never")
+=== same
+### object-str
+out.emit(o)
+=== <obj>
+### none-attr-local
+a = None
+out.emit(a)
+=== None
+### !readonly-var
+time = 3
+=== !1
+### !readonly-aug
+n += 1
+=== !1
+### !readonly-attr
+o.name = "x"
+=== !1
+### !unknown-attr
+out.emit(o.zzz)
+=== !1
+### !unknown-method
+o.zzz()
+=== !1
+### !unknown-name
+out.emit(nope)
+=== !1
+### !attr-on-number
+out.emit(n.x)
+=== !1
+### !assign-to-number-attr
+n.x = 1
+=== !1
+### !child-out-of-range
+out.emit(o.child(7).x)
+=== !1
+### !type-error-on-attr
+o.x = "text"
+=== !1
+### !missing-colon
+if n > 1
+    out.emit(1)
+=== !1
+### !missing-block
+if n > 1:
+out.emit(1)
+=== !1
+### !bad-indent
+a = 1
+    b = 2
+=== !2
+### !first-line-indented
+  a = 1
+=== !1
+### !tab
+if n > 1:
+	out.emit(1)
+=== !2
+### !else-alone
+else:
+    out.emit(1)
+=== !1
+### !elif-alone
+elif n > 1:
+    out.emit(1)
+=== !1
+### !while
+while n > 1:
+    n = 0
+=== !1
+### !def
+def f():
+    pass
+=== !1
+### !import
+import os
+=== !1
+### !for-not-range
+for i in o:
+    out.emit(i)
+=== !1
+### !loop-too-long
+for i in range(5000):
+    pass
+=== !1
+### !infinite-ish-budget
+for i in range(1000):
+    for j in range(1000):
+        for k in range(1000):
+            pass
+=== !4
+### !too-many-writes
+for i in range(1000):
+    for j in range(2):
+        o.x = i
+=== !3
+### !nested-too-deep
+if n > 0:
+ if n > 0:
+  if n > 0:
+   if n > 0:
+    if n > 0:
+     if n > 0:
+      if n > 0:
+       if n > 0:
+        if n > 0:
+         if n > 0:
+          pass
+=== !10
+### !bad-assign-target
+1 = 2
+=== !1
+### !empty-rhs
+a =
+=== !1
+### !syntax-in-expr
+out.emit(1 +)
+=== !1
+### !runtime-in-expr
+out.emit(1 // 0)
+=== !1

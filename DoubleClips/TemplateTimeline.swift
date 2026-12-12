@@ -49,7 +49,7 @@ enum TemplateClipRole: CaseIterable {
         case .text:   return .text
         case .effect: return .effect
         case .video, .image: return clip.isLockedForTemplate ? .locked : .replaceable
-        case .transition, .scene3D: return .other
+        case .transition, .scene3D, .script: return .other
         }
     }
 }

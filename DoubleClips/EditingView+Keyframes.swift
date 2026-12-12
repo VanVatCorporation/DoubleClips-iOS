@@ -187,7 +187,10 @@ extension EditingView.AnimatedProperty {
     
     /// Port of AnimatedProperty.getValueAtTime (global playhead time in, single value out).
     func value(for type: EditingView.VideoProperties.ValueType, clip: EditingView.Clip, at playheadTime: Float) -> Float {
-        value(for: type, base: clip.videoProperties, clipStartTime: clip.startTime, at: playheadTime)
+        let plain = value(for: type, base: clip.videoProperties, clipStartTime: clip.startTime, at: playheadTime)
+        // Advanced editing: a formula on this property replaces the value (never when the setting is off or the formula fails).
+        guard clip.formulas != nil else { return plain }
+        return Formulas.number(clip.formulas, key: type.formulaKey, startTime: clip.startTime, duration: clip.duration, at: playheadTime, plain: plain)
     }
     
     /// Same maths on plain value types, so the preview compositor can call it from its render
@@ -223,10 +226,25 @@ extension EditingView.AnimatedProperty {
     
     /// All properties resolved at once — this is what the preview/export compositors consume.
     func resolved(clip: EditingView.Clip, at playheadTime: Float) -> EditingView.VideoProperties {
-        resolved(base: clip.videoProperties, clipStartTime: clip.startTime, at: playheadTime)
+        resolved(base: clip.videoProperties, clipStartTime: clip.startTime, at: playheadTime,
+                 formulas: clip.formulas, duration: clip.duration)
     }
     
-    func resolved(base: EditingView.VideoProperties, clipStartTime: Float, at playheadTime: Float) -> EditingView.VideoProperties {
+    /// `formulas` / `duration`: the clip's Advanced editing formulas (they replace the resolved value; see Formulas.swift).
+    func resolved(base: EditingView.VideoProperties, clipStartTime: Float, at playheadTime: Float,
+                  formulas: [String: String]? = nil, duration: Float = 0) -> EditingView.VideoProperties {
+        var look = resolvedWithoutFormulas(base: base, clipStartTime: clipStartTime, at: playheadTime)
+        if formulas != nil && Formulas.enabled {
+            for t in EditingView.VideoProperties.ValueType.formulaTypes {
+                let plain = look.value(t)
+                let v = Formulas.number(formulas, key: t.formulaKey, startTime: clipStartTime, duration: duration, at: playheadTime, plain: plain)
+                if v != plain { look.setValue(v, t) }
+            }
+        }
+        return look
+    }
+    
+    func resolvedWithoutFormulas(base: EditingView.VideoProperties, clipStartTime: Float, at playheadTime: Float) -> EditingView.VideoProperties {
         guard !keyframes.isEmpty else { return base }
         var out = base
         // The chroma sliders only take part when some keyframe holds one (most clips never do): that keeps the 24 extra
@@ -238,6 +256,25 @@ extension EditingView.AnimatedProperty {
         }
         return out
     }
+}
+
+// MARK: - Formula keys
+
+extension EditingView.VideoProperties.ValueType {
+    /// The property name a formula is stored under ("PosX", "Opacity"...): the same on Desktop, Android and iOS.
+    var formulaKey: String {
+        switch self {
+        case .posX: return "PosX"
+        case .posY: return "PosY"
+        case .rot: return "Rot"
+        case .scaleX: return "ScaleX"
+        case .scaleY: return "ScaleY"
+        case .opacity: return "Opacity"
+        default: return String(describing: self)
+        }
+    }
+    /// The properties a formula can drive in version 1.
+    static var formulaTypes: [EditingView.VideoProperties.ValueType] { [.posX, .posY, .scaleX, .scaleY, .rot, .opacity] }
 }
 
 // MARK: - Clip helpers
@@ -256,6 +293,8 @@ extension EditingView.Clip {
         c.endClipTrim = endClipTrim
         c.originalDuration = originalDuration
         c.videoProperties = videoProperties
+        c.formulas = formulas
+        c.scriptSource = scriptSource
         c.keyframes = keyframes
         c.isMute = isMute
         c.unknownKeys = unknownKeys   // another platform's keys go with the copy (split, duplicate, paste)

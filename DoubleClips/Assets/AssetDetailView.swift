@@ -43,6 +43,9 @@ struct AssetDetailView: View {
     @State private var heartCount = 0
     @State private var bookmarkCount = 0
     @State private var showComments = false
+    /// A script waiting for the warnings (Advanced editing).
+    @State private var pendingScript: (ScriptAsset, ScriptApplyBridge.Target)?
+    @State private var showScriptWarning = false
 
     var body: some View {
         // A folder asset keeps its preview PINNED above (phone) or beside (iPad) the file list, so a file can be tried without swiping
@@ -115,6 +118,15 @@ struct AssetDetailView: View {
             }
         }
         .sheet(item: $share) { ActivitySheet(url: $0.url) }
+        .sheet(isPresented: Binding(get: { pendingScript != nil }, set: { if !$0 { pendingScript = nil } })) {
+            if let pending = pendingScript {
+                ScriptWarningSheet(script: pending.0, clipName: pending.1.clipName, onApply: {
+                    pending.1.apply(pending.0)
+                    notice = String(format: L("Script “%@” applied. Find its formulas under the clip's Formulas section."), pending.0.name)
+                    pendingScript = nil
+                }, onCancel: { pendingScript = nil })
+            }
+        }
         .alert("Sign in to get assets", isPresented: $showSignIn) { Button("OK", role: .cancel) {} } message: {
             Text("Sign in from the Profile tab to download assets.")
         }
@@ -258,6 +270,7 @@ struct AssetDetailView: View {
         case .effect: return "Install effect"
         case .pack: return "Install animation pack"
         case .package: return "Install package"
+        case .script: return "Apply script…"
         case .collection: return "Open"
         case .font, .video, .image, .audio, .folder: return target == nil ? "Add to a project…" : "Add to this project"
         }
@@ -325,6 +338,8 @@ struct AssetDetailView: View {
             case .package:
                 let name = try AssetLibrary.installPackage(from: file)
                 notice = "“\(name)” is installed. Its animations, effects, transitions and text styles are in their pickers."
+            case .script:
+                try prepareScript(file)
             case .font, .video, .image, .audio:
                 if let target { addToProject(file, target) } else { showProjects = true }
             case .folder, .collection:
@@ -333,6 +348,20 @@ struct AssetDetailView: View {
         } catch {
             errorText = error.localizedDescription
         }
+    }
+
+    // MARK: scripts (Advanced editing, experimental)
+
+    /// A script is applied to the selected clip of the open editor, never installed. The warnings (with their countdown) come first.
+    private func prepareScript(_ file: URL) throws {
+        guard Formulas.enabled else { throw AssetInstallError(L("Scripts only work while Advanced editing (Experimental) is on in Settings.")) }
+        let script: ScriptAsset
+        do { script = try ScriptAsset.parse(try Data(contentsOf: file)) }
+        catch let e as ScriptAsset.BadScript { throw AssetInstallError(L("This script can't be used") + ": " + e.message) }
+        guard let applying = ScriptApplyBridge.shared.provider?() else {
+            throw AssetInstallError(L("Open the editor, select a clip, and apply the script from Assets there."))
+        }
+        pendingScript = (script, applying)
     }
 
     // MARK: preview

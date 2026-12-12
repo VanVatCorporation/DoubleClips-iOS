@@ -94,7 +94,7 @@ extension EditingView {
                                     cutoutEdge: CutoutEdge(feather: clip.removeBackgroundFeather, shift: clip.removeBackgroundShift,
                                                            sharpness: clip.removeBackgroundSharpness),
                                     cutoutStrokes: clip.removeBackground ? CutoutStrokes.image(projectPath: projectDir.path, clipName: clip.clipName) : nil,
-                                    ownEffect: clip.ownEffect)
+                                    ownEffect: clip.ownEffect, formulas: clip.formulas)
                     }
                     
                     switch clip.type {
@@ -329,6 +329,8 @@ extension EditingView {
                 for p in points where unique.last.map({ CMTimeCompare($0, p) != 0 }) ?? true { unique.append(p) }
                 
                 var instructions: [AVVideoCompositionInstructionProtocol] = []
+                // Advanced editing: the timeline copied for the render scripts (Script clips); nil when there are none.
+                let scriptSnapshot = ScriptFrame.Snapshot.make(from: timeline)
                 for i in 0..<(unique.count - 1) {
                     let a = unique[i], b = unique[i + 1]
                     let active = layers.filter {
@@ -359,7 +361,8 @@ extension EditingView {
                     }
                     instructions.append(CompositorInstruction(timeRange: CMTimeRange(start: a, end: b),
                                                               entries: entries,
-                                                              stretchToFull: projectSettings.isStretchToFull))
+                                                              stretchToFull: projectSettings.isStretchToFull,
+                                                              scripts: scriptSnapshot))
                 }
                 
                 let videoComposition = AVMutableVideoComposition()
