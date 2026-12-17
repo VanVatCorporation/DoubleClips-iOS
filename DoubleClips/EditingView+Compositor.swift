@@ -344,7 +344,9 @@ extension EditingView {
                              chroma: chroma, sourceHasAlpha: hasAlpha)
                 
             case .image(let url):
-                guard var source = Self.cachedImage(url) else { return nil }
+                // An animated picture (GIF / APNG / animated WebP) shows the frame for the clip's time, looping; others are stills.
+                let animatedFrame = AnimatedStills.frame(url, at: Double(max(0, time - layer.startTime)), maxSide: Self.stillMaxSide)
+                guard var source = animatedFrame ?? Self.cachedImage(url) else { return nil }
                 if layer.removeBackground { source = SubjectCutout.cutStill(source, key: url.path, edge: layer.cutoutEdge, strokes: layer.cutoutStrokes) }
                 return place(source, layer: layer, props: props, canvas: canvas, stretchToFull: stretchToFull,
                              anim: Self.animationFrame(layer, at: time).merged(with: extraAnim), masks: masks,
