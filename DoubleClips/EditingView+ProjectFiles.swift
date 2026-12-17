@@ -1000,8 +1000,7 @@ struct ProjectFileThumbnail: View {
             .overlay(
                 ZStack {
                     if item.kind == .audio {
-                        LinearGradient(colors: [Color(hex: "#0D1B2A"), Color(hex: "#1B3A5C")],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                        Color(hex: "#14283D")
                         Image(systemName: "waveform")
                             .font(.system(size: 24))
                             .foregroundColor(Color(red: 0x1E / 255, green: 0x90 / 255, blue: 0xFF / 255))
