@@ -153,11 +153,22 @@ extension EditingView {
         /// Keyframe whose easing grid is open.
         @State private var easingSheet: EditingView.EasingSheetTarget?
         
+        /// Simple: sliders for almost every property. Advanced: text boxes for all of them (the same switch as the desktop's pane).
+        @AppStorage("properties_advanced") private var advanced = false
+        /// Scale X / Y: while on, typing or dragging one of them moves the other by the same factor (their ratio is kept).
+        @AppStorage("properties_uniform_scale") private var uniformScale = true
+        
         private var isVisual: Bool { clip.type == .video || clip.type == .image || clip.type == .text }
         private var hasAudio: Bool { clip.type == .video || clip.type == .audio }
         
         var body: some View {
             VStack(spacing: 12) {
+                
+                Picker("", selection: $advanced) {
+                    Text("Simple").tag(false)
+                    Text("Advanced").tag(true)
+                }
+                .pickerStyle(.segmented)
                 
                 SectionTitle(text: "Clip")
                 
@@ -177,22 +188,24 @@ extension EditingView {
                     KeyedSectionTitle(text: "Transform", mode: sectionKeyMode(Self.transformTypes), enabled: playheadInsideClip) {
                         toggleSectionKeys(Self.transformTypes, name: "Transform")
                     }
-                    field("Position X", \.valuePosX)
-                    field("Position Y", \.valuePosY)
-                    field("Rotation", \.valueRot)
-                    field("Scale X", \.valueScaleX)
-                    field("Scale Y", \.valueScaleY)
-                    field("Pivot X", \.valuePivotX)
-                    field("Pivot Y", \.valuePivotY)
+                    prop("Position X", \.valuePosX, -4000...4000, reset: 0)
+                    prop("Position Y", \.valuePosY, -4000...4000, reset: 0)
+                    prop("Rotation", \.valueRot, -360...360, reset: 0)
+                    prop("Scale X", \.valueScaleX, 0...5, reset: 1)
+                    prop("Scale Y", \.valueScaleY, 0...5, reset: 1)
+                    Toggle("Uniform scale", isOn: $uniformScale)
+                        .font(.system(size: 13)).foregroundColor(.white).tint(Color.mdPrimary)
+                    prop("Pivot X", \.valuePivotX, 0...1, reset: 0.5)
+                    prop("Pivot Y", \.valuePivotY, 0...1, reset: 0.5)
                     
                     KeyedSectionTitle(text: "Look", mode: sectionKeyMode(Self.lookTypes), enabled: playheadInsideClip) {
                         toggleSectionKeys(Self.lookTypes, name: "Look")
                     }
-                    slider("Opacity", \.valueOpacity, 0...1, reset: 1)
-                    slider("Saturation", \.valueSaturation, 0...3, reset: 1)
-                    slider("Brightness", \.valueBrightness, -10...10, reset: 0)
-                    slider("Temperature", \.valueTemperature, 1000...12000, reset: 6500)
-                    field("Hue", \.valueHue)
+                    prop("Opacity", \.valueOpacity, 0...1, reset: 1)
+                    prop("Saturation", \.valueSaturation, 0...3, reset: 1)
+                    prop("Brightness", \.valueBrightness, -10...10, reset: 0)
+                    prop("Temperature", \.valueTemperature, 1000...12000, reset: 6500)
+                    prop("Hue", \.valueHue, -180...180, reset: 0)
                     
                     SectionTitle(text: "Effect")
                     EditingView.ClipEffectSection(clip: clip, commandManager: commandManager,
@@ -201,8 +214,8 @@ extension EditingView {
                 
                 if clip.type == .video || clip.type == .audio {
                     SectionTitle(text: "Playback")
-                    slider("Speed", \.valueSpeed, 0.1...4, reset: 1)
-                    slider("Volume", \.valueVolume, 0...2, reset: 1)
+                    prop("Speed", \.valueSpeed, 0.1...5, reset: 1)
+                    prop("Volume", \.valueVolume, 0...2, reset: 1)
                     toggle("Mute audio", clip.isMute) { $0.isMute = $1 }
                     if clip.type == .video {
                         // pre-processes a reversed copy of the footage (EditingView+Reverse.swift); shows "Processing 52.6%"
@@ -215,8 +228,10 @@ extension EditingView {
                 
                 if isVisual {
                     SectionTitle(text: "Animation")
-                    animationRow("In", \.inAnimation, .in)
-                    animationRow("Out", \.outAnimation, .out)
+                    AnimationRow(label: "In", clip: clip, kp: \.inAnimation, direction: .in, commandManager: commandManager,
+                                 playhead: playhead, frameRate: frameRate, onChanged: onChanged)
+                    AnimationRow(label: "Out", clip: clip, kp: \.outAnimation, direction: .out, commandManager: commandManager,
+                                 playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                     Button { showAnimationPacks = true } label: {
                         Label("Animation packs…", systemImage: "square.stack.3d.up")
                             .font(.system(size: 12, weight: .semibold))
@@ -307,8 +322,23 @@ extension EditingView {
                 : clip.videoProperties[keyPath: kp]
         }
         
+        /// A Scale X / Y edit with Uniform scale on: the other axis follows by the same factor (equal when the old value was 0).
         private func writeValue(_ type: EditingView.VideoProperties.ValueType,
                                 _ kp: WritableKeyPath<EditingView.VideoProperties, Float>, _ newValue: Float) {
+            if uniformScale, type == .scaleX || type == .scaleY {
+                let other: EditingView.VideoProperties.ValueType = type == .scaleX ? .scaleY : .scaleX
+                let otherKp: WritableKeyPath<EditingView.VideoProperties, Float> = type == .scaleX ? \.valueScaleY : \.valueScaleX
+                let oldValue = currentValue(type, kp), oldOther = currentValue(other, otherKp)
+                let followed = abs(oldValue) > 1e-6 ? oldOther * (newValue / oldValue) : newValue
+                writeSingle(type, kp, newValue)
+                writeSingle(other, otherKp, followed)
+                return
+            }
+            writeSingle(type, kp, newValue)
+        }
+        
+        private func writeSingle(_ type: EditingView.VideoProperties.ValueType,
+                                 _ kp: WritableKeyPath<EditingView.VideoProperties, Float>, _ newValue: Float) {
             if clip.keyframes.isAnimated(type) {
                 clip.keyframes.setKey(type, atLocal: localTime, value: newValue, base: clip.videoProperties,
                                       clipStartTime: clip.startTime, frameRate: frameRate)
@@ -438,6 +468,13 @@ extension EditingView {
         private func binding(_ type: EditingView.VideoProperties.ValueType,
                               _ kp: WritableKeyPath<EditingView.VideoProperties, Float>) -> Binding<Float> {
             Binding(get: { currentValue(type, kp) }, set: { writeValue(type, kp, $0) })
+        }
+        
+        /// Simple mode: a slider over `range`. Advanced mode: a text box.
+        @ViewBuilder
+        private func prop(_ label: String, _ kp: WritableKeyPath<EditingView.VideoProperties, Float>,
+                          _ range: ClosedRange<Float>, reset: Float) -> some View {
+            if advanced { field(label, kp) } else { slider(label, kp, range, reset: reset) }
         }
         
         private func field(_ label: String, _ kp: WritableKeyPath<EditingView.VideoProperties, Float>) -> some View {

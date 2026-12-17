@@ -46,6 +46,8 @@ extension EditingView.VideoProperties {
         case .audioLeft: return valueAudioLeft
         case .audioRight: return valueAudioRight
         case .audioPitch: return valueAudioPitch
+        case .animInStrength: return valueAnimInStrength
+        case .animOutStrength: return valueAnimOutStrength
         default:
             // The chroma-key sliders (EditingView+ChromaKey.swift).
             guard let slot = type.chromaSlot else { return 0 }
@@ -78,6 +80,8 @@ extension EditingView.VideoProperties {
         case .audioLeft: valueAudioLeft = v
         case .audioRight: valueAudioRight = v
         case .audioPitch: valueAudioPitch = v
+        case .animInStrength: valueAnimInStrength = v
+        case .animOutStrength: valueAnimOutStrength = v
         default:
             guard let slot = type.chromaSlot else { return }
             if valueChroma == nil {
