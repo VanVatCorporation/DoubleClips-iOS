@@ -1163,3 +1163,15 @@
 "Out strength" = "Cường độ ra";
 "Simple" = "Đơn giản";
 "Uniform scale" = "Co giãn đều";
+"Mirror left / right" = "Lật trái / phải";
+"Mirror top / bottom" = "Lật trên / dưới";
+"Freeze" = "Đóng băng";
+"Rotate 90°" = "Xoay 90°";
+"Crop zoom" = "Thu phóng cắt";
+"Crop pan X" = "Dịch cắt X";
+"Crop pan Y" = "Dịch cắt Y";
+"Maintain aspect ratio" = "Giữ tỷ lệ khung hình";
+"Previous keyframe" = "Khung khóa trước";
+"Next keyframe" = "Khung khóa sau";
+"Add keyframe" = "Thêm khung khóa";
+"Remove keyframe" = "Xóa khung khóa";

@@ -54,6 +54,34 @@ extension EditingView {
         }
     }
     
+    /// Simple mode of the multi-clip panel: a slider. While the clips differ the value reads "-" and the thumb sits at the FIRST clip's
+    /// value; dragging sets that value on every clip (committed when the finger lifts: one undo step).
+    struct MixedSliderField: View {
+        let label: String
+        let shown: Float?
+        let thumb: Float
+        let range: ClosedRange<Float>
+        let onCommit: (Float) -> Void
+        @State private var dragging: Float?
+        
+        var body: some View {
+            HStack {
+                Text(LocalizedStringKey(label))
+                    .font(.system(size: 12))
+                    .foregroundColor(.white.opacity(0.8))
+                    .frame(width: 96, alignment: .leading)
+                Slider(value: Binding(get: { dragging ?? min(max(thumb, range.lowerBound), range.upperBound) },
+                                      set: { dragging = $0 }),
+                       in: range) { editing in
+                    if !editing, let v = dragging { dragging = nil; onCommit(v) }
+                }
+                Text(dragging.map { MixedNumberField.format($0) } ?? MixedNumberField.format(shown))
+                    .font(.system(size: 12, design: .monospaced)).foregroundColor(.white)
+                    .frame(width: 56, alignment: .trailing)
+            }
+        }
+    }
+    
     struct MultiClipPropertiesEditor: View {
         let clips: [EditingView.Clip]
         let commandManager: CommandManager
@@ -63,6 +91,9 @@ extension EditingView {
         
         /// Bumped after every edit so the boxes re-read the clips.
         @State private var revision = 0
+        /// Simple: a slider per property. Advanced: a text box per property (the same switch as the single-clip panel).
+        @AppStorage("properties_advanced") private var advanced = false
+        @AppStorage("properties_uniform_scale") private var uniformScale = true
         
         private typealias KP = WritableKeyPath<EditingView.VideoProperties, Float>
         
@@ -71,6 +102,11 @@ extension EditingView {
         
         var body: some View {
             VStack(spacing: 12) {
+                Picker("", selection: $advanced) {
+                    Text("Simple").tag(false)
+                    Text("Advanced").tag(true)
+                }
+                .pickerStyle(.segmented)
                 Text(String(format: L("%d clips selected"), clips.count))
                     .font(.system(size: 13, weight: .bold))
                     .foregroundColor(.white)
@@ -82,24 +118,26 @@ extension EditingView {
                 
                 if clips.contains(where: isVisual) {
                     sectionTitle("Transform")
-                    row("Position X", \.valuePosX, isVisual)
-                    row("Position Y", \.valuePosY, isVisual)
-                    row("Rotation", \.valueRot, isVisual)
-                    row("Scale X", \.valueScaleX, isVisual)
-                    row("Scale Y", \.valueScaleY, isVisual)
-                    row("Pivot X", \.valuePivotX, isVisual)
-                    row("Pivot Y", \.valuePivotY, isVisual)
+                    row("Position X", \.valuePosX, -4000...4000, isVisual)
+                    row("Position Y", \.valuePosY, -4000...4000, isVisual)
+                    row("Rotation", \.valueRot, -360...360, isVisual)
+                    row("Scale X", \.valueScaleX, 0...5, isVisual)
+                    row("Scale Y", \.valueScaleY, 0...5, isVisual)
+                    Toggle("Uniform scale", isOn: $uniformScale)
+                        .font(.system(size: 13)).foregroundColor(.white).tint(Color.mdPrimary)
+                    row("Pivot X", \.valuePivotX, 0...1, isVisual)
+                    row("Pivot Y", \.valuePivotY, 0...1, isVisual)
                     sectionTitle("Look")
-                    row("Opacity", \.valueOpacity, isVisual)
-                    row("Saturation", \.valueSaturation, isVisual)
-                    row("Brightness", \.valueBrightness, isVisual)
-                    row("Temperature", \.valueTemperature, isVisual)
-                    row("Hue", \.valueHue, isVisual)
+                    row("Opacity", \.valueOpacity, 0...1, isVisual)
+                    row("Saturation", \.valueSaturation, 0...3, isVisual)
+                    row("Brightness", \.valueBrightness, -10...10, isVisual)
+                    row("Temperature", \.valueTemperature, 1000...12000, isVisual)
+                    row("Hue", \.valueHue, -180...180, isVisual)
                 }
                 if clips.contains(where: hasAudio) {
                     sectionTitle("Playback")
-                    row("Speed", \.valueSpeed, hasAudio)
-                    row("Volume", \.valueVolume, hasAudio)
+                    row("Speed", \.valueSpeed, 0.1...5, hasAudio)
+                    row("Volume", \.valueVolume, 0...2, hasAudio)
                     stateRow("Mute audio", hasAudio, { $0.isMute }) { $0.isMute = $1 }
                 }
                 sectionTitle("Template")
@@ -126,7 +164,7 @@ extension EditingView {
             return c.keyframes.value(for: type, base: c.videoProperties, clipStartTime: c.startTime, at: c.startTime + local(c))
         }
         
-        private func row(_ label: String, _ kp: KP, _ applies: (EditingView.Clip) -> Bool) -> some View {
+        private func row(_ label: String, _ kp: KP, _ range: ClosedRange<Float>, _ applies: (EditingView.Clip) -> Bool) -> some View {
             let targets = clips.filter(applies)
             let type = EditingView.VideoProperties.channel(for: kp)
             let values = targets.map { value($0, type, kp) }
@@ -134,8 +172,14 @@ extension EditingView {
                 guard let first = values.first else { return nil }
                 return values.allSatisfy({ abs($0 - first) <= 1e-4 }) ? first : nil
             }()
-            return MixedNumberField(label: label, shown: shown) { newValue in
-                apply(label, kp, newValue, to: targets)
+            return Group {
+                if advanced {
+                    MixedNumberField(label: label, shown: shown) { newValue in apply(label, kp, newValue, to: targets) }
+                } else {
+                    MixedSliderField(label: label, shown: shown, thumb: values.first ?? range.lowerBound, range: range) { newValue in
+                        apply(label, kp, newValue, to: targets)
+                    }
+                }
             }
         }
         
@@ -146,13 +190,14 @@ extension EditingView {
             struct Snap { let clip: EditingView.Clip; let props: EditingView.VideoProperties; let keys: EditingView.AnimatedProperty; let duration: Float }
             let before = targets.map { Snap(clip: $0, props: $0.videoProperties, keys: $0.keyframes, duration: $0.duration) }
             for c in targets {
-                if let type, c.keyframes.isAnimated(type) {
-                    guard inside(c) else { continue }      // nowhere to put a keyframe
-                    c.keyframes.setKey(type, atLocal: local(c), value: newValue, base: c.videoProperties,
-                                       clipStartTime: c.startTime, frameRate: frameRate)
-                } else {
-                    c.videoProperties[keyPath: kp] = newValue
+                // Uniform scale: the other axis follows by the same factor, clip by clip (equal when the old value was 0).
+                if uniformScale, type == .scaleX || type == .scaleY {
+                    let otherType: EditingView.VideoProperties.ValueType = type == .scaleX ? .scaleY : .scaleX
+                    let otherKp: KP = type == .scaleX ? \.valueScaleY : \.valueScaleX
+                    let old = value(c, type, kp), oldOther = value(c, otherType, otherKp)
+                    write(c, otherType, otherKp, abs(old) > 1e-6 ? oldOther * (newValue / old) : newValue)
                 }
+                write(c, type, kp, newValue)
                 if type == .speed, c.type == .video || c.type == .audio { c.refitDuration() }
             }
             let after = targets.map { Snap(clip: $0, props: $0.videoProperties, keys: $0.keyframes, duration: $0.duration) }
@@ -164,6 +209,17 @@ extension EditingView {
             ))
             revision += 1
             onChanged()
+        }
+        
+        /// One property of one clip: a key at the playhead when it has keyframes (skipped when the playhead is outside the clip), else static.
+        private func write(_ c: EditingView.Clip, _ type: EditingView.VideoProperties.ValueType?, _ kp: KP, _ newValue: Float) {
+            if let type, c.keyframes.isAnimated(type) {
+                guard inside(c) else { return }      // nowhere to put a keyframe
+                c.keyframes.setKey(type, atLocal: local(c), value: newValue, base: c.videoProperties,
+                                   clipStartTime: c.startTime, frameRate: frameRate)
+            } else {
+                c.videoProperties[keyPath: kp] = newValue
+            }
         }
         
         // MARK: On / off

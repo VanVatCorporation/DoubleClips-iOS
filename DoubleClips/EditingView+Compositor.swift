@@ -501,7 +501,17 @@ extension EditingView {
             guard scaledW > 0, scaledH > 0 else { return nil }
             
             // Chroma keys act on the clip's own picture, before its colour grade, masks and transform (EditingView+ChromaKey.swift).
-            let framed = props.hasCrop ? Self.internallyCropped(source, props) : source
+            var framed = props.hasCrop ? Self.internallyCropped(source, props) : source
+            // Mirror (flipH / flipV): the clip's own picture, about the middle of its extent.
+            if props.flipH || props.flipV {
+                let e = framed.extent
+                if e.width > 0, e.height > 0, !e.isInfinite {
+                    let sx: CGFloat = props.flipH ? -1 : 1, sy: CGFloat = props.flipV ? -1 : 1
+                    framed = framed.transformed(by: CGAffineTransform(translationX: -e.midX, y: -e.midY)
+                        .concatenating(CGAffineTransform(scaleX: sx, y: sy))
+                        .concatenating(CGAffineTransform(translationX: e.midX, y: e.midY)))
+                }
+            }
             let keyed = chroma.isEmpty ? framed : Self.applyChromaKeys(chroma, to: framed, hasAlpha: sourceHasAlpha)
             var colored = Self.colorAdjusted(keyed, props, anim: anim)
             // Top-centre squish (warp.* channels) happens on the clip's own box, before scale/rotate.

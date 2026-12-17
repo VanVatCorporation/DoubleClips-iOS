@@ -15,7 +15,9 @@ import MediaToolbox
 extension EditingView.VideoProperties.ValueType {
     /// The audio effects (gain, pan, left, right, pitch): like `strength`, held only by a keyframe that lists them.
     /// The In / Out animation strength: also held only by a keyframe that lists it.
-    var isAnimStrength: Bool { self == .animInStrength || self == .animOutStrength }
+    /// (The crop / zoom / pan channels are explicit-only the same way, so they ride on this flag too.)
+    var isAnimStrength: Bool { self == .animInStrength || self == .animOutStrength || isCrop }
+    var isCrop: Bool { self == .cropZoom || self == .cropPanX || self == .cropPanY }
     var isAudio: Bool { self == .audioGain || self == .audioPan || self == .audioLeft || self == .audioRight || self == .audioPitch }
 }
 
