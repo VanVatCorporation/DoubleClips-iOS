@@ -459,6 +459,8 @@ extension EditingView {
                     // else not started: neutral
                 }
                 
+                anim = anim.scaledDeviation(Self.animStrength(layer, in: inOpen, at: t))
+                
                 // Unit centre on the canvas (y down): block-relative, scaled and turned about the pivot.
                 let dx = (unit.rect.midX - pivotX * tw) * scaleX
                 let dy = (unit.rect.midY - pivotY * th) * scaleY
@@ -615,6 +617,16 @@ extension EditingView {
         /// one is active at any time. The out animation is held at its end state past the clip's nominal
         /// end (the outgoing clip of a transition keeps drawing there). Same rules as Android's
         /// OpenGLEdit.animationFrame.
+        /// How hard the clip's In / Out animation plays at `t`: its keyframes when it has some, else the animation's own strength.
+        static func animStrength(_ layer: RenderLayer, in isIn: Bool, at t: Float) -> Float {
+            let type: VideoProperties.ValueType = isIn ? .animInStrength : .animOutStrength
+            let plain = isIn ? layer.inAnimation.strength : layer.outAnimation.strength
+            let v = layer.keyframes.isAnimated(type)
+                ? layer.keyframes.value(for: type, base: layer.baseProperties, clipStartTime: layer.startTime, at: t)
+                : plain
+            return v.isFinite ? min(max(v, 0), 2) : 1
+        }
+        
         static func animationFrame(_ layer: RenderLayer, at t: Float) -> ClipAnimationFrame {
             let inDef = ClipAnimationLoader.get(layer.inAnimation.type, direction: .in)
             let outDef = ClipAnimationLoader.get(layer.outAnimation.type, direction: .out)
@@ -625,7 +637,7 @@ extension EditingView {
             if let inDef {
                 let inDur = ClipAnimation.fitDuration(inRaw, other: outRaw, clip: layer.duration)
                 let p = ClipAnimation.progress(elapsed: t - layer.startTime, duration: inDur)
-                if p >= 0 { return inDef.evaluate(p) }
+                if p >= 0 { return inDef.evaluate(p).scaledDeviation(Self.animStrength(layer, in: true, at: t)) }
             }
             if let outDef {
                 let outDur: Float
@@ -638,7 +650,7 @@ extension EditingView {
                     clipEnd = layer.startTime + layer.duration
                 }
                 let p = ClipAnimation.progressOut(clipEnd: clipEnd, t: t, duration: outDur)
-                if p >= 0 { return outDef.evaluate(p) }
+                if p >= 0 { return outDef.evaluate(p).scaledDeviation(Self.animStrength(layer, in: false, at: t)) }
             }
             return .neutral
         }

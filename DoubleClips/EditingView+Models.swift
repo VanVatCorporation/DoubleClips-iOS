@@ -93,6 +93,9 @@ extension EditingView {
     struct AnimationClip: Codable, Equatable {
         var type: String = "none"
         var duration: Float = 0.5
+        /// How hard the animation plays: 1 = as designed, 0 = no effect, 2 = twice as far from neutral. A keyframed strength
+        /// (`ValueType.animInStrength` / `.animOutStrength`) overrules it. Old JSON has none: 1.
+        var strength: Float = 1
 
         init(type: String = "none", duration: Float = 0.5) {
             self.type = type
@@ -103,6 +106,7 @@ extension EditingView {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             self.type = try c.decodeIfPresent(String.self, forKey: .type) ?? "none"
             self.duration = try c.decodeIfPresent(Float.self, forKey: .duration) ?? 0.5
+            self.strength = try c.decodeIfPresent(Float.self, forKey: .strength) ?? 1
         }
     }
 
@@ -452,6 +456,9 @@ extension EditingView {
         var valueAudioLeft: Float = 1
         var valueAudioRight: Float = 1
         var valueAudioPitch: Float = 0
+        /// Strength of the clip's In / Out animation, only ever animated (the plain one is `AnimationClip.strength`).
+        var valueAnimInStrength: Float = 1
+        var valueAnimOutStrength: Float = 1
         /// What the chroma-key sliders (EditingView+ChromaKey.swift) were in a keyframe: 6 keys x 4 sliders, key-major
         /// (intensity, shadow, feather, clean up edge), each 0...100. Desktop's `valueChroma`. Only keyframes carry it, so it stays
         /// nil (and out of the JSON) everywhere else: a key's plain values live in the clip's `chromaKeys`.
@@ -462,6 +469,7 @@ extension EditingView {
         enum ValueType: String, Codable, CaseIterable {
             case posX, posY, rot, rotInRadians, scaleX, scaleY, pivotX, pivotY, opacity, speed, volume, hue, saturation, brightness, temperature, strength, motionBlur, motionBlend
             case audioGain, audioPan, audioLeft, audioRight, audioPitch
+            case animInStrength, animOutStrength
             case chromaIntensity0, chromaShadow0, chromaFeather0, chromaCleanUp0
             case chromaIntensity1, chromaShadow1, chromaFeather1, chromaCleanUp1
             case chromaIntensity2, chromaShadow2, chromaFeather2, chromaCleanUp2
@@ -501,6 +509,8 @@ extension EditingView {
             valueAudioLeft = try c.decodeIfPresent(Float.self, forKey: .valueAudioLeft) ?? 1
             valueAudioRight = try c.decodeIfPresent(Float.self, forKey: .valueAudioRight) ?? 1
             valueAudioPitch = try c.decodeIfPresent(Float.self, forKey: .valueAudioPitch) ?? 0
+            valueAnimInStrength = try c.decodeIfPresent(Float.self, forKey: .valueAnimInStrength) ?? 1
+            valueAnimOutStrength = try c.decodeIfPresent(Float.self, forKey: .valueAnimOutStrength) ?? 1
             valueChroma = try? c.decodeIfPresent([Float].self, forKey: .valueChroma)
         }
     }
