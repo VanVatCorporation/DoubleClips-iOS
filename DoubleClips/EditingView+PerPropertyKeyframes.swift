@@ -36,7 +36,8 @@ extension EditingView.VideoProperties {
         (.motionBlur, \.valueMotionBlur), (.motionBlend, \.valueMotionBlend),
         (.audioGain, \.valueAudioGain), (.audioPan, \.valueAudioPan), (.audioLeft, \.valueAudioLeft),
         (.audioRight, \.valueAudioRight), (.audioPitch, \.valueAudioPitch),
-        (.animInStrength, \.valueAnimInStrength), (.animOutStrength, \.valueAnimOutStrength)
+        (.animInStrength, \.valueAnimInStrength), (.animOutStrength, \.valueAnimOutStrength),
+        (.cropZoom, \.valueCropZoom), (.cropPanX, \.valueCropPanX), (.cropPanY, \.valueCropPanY)
     ]
     
     static func channel(for keyPath: WritableKeyPath<EditingView.VideoProperties, Float>) -> ValueType? {
@@ -69,6 +70,9 @@ extension EditingView.VideoProperties {
         case .audioPitch: return "Audio pitch"
         case .animInStrength: return "In animation strength"
         case .animOutStrength: return "Out animation strength"
+        case .cropZoom: return "Crop zoom"
+        case .cropPanX: return "Crop pan X"
+        case .cropPanY: return "Crop pan Y"
         default:
             // "Key 2 Intensity" (EditingView+ChromaKey.swift)
             guard let key = type.chromaKey, let param = type.chromaParam else { return "" }

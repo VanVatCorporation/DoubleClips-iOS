@@ -438,6 +438,9 @@ extension EditingView {
         var valueCropPanX: Float = 0
         var valueCropPanY: Float = 0
         var hasCrop: Bool { valueCropZoom > 1.0001 }
+        /// Mirror (left/right, top/bottom) of the clip's picture; the same `flipH` / `flipV` keys desktop and Android write.
+        var flipH: Bool = false
+        var flipV: Bool = false
         var valueHue: Float = 0
         var valueSaturation: Float = 1
         var valueBrightness: Float = 0
@@ -470,6 +473,7 @@ extension EditingView {
             case posX, posY, rot, rotInRadians, scaleX, scaleY, pivotX, pivotY, opacity, speed, volume, hue, saturation, brightness, temperature, strength, motionBlur, motionBlend
             case audioGain, audioPan, audioLeft, audioRight, audioPitch
             case animInStrength, animOutStrength
+            case cropZoom, cropPanX, cropPanY
             case chromaIntensity0, chromaShadow0, chromaFeather0, chromaCleanUp0
             case chromaIntensity1, chromaShadow1, chromaFeather1, chromaCleanUp1
             case chromaIntensity2, chromaShadow2, chromaFeather2, chromaCleanUp2
@@ -497,6 +501,8 @@ extension EditingView {
             valueCropZoom = try c.decodeIfPresent(Float.self, forKey: .valueCropZoom) ?? 1
             valueCropPanX = try c.decodeIfPresent(Float.self, forKey: .valueCropPanX) ?? 0
             valueCropPanY = try c.decodeIfPresent(Float.self, forKey: .valueCropPanY) ?? 0
+            flipH = try c.decodeIfPresent(Bool.self, forKey: .flipH) ?? false
+            flipV = try c.decodeIfPresent(Bool.self, forKey: .flipV) ?? false
             valueHue = try c.decodeIfPresent(Float.self, forKey: .valueHue) ?? 0
             valueSaturation = try c.decodeIfPresent(Float.self, forKey: .valueSaturation) ?? 1
             valueBrightness = try c.decodeIfPresent(Float.self, forKey: .valueBrightness) ?? 0

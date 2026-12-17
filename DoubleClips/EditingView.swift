@@ -52,6 +52,9 @@ struct EditingView: View {
     @State private var isMultiSelectMode: Bool = false
     @State private var selectedClipIDs: Set<UUID> = []
     @State private var activeOverlay: OverlayType?
+    /// The Crop / Zoom / Pan window (EditingView+CropWindow.swift) and the Mirror direction choice of the clip toolbar.
+    @State private var showCropWindow = false
+    @State private var showMirrorChoice = false
     
     // Zoom state
     @State private var pixelsPerSecond: CGFloat = 50.0
@@ -674,6 +677,9 @@ struct EditingView: View {
                                         canDetachAudio: canDetachAudio(selectedClip),
                                         onDetachAudio: { detachAudioFromSelectedClip() },
                                         onReverse: { reverseSelectedClip() },
+                                        onFreeze: { freezeSelectedClip() },
+                                        onMirror: { showMirrorChoice = true },
+                                        onRotate: { rotateSelectedClip() },
                                         onMultiToggle: { toggleMultiSelect() },
                                         onKeyframe: { addKeyframeToSelectedClip() },
                                         onAllKeyframe: { applyKeyframesToAllClips(selectedOnly: false) },
@@ -883,6 +889,17 @@ struct EditingView: View {
             Button("OK", role: .cancel) { }
         } message: {
             Text(L(loadNote ?? ""))
+        }
+        .fullScreenCover(isPresented: $showCropWindow) {
+            if let clip = selectedClip {
+                ClipCropWindow(clip: clip, commandManager: commandManager, projectPath: project.projectPath, frameRate: projectFrameRate,
+                               onChanged: { engine.refreshFrame() }, onClose: { showCropWindow = false; rebuildPreview() })
+            }
+        }
+        .confirmationDialog(L("Mirror"), isPresented: $showMirrorChoice, titleVisibility: .visible) {
+            Button(L("Mirror left / right")) { mirrorSelectedClip(horizontal: true) }
+            Button(L("Mirror top / bottom")) { mirrorSelectedClip(horizontal: false) }
+            Button(L("Cancel"), role: .cancel) { }
         }
         .fullScreenCover(isPresented: $showExport, onDismiss: {
             // The Export Settings panel can change resolution / fps / stretch in project.settings:
@@ -1818,7 +1835,52 @@ struct EditingView: View {
     private func openCropEditor() {
         guard let clip = selectedClip, clip.type == .video || clip.type == .image else { return }
         engine.pause()
-        withAnimation { activeOverlay = .crop }
+        showCropWindow = true
+    }
+    
+    /// Toolbar "Freeze": holds the picture at the playhead for 3 s (EditingCommands+Freeze.swift).
+    private func freezeSelectedClip() {
+        guard let clip = selectedClip else { return }
+        let t = Float(engine.currentTime)
+        guard FreezeFrame.canFreeze(clip, at: t) else { return }
+        engine.pause()
+        let projectPath = project.projectPath
+        Task {
+            guard let still = await FreezeFrame.makeStill(of: clip, at: t, projectPath: projectPath) else { return }
+            await MainActor.run {
+                commandManager.execute(FreezeFrameCommand(timeline: timeline, clip: clip, time: t, stillName: still, frameRate: projectFrameRate))
+                rebuildPreview()
+            }
+        }
+    }
+    
+    /// Toolbar "Mirror": flips the clip's picture (left / right or top / bottom); one undo step.
+    private func mirrorSelectedClip(horizontal: Bool) {
+        guard let clip = selectedClip, clip.type == .video || clip.type == .image else { return }
+        editPicture(clip, name: horizontal ? "Mirror left / right" : "Mirror top / bottom") {
+            if horizontal { $0.videoProperties.flipH.toggle() } else { $0.videoProperties.flipV.toggle() }
+        }
+    }
+    
+    /// Toolbar "Rotate": a quarter turn clockwise; the rotation keyframes turn with it.
+    private func rotateSelectedClip() {
+        guard let clip = selectedClip, clip.type == .video || clip.type == .image else { return }
+        editPicture(clip, name: "Rotate 90°") { c in
+            c.videoProperties.valueRot += 90
+            for i in c.keyframes.keyframes.indices where c.keyframes.keyframes[i].animates(.rot) { c.keyframes.keyframes[i].value.valueRot += 90 }
+        }
+    }
+    
+    private func editPicture(_ clip: EditingView.Clip, name: String, _ edit: (EditingView.Clip) -> Void) {
+        let before = (clip.videoProperties, clip.keyframes)
+        edit(clip)
+        let after = (clip.videoProperties, clip.keyframes)
+        guard before.0 != after.0 || before.1 != after.1 else { return }
+        commandManager.execute(GenericCommand(
+            description: name,
+            undo: { clip.videoProperties = before.0; clip.keyframes = before.1; rebuildPreview() },
+            redo: { clip.videoProperties = after.0; clip.keyframes = after.1; rebuildPreview() }))
+        rebuildPreview()
     }
     
     private func openBlendEditor() {
@@ -3161,6 +3223,9 @@ private struct ClipToolbarView: View {
     var canDetachAudio = false
     var onDetachAudio: () -> Void = {}
     var onReverse: () -> Void = {}
+    var onFreeze: () -> Void = {}
+    var onMirror: () -> Void = {}
+    var onRotate: () -> Void = {}
     var onMultiToggle: () -> Void = {}
     var onKeyframe: () -> Void = {}
     var onAllKeyframe: () -> Void = {}
@@ -3188,6 +3253,9 @@ private struct ClipToolbarView: View {
                 if canDetachAudio { ToolbarButton(icon: "waveform", label: "Detach audio") { onDetachAudio() } }
                 ToolbarButton(icon: "wind", label: "Motion") { onMotion() }
                 ToolbarButton(icon: "backward.fill", label: "Reverse") { onReverse() }
+                ToolbarButton(icon: "pause.circle", label: "Freeze") { onFreeze() }
+                ToolbarButton(icon: "arrow.left.and.right.righttriangle.left.righttriangle.right", label: "Mirror") { onMirror() }
+                ToolbarButton(icon: "rotate.right", label: "Rotate") { onRotate() }
                 ToolbarButton(icon: "diamond", label: "Keyframe") { onKeyframe() }
                 ToolbarButton(icon: "list.bullet", label: "Multi") { onMultiToggle() }
                 ToolbarButton(icon: "slider.horizontal.3", label: "Properties") { onProperties() }
