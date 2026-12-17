@@ -499,7 +499,8 @@ extension EditingView {
             guard scaledW > 0, scaledH > 0 else { return nil }
             
             // Chroma keys act on the clip's own picture, before its colour grade, masks and transform (EditingView+ChromaKey.swift).
-            let keyed = chroma.isEmpty ? source : Self.applyChromaKeys(chroma, to: source, hasAlpha: sourceHasAlpha)
+            let framed = props.hasCrop ? Self.internallyCropped(source, props) : source
+            let keyed = chroma.isEmpty ? framed : Self.applyChromaKeys(chroma, to: framed, hasAlpha: sourceHasAlpha)
             var colored = Self.colorAdjusted(keyed, props, anim: anim)
             // Top-centre squish (warp.* channels) happens on the clip's own box, before scale/rotate.
             if anim.hasWarp { colored = Self.warped(colored, anim: anim) }
@@ -543,6 +544,21 @@ extension EditingView {
         /// Clip properties plus the animation's channels: hue / brightness / temperature add,
         /// saturation / opacity multiply, contrast stands alone (the clip has none). Brightness is in
         /// Android's -10..10 units for both the clip and the animation; the shader scales the sum by 0.1.
+        /// The clip's own picture magnified by the crop zoom and slid by the pan, back at the full extent (the clip's frame is unchanged).
+        static func internallyCropped(_ image: CIImage, _ p: VideoProperties) -> CIImage {
+            let e = image.extent
+            guard e.width > 0, e.height > 0, !e.isInfinite else { return image }
+            let z = CGFloat(min(p.valueCropZoom, 20))
+            let w = e.width / z, h = e.height / z
+            let roomX = (e.width - w) / 2, roomY = (e.height - h) / 2
+            let px = CGFloat(max(-1, min(1, p.valueCropPanX))), py = CGFloat(max(-1, min(1, p.valueCropPanY)))
+            let rect = CGRect(x: e.midX + px * roomX - w / 2, y: e.midY - py * roomY - h / 2, width: w, height: h)   // CI is y-up: pan down = lower y
+            return image.cropped(to: rect)
+                .transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
+                .transformed(by: CGAffineTransform(scaleX: z, y: z))
+                .transformed(by: CGAffineTransform(translationX: e.minX, y: e.minY))
+        }
+        
         static func colorAdjusted(_ image: CIImage, _ p: VideoProperties, anim: ClipAnimationFrame) -> CIImage {
             let saturation = p.valueSaturation * anim.saturation
             let brightness = (p.valueBrightness + anim.brightness) * 0.1

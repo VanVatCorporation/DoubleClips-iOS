@@ -1151,3 +1151,9 @@
 "%d clips selected" = "Đã chọn %d clip";
 "A \"-\" means the clips differ. Changing a field sets it on every selected clip." = "Dấu \"-\" nghĩa là các clip khác nhau. Đổi một trường sẽ áp dụng cho mọi clip đã chọn.";
 "On" = "Bật";
+"Crop / Zoom / Pan" = "Cắt / Phóng to / Kéo";
+"Crop" = "Cắt";
+"Crops this clip only, not the media file. The clip's frame on the canvas stays the same." = "Chỉ cắt clip này, không đổi tệp phương tiện. Khung của clip trên canvas giữ nguyên.";
+"Zoom" = "Phóng to";
+"Pan X" = "Kéo ngang";
+"Pan Y" = "Kéo dọc";

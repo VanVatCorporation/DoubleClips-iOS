@@ -428,6 +428,12 @@ extension EditingView {
         var valueOpacity: Float = 1
         var valueSpeed: Float = 1
         var valueVolume: Float = 1
+        /// Internal crop of THIS clip's picture (not the media file): the content is magnified by `valueCropZoom` (>= 1) inside the clip's own
+        /// frame, and `valueCropPanX/Y` (-1...1) slide the visible window over it (0 = centred, +1 = right / bottom edge). Not keyframed.
+        var valueCropZoom: Float = 1
+        var valueCropPanX: Float = 0
+        var valueCropPanY: Float = 0
+        var hasCrop: Bool { valueCropZoom > 1.0001 }
         var valueHue: Float = 0
         var valueSaturation: Float = 1
         var valueBrightness: Float = 0
@@ -480,6 +486,9 @@ extension EditingView {
             valueOpacity = try c.decodeIfPresent(Float.self, forKey: .valueOpacity) ?? 1
             valueSpeed = try c.decodeIfPresent(Float.self, forKey: .valueSpeed) ?? 1
             valueVolume = try c.decodeIfPresent(Float.self, forKey: .valueVolume) ?? 1
+            valueCropZoom = try c.decodeIfPresent(Float.self, forKey: .valueCropZoom) ?? 1
+            valueCropPanX = try c.decodeIfPresent(Float.self, forKey: .valueCropPanX) ?? 0
+            valueCropPanY = try c.decodeIfPresent(Float.self, forKey: .valueCropPanY) ?? 0
             valueHue = try c.decodeIfPresent(Float.self, forKey: .valueHue) ?? 0
             valueSaturation = try c.decodeIfPresent(Float.self, forKey: .valueSaturation) ?? 1
             valueBrightness = try c.decodeIfPresent(Float.self, forKey: .valueBrightness) ?? 0
