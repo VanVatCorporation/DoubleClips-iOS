@@ -302,9 +302,10 @@ enum ProjectLibrary {
             if item.isLink { MediaLinks.of(projectPath).remove(item.name) }     // a pointer: only the pointer goes, never the original
         }
         try? FileManager.default.removeItem(at: clipsDirectory(projectPath).appendingPathComponent(folder, isDirectory: true))
+        try? FileManager.default.removeItem(at: previewDirectory(projectPath).appendingPathComponent(folder, isDirectory: true))   // the mirrored folder
     }
     
-    /// Moves a file into another folder (a taken name gets "(1)"); returns its new path relative to Clips. Its proxies stay valid (same name).
+    /// Moves a file into another folder (a taken name gets "(1)"); returns its new path relative to Clips. Its preview files follow it.
     static func move(_ name: String, toFolder folder: String, projectPath: String) throws -> String {
         let fm = FileManager.default
         let source = clipsDirectory(projectPath).appendingPathComponent(name)
@@ -320,7 +321,12 @@ enum ProjectLibrary {
                 newName = join(folder, ext.isEmpty ? "\(stem) (\(index))" : "\(stem) (\(index)).\(ext)")
                 index += 1
             }
+            let previews = previewFiles(for: name, projectPath: projectPath)
             links.rename(name, to: newName)
+            for preview in previews {
+                let moved = renamedPreview(preview, from: name, to: newName, projectPath: projectPath)
+                if moved != preview { try? fm.removeItem(at: moved); try? fm.moveItem(at: preview, to: moved) }
+            }
             return newName
         }
         guard fm.fileExists(atPath: source.path) else { throw ProjectLibraryError.missing(name) }
@@ -328,8 +334,15 @@ enum ProjectLibrary {
         let fileName = (name as NSString).lastPathComponent
         if parentFolder(of: name) == folder { return name }
         let unique = uniqueName(fileName, in: target)
+        let previews = previewFiles(for: name, projectPath: projectPath)
         do { try fm.moveItem(at: source, to: target.appendingPathComponent(unique)) }
         catch { throw ProjectLibraryError.io(Lf("Couldn't move the file: %@", error.localizedDescription)) }
+        // PreviewClips mirrors Clips: the preview files follow into the new folder.
+        let movedName = join(folder, unique)
+        for preview in previews {
+            let moved = renamedPreview(preview, from: name, to: movedName, projectPath: projectPath)
+            if moved != preview { try? fm.removeItem(at: moved); try? fm.moveItem(at: preview, to: moved) }
+        }
         // The converted copy / reversed copy that sits next to the file moves with it.
         let sourceDir = source.deletingLastPathComponent()
         if let siblings = try? fm.contentsOfDirectory(atPath: sourceDir.path) {
@@ -430,11 +443,29 @@ enum ProjectLibrary {
     // MARK: Rename / delete / replace
     
     /// Proxy files in PreviewClips that belong to a clip file (same base name, any extension).
+    /// PreviewClips mirrors Clips: the files sit in the same sub-folder as the clip file, with its base name.
     static func previewFiles(for name: String, projectPath: String) -> [URL] {
-        let stem = ((name as NSString).lastPathComponent as NSString).deletingPathExtension
+        let leaf = (name as NSString).lastPathComponent
+        let stem = (leaf as NSString).deletingPathExtension
+        let folder = (name as NSString).deletingLastPathComponent
+        let directory = folder.isEmpty ? previewDirectory(projectPath) : previewDirectory(projectPath).appendingPathComponent(folder, isDirectory: true)
         guard let urls = try? FileManager.default.contentsOfDirectory(
-            at: previewDirectory(projectPath), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return [] }
-        return urls.filter { $0.deletingPathExtension().lastPathComponent == stem }
+            at: directory, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else { return [] }
+        return urls.filter { url in
+            if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { return false }
+            let n = url.lastPathComponent
+            return n.hasPrefix(stem + ".") || n.hasPrefix(stem + "_dn") || n.hasPrefix(stem + "_pitch") || n.hasPrefix(stem + "_compat.")
+        }
+    }
+    
+    /// Where a preview file of `oldName` goes when the clip file becomes `newName` (it follows into the new folder).
+    private static func renamedPreview(_ preview: URL, from oldName: String, to newName: String, projectPath: String) -> URL {
+        let oldStem = ((oldName as NSString).lastPathComponent as NSString).deletingPathExtension
+        let newStem = ((newName as NSString).lastPathComponent as NSString).deletingPathExtension
+        let folder = (newName as NSString).deletingLastPathComponent
+        let directory = folder.isEmpty ? previewDirectory(projectPath) : previewDirectory(projectPath).appendingPathComponent(folder, isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory.appendingPathComponent(newStem + String(preview.lastPathComponent.dropFirst(oldStem.count)))
     }
     
     static func rename(from oldName: String, to newName: String, projectPath: String) throws {
@@ -447,10 +478,9 @@ enum ProjectLibrary {
             if links.nameTaken(newName) { throw ProjectLibraryError.nameTaken(newName) }
             let previews = previewFiles(for: oldName, projectPath: projectPath)
             links.rename(oldName, to: newName)
-            let newStem = ((newName as NSString).lastPathComponent as NSString).deletingPathExtension
             for preview in previews {
-                let renamed = preview.deletingLastPathComponent()
-                    .appendingPathComponent(newStem + (preview.pathExtension.isEmpty ? "" : "." + preview.pathExtension))
+                let renamed = renamedPreview(preview, from: oldName, to: newName, projectPath: projectPath)
+                if renamed == preview { continue }
                 try? fm.removeItem(at: renamed)
                 try? fm.moveItem(at: preview, to: renamed)
             }
@@ -476,10 +506,9 @@ enum ProjectLibrary {
             throw ProjectLibraryError.io("Couldn't rename the file: \(error.localizedDescription)")
         }
         
-        let newStem = ((newName as NSString).lastPathComponent as NSString).deletingPathExtension
         for preview in previews {
-            let renamed = preview.deletingLastPathComponent()
-                .appendingPathComponent(newStem + (preview.pathExtension.isEmpty ? "" : "." + preview.pathExtension))
+            let renamed = renamedPreview(preview, from: oldName, to: newName, projectPath: projectPath)
+            if renamed == preview { continue }
             try? fm.removeItem(at: renamed)         // a stale proxy of an older file with that name
             try? fm.moveItem(at: preview, to: renamed)
         }

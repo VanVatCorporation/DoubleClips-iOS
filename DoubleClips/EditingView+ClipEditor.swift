@@ -113,6 +113,24 @@ extension EditingView {
         }
     }
     
+    /// A section title with one diamond for the whole section: keys every property in it at the playhead, or takes those keys off.
+    private struct KeyedSectionTitle: View {
+        let text: String
+        let mode: KeyDiamond.Mode
+        let enabled: Bool
+        let action: () -> Void
+        var body: some View {
+            HStack(spacing: 4) {
+                Text(L(text).uppercased())
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(Color.mdPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                KeyDiamond(mode: mode, enabled: enabled, action: action)
+            }
+            .padding(.top, 6)
+        }
+    }
+    
     // MARK: - Clip properties editor
     
     struct ClipPropertiesEditor: View {
@@ -156,7 +174,9 @@ extension EditingView {
                 }
                 
                 if isVisual {
-                    SectionTitle(text: "Transform")
+                    KeyedSectionTitle(text: "Transform", mode: sectionKeyMode(Self.transformTypes), enabled: playheadInsideClip) {
+                        toggleSectionKeys(Self.transformTypes, name: "Transform")
+                    }
                     field("Position X", \.valuePosX)
                     field("Position Y", \.valuePosY)
                     field("Rotation", \.valueRot)
@@ -165,7 +185,9 @@ extension EditingView {
                     field("Pivot X", \.valuePivotX)
                     field("Pivot Y", \.valuePivotY)
                     
-                    SectionTitle(text: "Look")
+                    KeyedSectionTitle(text: "Look", mode: sectionKeyMode(Self.lookTypes), enabled: playheadInsideClip) {
+                        toggleSectionKeys(Self.lookTypes, name: "Look")
+                    }
                     slider("Opacity", \.valueOpacity, 0...1, reset: 1)
                     slider("Saturation", \.valueSaturation, 0...3, reset: 1)
                     slider("Brightness", \.valueBrightness, -10...10, reset: 0)
@@ -310,8 +332,16 @@ extension EditingView {
                     props.setValue(removed, type)     // no longer animated: stays where it was
                 }
             } else {
+                // X / Y pairs (position, scale, pivot) are keyed together while neither of them has any keyframe yet.
+                let partner = Self.linkedPartner(type)
+                let keyPartner = partner.map { !keys.isAnimated($0) } ?? false
+                let partnerValue = partner.map { valueNow($0, keys: keys) }
                 keys.setKey(type, atLocal: localTime, value: currentValue(type, kp), base: beforeProps,
                             clipStartTime: clip.startTime, frameRate: frameRate)
+                if keyPartner, let partner, let partnerValue {
+                    keys.setKey(partner, atLocal: localTime, value: partnerValue, base: beforeProps,
+                                clipStartTime: clip.startTime, frameRate: frameRate)
+                }
             }
             guard props != beforeProps || keys != beforeKeys else { return }
             clip.videoProperties = props
@@ -321,6 +351,71 @@ extension EditingView {
             let target = clip
             commandManager.execute(GenericCommand(
                 description: "Keyframe \(EditingView.VideoProperties.displayName(for: type)): \(clip.clipName)",
+                undo: { target.videoProperties = beforeProps; target.keyframes = beforeKeys; target.duration = beforeDuration; onChanged() },
+                redo: { target.videoProperties = props; target.keyframes = keys; target.duration = afterDuration; onChanged() }
+            ))
+            onChanged()
+        }
+        
+        // MARK: Linked pairs and sections
+        
+        /// The other half of a linked X / Y pair, or nil (the same pairs on every platform).
+        static func linkedPartner(_ type: EditingView.VideoProperties.ValueType) -> EditingView.VideoProperties.ValueType? {
+            switch type {
+            case .posX: return .posY
+            case .posY: return .posX
+            case .scaleX: return .scaleY
+            case .scaleY: return .scaleX
+            case .pivotX: return .pivotY
+            case .pivotY: return .pivotX
+            default: return nil
+            }
+        }
+        
+        static let transformTypes: [EditingView.VideoProperties.ValueType] = [.posX, .posY, .rot, .scaleX, .scaleY, .pivotX, .pivotY]
+        static let lookTypes: [EditingView.VideoProperties.ValueType] = [.opacity, .saturation, .brightness, .temperature, .hue]
+        
+        /// A property's value at the playhead, through `keys`.
+        private func valueNow(_ type: EditingView.VideoProperties.ValueType, keys: EditingView.AnimatedProperty) -> Float {
+            keys.isAnimated(type)
+                ? keys.value(for: type, base: clip.videoProperties, clipStartTime: clip.startTime, at: clip.startTime + localTime)
+                : clip.videoProperties.value(type)
+        }
+        
+        /// Filled = every property of the section has a key at the playhead, half = some are animated.
+        private func sectionKeyMode(_ types: [EditingView.VideoProperties.ValueType]) -> KeyDiamond.Mode {
+            var any = false, all = true
+            for t in types {
+                if clip.keyframes.isAnimated(t) { any = true }
+                if clip.keyframes.keyframeIndex(atLocal: localTime, animating: t) == nil { all = false }
+            }
+            if all { return .onKey }
+            return any ? .animated : .off
+        }
+        
+        /// The section diamond: every property has a key at the playhead -> take them all off; otherwise key the ones that lack one.
+        private func toggleSectionKeys(_ types: [EditingView.VideoProperties.ValueType], name: String) {
+            guard playheadInsideClip else { return }
+            let beforeProps = clip.videoProperties, beforeKeys = clip.keyframes, beforeDuration = clip.duration
+            var props = beforeProps, keys = beforeKeys
+            let all = types.allSatisfy { keys.keyframeIndex(atLocal: localTime, animating: $0) != nil }
+            if all {
+                for t in types {
+                    if let removed = keys.removeKey(t, atLocal: localTime), !keys.isAnimated(t) { props.setValue(removed, t) }
+                }
+            } else {
+                let values = types.map { valueNow($0, keys: beforeKeys) }
+                for (t, v) in zip(types, values) where keys.keyframeIndex(atLocal: localTime, animating: t) == nil {
+                    keys.setKey(t, atLocal: localTime, value: v, base: beforeProps, clipStartTime: clip.startTime, frameRate: frameRate)
+                }
+            }
+            guard props != beforeProps || keys != beforeKeys else { return }
+            clip.videoProperties = props
+            clip.keyframes = keys
+            let afterDuration = clip.duration
+            let target = clip
+            commandManager.execute(GenericCommand(
+                description: "Keyframe \(name): \(clip.clipName)",
                 undo: { target.videoProperties = beforeProps; target.keyframes = beforeKeys; target.duration = beforeDuration; onChanged() },
                 redo: { target.videoProperties = props; target.keyframes = keys; target.duration = afterDuration; onChanged() }
             ))

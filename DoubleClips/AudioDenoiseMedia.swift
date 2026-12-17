@@ -323,7 +323,7 @@ final class AudioDenoiseManager {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             var failure: String?
             do {
-                try FileManager.default.createDirectory(at: ProxyMedia.directory(projectPath), withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: work.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try AudioDenoiseRenderer.run(source: current.source, output: work, reductionDb: current.reductionDb,
                                              progress: { p in DispatchQueue.main.async { tracker.update(current.job, progress: p) } },
                                              isCancelled: { current.job.isCancelled })
