@@ -667,6 +667,7 @@ struct EditingView: View {
                                         onEdit: { openClipEditor() },
                                         onMask: { openMaskEditor() },
                                         onBlend: { openBlendEditor() },
+                                        onCrop: { openCropEditor() },
                                         onBackground: { openBackgroundEditor() },
                                         onMotion: { openMotionEditor() },
                                         onAudio: { openAudioEditor() },
@@ -1813,6 +1814,13 @@ struct EditingView: View {
     }
     
     /// Toolbar "Blend": how the selected picture clip mixes with what is below it (EditingView+Blend.swift).
+    /// Toolbar "Crop": the internal crop / zoom / pan of the selected video / image clip (EditingView+Crop.swift).
+    private func openCropEditor() {
+        guard let clip = selectedClip, clip.type == .video || clip.type == .image else { return }
+        engine.pause()
+        withAnimation { activeOverlay = .crop }
+    }
+    
     private func openBlendEditor() {
         guard let clip = selectedClip, clip.isVisualClip else { return }
         engine.pause()
@@ -3145,6 +3153,7 @@ private struct ClipToolbarView: View {
     var onEdit: () -> Void = {}
     var onMask: () -> Void = {}
     var onBlend: () -> Void = {}
+    var onCrop: () -> Void = {}
     var onBackground: () -> Void = {}
     var onMotion: () -> Void = {}
     var onAudio: () -> Void = {}
@@ -3172,6 +3181,7 @@ private struct ClipToolbarView: View {
                 ToolbarButton(icon: "doc.on.clipboard", label: "Paste") { onPaste() }
                 ToolbarButton(icon: "pencil.and.outline", label: "Edit") { onEdit() }
                 ToolbarButton(icon: "theatermasks", label: "Mask") { onMask() }
+                ToolbarButton(icon: "crop", label: "Crop") { onCrop() }
                 ToolbarButton(icon: "square.stack.3d.up", label: "Blend") { onBlend() }
                 ToolbarButton(icon: "person.and.background.dotted", label: "Background") { onBackground() }
                 ToolbarButton(icon: "speaker.wave.2", label: "Audio") { onAudio() }

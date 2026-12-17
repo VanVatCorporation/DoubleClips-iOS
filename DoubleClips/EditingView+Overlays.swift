@@ -10,6 +10,7 @@ extension EditingView {
         case effectEdit
         case mask
         case blend
+        case crop
         case background
         case motion
         case audio
@@ -62,6 +63,8 @@ extension EditingView {
                                                playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                             case .mask:
                                 MaskPanel(clip: clip, commandManager: commandManager, playhead: playhead, frameRate: frameRate, onChanged: onChanged)
+                            case .crop:
+                                CropPanel(clip: clip, commandManager: commandManager, onChanged: onChanged)
                             case .blend:
                                 BlendPanel(clip: clip, commandManager: commandManager, onChanged: onChanged)
                             case .background:
@@ -99,6 +102,7 @@ extension EditingView {
             case .effectEdit: return "Effect"
             case .mask: return "Mask"
             case .blend: return "Blend"
+            case .crop: return "Crop / Zoom / Pan"
             case .background: return "Background"
             case .motion: return "Motion"
             case .audio: return "Audio"
