@@ -1148,3 +1148,6 @@
 "Text animation" = "Hoạt ảnh chữ";
 "A package holds data only: curves, filters and text settings. Nothing in it can run." = "Gói chỉ chứa dữ liệu: đường cong, bộ lọc và cài đặt chữ. Không có gì trong đó có thể chạy.";
 "The package's items are in their pickers." = "Các mục của gói đã có trong danh sách chọn.";
+"%d clips selected" = "Đã chọn %d clip";
+"A \"-\" means the clips differ. Changing a field sets it on every selected clip." = "Dấu \"-\" nghĩa là các clip khác nhau. Đổi một trường sẽ áp dụng cho mọi clip đã chọn.";
+"On" = "Bật";
