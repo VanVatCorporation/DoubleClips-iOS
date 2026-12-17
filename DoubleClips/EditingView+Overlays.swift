@@ -5,6 +5,7 @@ extension EditingView {
     enum OverlayType: String, Identifiable {
         var id: String { rawValue }
         case videoProperties
+        case multiProperties
         case textEdit
         case effectEdit
         case mask
@@ -21,6 +22,8 @@ extension EditingView {
     struct SpecificEditOverlay: View {
         let type: OverlayType
         let clip: EditingView.Clip?
+        /// The selected clips, for `.multiProperties`.
+        var clips: [EditingView.Clip] = []
         let commandManager: CommandManager
         let projectPath: String
         let playhead: Float
@@ -46,7 +49,10 @@ extension EditingView {
                 
                 ScrollView {
                     VStack {
-                        if let clip = clip {
+                        if type == .multiProperties {
+                            MultiClipPropertiesEditor(clips: clips, commandManager: commandManager,
+                                                      playhead: playhead, frameRate: frameRate, onChanged: onChanged)
+                        } else if let clip = clip {
                             switch type {
                             case .videoProperties:
                                 ClipPropertiesEditor(clip: clip, commandManager: commandManager,
@@ -68,7 +74,7 @@ extension EditingView {
                             case .effectEdit:
                                 EffectClipEditor(clip: clip, commandManager: commandManager,
                                                  playhead: playhead, frameRate: frameRate, onChanged: onChanged)
-                            case .projectFiles, .transition:
+                            case .multiProperties, .projectFiles, .transition:
                                 EmptyView()     // have their own panels (ProjectFilesPanel / TransitionPanel)
                             }
                         } else {
@@ -88,6 +94,7 @@ extension EditingView {
         private func title(for type: OverlayType) -> String {
             switch type {
             case .videoProperties: return "Clip Properties"
+            case .multiProperties: return "Clip Properties"
             case .textEdit: return "Edit Text"
             case .effectEdit: return "Effect"
             case .mask: return "Mask"

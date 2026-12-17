@@ -710,6 +710,7 @@ struct EditingView: View {
                                         onCut: { cutSelection() },
                                         onPaste: { pasteFromClipboard() },
                                         onMultiToggle: { toggleMultiSelect() },
+                                        onProperties: { if selectedClipIDs.count >= 1 { withAnimation { activeOverlay = .multiProperties } } },
                                         onAllKeyframe: { applyKeyframesToAllClips(selectedOnly: true) },
                                         onRestate: { restateSelectedClips() },
                                         onCaptions: { openTextAi(.captions) },
@@ -755,6 +756,7 @@ struct EditingView: View {
                         SpecificEditOverlay(
                             type: overlayType,
                             clip: selectedClip,
+                            clips: allClips().filter { selectedClipIDs.contains($0.id) },
                             commandManager: commandManager,
                             projectPath: project.projectPath,
                             playhead: Float(engine.currentTime),
@@ -3178,6 +3180,7 @@ private struct ClipToolbarView: View {
                 ToolbarButton(icon: "backward.fill", label: "Reverse") { onReverse() }
                 ToolbarButton(icon: "diamond", label: "Keyframe") { onKeyframe() }
                 ToolbarButton(icon: "list.bullet", label: "Multi") { onMultiToggle() }
+                ToolbarButton(icon: "slider.horizontal.3", label: "Properties") { onProperties() }
                 ToolbarButton(icon: "arrow.triangle.merge", label: "AllKey") { onAllKeyframe() }
                 ToolbarButton(icon: "arrow.counterclockwise", label: "Restate") { onRestate() }
                 ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }
@@ -3245,6 +3248,7 @@ private struct ClipsToolbarView: View {
     var onCut: () -> Void = {}
     var onPaste: () -> Void = {}
     var onMultiToggle: () -> Void = {}
+    var onProperties: () -> Void = {}
     var onAllKeyframe: () -> Void = {}
     var onRestate: () -> Void = {}
     var onCaptions: () -> Void = {}
