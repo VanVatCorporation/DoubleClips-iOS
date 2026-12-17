@@ -85,7 +85,7 @@ extension EditingView.Clip {
 enum AudioPitchMedia {
     static let feature = "Pitch"
 
-    /// PreviewClips/<flat name>_pitch<cents>.caf, one copy per file and pitch.
+    /// PreviewClips/<same folders as Clips>/<name>_pitch<cents>.caf, one copy per file and pitch.
     static func url(projectPath: String, clipName: String, tag: String) -> URL {
         ProxyMedia.directory(projectPath).appendingPathComponent("\(ProxyMedia.baseName(clipName))_pitch\(tag).caf")
     }
@@ -248,7 +248,7 @@ final class AudioPitchManager {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             var failure: String?
             do {
-                try FileManager.default.createDirectory(at: ProxyMedia.directory(projectPath), withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: work.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try AudioPitchRenderer.run(source: current.source, output: work, cents: current.cents, curve: current.curve,
                                            progress: { p in DispatchQueue.main.async { tracker.update(current.job, progress: p) } },
                                            isCancelled: { current.job.isCancelled })

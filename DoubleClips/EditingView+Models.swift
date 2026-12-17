@@ -423,8 +423,8 @@ extension EditingView {
         var valueScaleX: Float = 1
         var valueScaleY: Float = 1
         /// Normalized pivot within the scaled clip [0 = left/top ... 1 = right/bottom].
-        var valuePivotX: Float = 0
-        var valuePivotY: Float = 0
+        var valuePivotX: Float = 0.5
+        var valuePivotY: Float = 0.5
         var valueOpacity: Float = 1
         var valueSpeed: Float = 1
         var valueVolume: Float = 1
@@ -475,8 +475,8 @@ extension EditingView {
             valueRot = try c.decodeIfPresent(Float.self, forKey: .valueRot) ?? 0
             valueScaleX = try c.decodeIfPresent(Float.self, forKey: .valueScaleX) ?? 1
             valueScaleY = try c.decodeIfPresent(Float.self, forKey: .valueScaleY) ?? 1
-            valuePivotX = try c.decodeIfPresent(Float.self, forKey: .valuePivotX) ?? 0
-            valuePivotY = try c.decodeIfPresent(Float.self, forKey: .valuePivotY) ?? 0
+            valuePivotX = try c.decodeIfPresent(Float.self, forKey: .valuePivotX) ?? 0.5
+            valuePivotY = try c.decodeIfPresent(Float.self, forKey: .valuePivotY) ?? 0.5
             valueOpacity = try c.decodeIfPresent(Float.self, forKey: .valueOpacity) ?? 1
             valueSpeed = try c.decodeIfPresent(Float.self, forKey: .valueSpeed) ?? 1
             valueVolume = try c.decodeIfPresent(Float.self, forKey: .valueVolume) ?? 1

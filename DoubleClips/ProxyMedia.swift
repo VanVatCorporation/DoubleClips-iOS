@@ -31,11 +31,11 @@ enum ProxyMedia {
         URL(fileURLWithPath: projectPath).appendingPathComponent(Constants.DEFAULT_PREVIEW_CLIP_DIRECTORY)
     }
 
-    /// "Intro/a.MOV" -> "Intro_a": PreviewClips is one flat folder (the same rule as Android's PreviewMedia.baseName).
+    /// "Intro/a.MOV" -> "Intro/a": PreviewClips mirrors the folders of Clips (the same rule as Android's PreviewMedia.baseName).
     static func baseName(_ clipName: String) -> String {
-        var name = clipName
-        if let dot = name.lastIndex(of: "."), dot > name.startIndex { name = String(name[..<dot]) }
-        return name.replacingOccurrences(of: "/", with: "_")
+        var name = clipName.replacingOccurrences(of: "\\", with: "/")
+        if let dot = name.lastIndex(of: "."), dot > name.startIndex, !name[dot...].contains("/") { name = String(name[..<dot]) }
+        return name
     }
 
     static func url(projectPath: String, clipName: String) -> URL {
@@ -249,7 +249,7 @@ final class ProxyManager {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             var failure: String?
             do {
-                try FileManager.default.createDirectory(at: ProxyMedia.directory(projectPath), withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: work.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try ProxyProcessor.run(source: item.source, output: work,
                                        progress: { p in DispatchQueue.main.async { tracker.update(job, progress: p) } },
                                        isCancelled: { job.isCancelled })

@@ -153,7 +153,7 @@ final class VoiceCleanupManager {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             var failure: String?
             do {
-                try FileManager.default.createDirectory(at: ProxyMedia.directory(projectPath), withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(at: work.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try VoiceCleanupMedia.make(source: current.source, output: work, mode: current.mode,
                                            progress: { p in DispatchQueue.main.async { tracker.update(current.job, progress: p) } })
                 try? FileManager.default.removeItem(at: current.output)
