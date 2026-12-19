@@ -31,7 +31,8 @@ extension EditingView {
         private let lock = NSLock()      // the table grows on demand and is read from drawing code too
         
         init(constant speed: Double) {
-            let s = min(max(speed, Self.minSpeed), Self.maxSpeed)
+            // Not clamped, like Android and the desktop: there a clip can be 480x, and it has to play the same footage here.
+            let s = speed > 0 ? speed : 1
             constantSpeed = s
             speedFunction = { _ in s }
         }

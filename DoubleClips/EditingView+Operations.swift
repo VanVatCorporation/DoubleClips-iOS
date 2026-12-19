@@ -121,6 +121,27 @@ extension EditingView.Timeline {
         return max(0, newStart)
     }
     
+    /// Where a trim handle lands: `time`, or the playhead / a clip edge near it (the same tracks as a clip move). It catches within 10
+    /// points and not the move's 30, which is over half a second at the normal zoom: too much to trim finely next to a clip.
+    func snappedEdge(of clip: EditingView.Clip, at time: Float, currentTime: Float, pixelsPerSecond: CGFloat) -> Float {
+        let threshold = Float(Double(Constants.TRIM_SNAP_THRESHOLD_POINTS) / Double(max(pixelsPerSecond, 1)))
+        var best = time, distance = threshold
+        func consider(_ target: Float) {
+            let d = abs(target - time)
+            if d < distance { distance = d; best = target }
+        }
+        consider(currentTime)
+        if let own = tracks.firstIndex(where: { $0.clips.contains { $0.id == clip.id } }) {
+            for index in max(0, own - 1)...min(tracks.count - 1, own + 1) {
+                for other in tracks[index].clips where other.id != clip.id {
+                    consider(other.startTime)
+                    consider(other.startTime + other.duration)
+                }
+            }
+        }
+        return best
+    }
+    
     /// Mutates this timeline's own @Published properties in place from a freshly
     /// decoded instance, rather than reassigning the @StateObject itself.
     /// @StateObject is meant to keep a stable object identity across the view's

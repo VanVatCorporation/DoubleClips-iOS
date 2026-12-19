@@ -40,7 +40,7 @@ final class PacksModel: ObservableObject {
     func loadNext() async {
         guard !loading else { return }
         if mode != .browse && DoubleClipsDrive.sessionToken() == nil {
-            errorText = L("Sign in to use packs.")
+            errorText = L("Sign in to use collections.")
             return
         }
         loading = true
@@ -74,22 +74,41 @@ struct PacksView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = PacksModel()
     @State private var showEditor = false
+    @State private var path = NavigationPath()
+
+    /// A pasted link opens its collection instead of searching for the text.
+    private func openLink(_ id: String) {
+        model.errorText = nil
+        Task {
+            do {
+                let pack = try await AssetsClient.shared.openPack(id: id)
+                model.query = ""
+                path.append(pack)
+            } catch let e as DriveError where e.status == 404 {
+                model.errorText = L("This collection is private or no longer there.")
+            } catch {
+                model.errorText = (error as? DriveError)?.message ?? error.localizedDescription
+            }
+        }
+    }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 Section {
-                    Picker("Packs", selection: $model.mode) {
+                    Picker("Collections", selection: $model.mode) {
                         ForEach(PacksMode.allCases) { Text(LocalizedStringKey($0.title)).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     if model.mode == .browse {
-                        TextField("Search packs", text: $model.query)
+                        TextField("Search collections, or paste a link", text: $model.query)
                             .submitLabel(.search)
-                            .onSubmit { Task { await model.reload() } }
+                            .onSubmit {
+                                if let id = CommunityPack.id(fromLink: model.query) { openLink(id) } else { Task { await model.reload() } }
+                            }
                     }
                     if model.mode == .mine {
-                        Button { showEditor = true } label: { Label("New pack", systemImage: "plus") }
+                        Button { showEditor = true } label: { Label("New collection", systemImage: "plus") }
                     }
                 }
                 Section {
@@ -103,17 +122,17 @@ struct PacksView: View {
                     if let error = model.errorText {
                         Text(error).foregroundColor(.red).font(.footnote)
                     } else if !model.loading && model.items.isEmpty {
-                        Text("No packs here yet.").foregroundColor(.secondary)
+                        Text("No collections here yet.").foregroundColor(.secondary)
                     }
                 }
             }
-            .navigationTitle("Packs")
+            .navigationTitle("Collections")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
             .refreshable { await model.reload() }
             .task(id: model.mode) { await model.reload() }
             .navigationDestination(for: CommunityPack.self) { pack in
-                PackDetailView(pack: pack, mine: model.mode == .mine, target: target) { Task { await model.reload() } }
+                PackDetailView(pack: pack, mine: model.mode == .mine || pack.mine == true, target: target) { Task { await model.reload() } }
             }
             .navigationDestination(for: CommunityAsset.self) { asset in
                 AssetDetailView(asset: asset, target: target, onBlocked: {})
@@ -124,6 +143,8 @@ struct PacksView: View {
         }
     }
 }
+
+func packCountText(_ n: Int) -> String { n == 1 ? L("1 asset") : Lf("%lld assets", Int64(n)) }
 
 struct PackRow: View {
     let pack: CommunityPack
@@ -139,7 +160,11 @@ struct PackRow: View {
             .clipShape(RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 3) {
                 Text(pack.title).font(.system(size: 16, weight: .semibold)).lineLimit(2)
-                Text(meta).font(.caption).foregroundColor(.secondary)
+                HStack(spacing: 4) {
+                    if pack.visibilityValue != .everyone { Image(systemName: pack.visibilityValue.icon) }
+                    Text(meta)
+                }
+                .font(.caption).foregroundColor(.secondary)
                 if pack.state == "review" {
                     Text("Hidden after reports: under review.").font(.caption).foregroundColor(.orange)
                 }
@@ -149,7 +174,8 @@ struct PackRow: View {
 
     private var meta: String {
         let by = (pack.ownerName ?? "").isEmpty ? "" : Lf("by %@", pack.ownerName ?? "") + " · "
-        return by + "♥ \(pack.heartCount ?? 0) · " + Lf("%lld assets", Int64(pack.itemCount ?? 0))
+        let who = pack.visibilityValue == .everyone ? "" : L(pack.visibilityValue.title) + " · "
+        return who + by + "♥ \(pack.heartCount ?? 0) · " + packCountText(pack.itemCount ?? 0)
     }
 }
 
@@ -171,6 +197,7 @@ struct PackDetailView: View {
     @State private var showReport = false
     @State private var showEditor = false
     @State private var confirmDelete = false
+    @State private var confirmShare = false
     @State private var showProjects = false
     @State private var showSignIn = false
     @State private var progress: Double?
@@ -180,6 +207,13 @@ struct PackDetailView: View {
 
     private var shown: CommunityPack { full ?? pack }
     private var items: [CommunityAsset] { full?.items ?? [] }
+    /// Opened from "Mine", or the server says it is mine (a link, the normal asset list).
+    private var isMine: Bool { mine || full?.mine == true }
+    private var emptyText: LocalizedStringKey {
+        if shown.state == "review" { return "Hidden after reports: under review." }
+        if isMine && (shown.assetIds ?? []).isEmpty { return "This collection is empty. Open an asset and choose “Save to collection”." }
+        return "Nothing in this collection is shown right now."
+    }
 
     var body: some View {
         ScrollView {
@@ -190,25 +224,31 @@ struct PackDetailView: View {
                 if let tags = shown.tags, !tags.isEmpty {
                     Text(tags.map { "#" + $0 }.joined(separator: "  ")).font(.footnote).foregroundColor(.secondary)
                 }
-                socialRow
+                // nobody else can see a private collection: nothing to like, save or discuss
+                if shown.visibilityValue != .onlyMe { socialRow }
                 addSection
                 if let notice { Text(notice).font(.footnote).foregroundColor(.green) }
                 if let errorText { Text(errorText).font(.footnote).foregroundColor(.red) }
-                if mine {
+                if let url = full?.shareUrl {
+                    ShareLink(item: url, subject: Text(shown.title)) { Label("Share link", systemImage: "square.and.arrow.up") }.buttonStyle(.bordered)
+                } else if isMine && full != nil {
+                    Button { confirmShare = true } label: { Label("Share link", systemImage: "square.and.arrow.up") }.buttonStyle(.bordered)
+                }
+                if isMine {
                     HStack {
-                        Button { showEditor = true } label: { Label("Edit", systemImage: "pencil") }.buttonStyle(.bordered)
+                        // the editor needs every asset id, or saving would drop the missing ones
+                        Button { showEditor = true } label: { Label("Edit", systemImage: "pencil") }.buttonStyle(.bordered).disabled(full == nil)
                         Button(role: .destructive) { confirmDelete = true } label: { Label("Delete", systemImage: "trash") }.buttonStyle(.bordered)
                     }
                 } else {
                     Button { if DoubleClipsDrive.sessionToken() == nil { showSignIn = true } else { showReport = true } } label: {
-                        Label("Report pack", systemImage: "flag")
+                        Label("Report collection", systemImage: "flag")
                     }
                     .buttonStyle(.bordered)
                 }
                 Divider()
                 if full != nil && items.isEmpty {
-                    Text(shown.state == "review" ? "Hidden after reports: under review." : "Nothing in this pack is shown right now.")
-                        .foregroundColor(.secondary)
+                    Text(emptyText).foregroundColor(.secondary)
                 }
                 ForEach(items) { asset in
                     NavigationLink(value: asset) { assetRow(asset) }.buttonStyle(.plain)
@@ -221,10 +261,13 @@ struct PackDetailView: View {
         .task {
             heartCount = pack.heartCount ?? 0
             bookmarkCount = pack.bookmarkCount ?? 0
-            if let loaded = try? await AssetsClient.shared.pack(id: pack.id) {
+            do {
+                let loaded = try await AssetsClient.shared.openPack(id: pack.id)
                 full = loaded
                 heartCount = loaded.heartCount ?? heartCount
                 bookmarkCount = loaded.bookmarkCount ?? bookmarkCount
+            } catch {
+                if !Task.isCancelled { errorText = (error as? DriveError)?.message ?? error.localizedDescription }
             }
             if DoubleClipsDrive.sessionToken() != nil, let flags = try? await AssetsClient.shared.states([pack.id])[pack.id] {
                 hearted = flags.hearted
@@ -245,10 +288,16 @@ struct PackDetailView: View {
                 addPack(to: project)
             }
         }
-        .confirmationDialog("Delete this pack? Its hearts, saves and comments go with it.", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .confirmationDialog("Delete this collection? Its hearts, saves and comments go with it.", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { deletePack() }
         }
-        .alert("Sign in to use packs", isPresented: $showSignIn) { Button("OK", role: .cancel) {} } message: {
+        .alert("Share link", isPresented: $confirmShare) {
+            Button("Cancel", role: .cancel) {}
+            Button("Allow") { openToLink() }
+        } message: {
+            Text("Only you can open this collection. Let anyone with the link open it?")
+        }
+        .alert("Sign in to use collections", isPresented: $showSignIn) { Button("OK", role: .cancel) {} } message: {
             Text("Sign in from the Profile tab to do this.")
         }
         .onDisappear { addTask?.cancel() }
@@ -256,7 +305,8 @@ struct PackDetailView: View {
 
     private var infoLine: String {
         let by = (shown.ownerName ?? "").isEmpty ? "" : Lf("by %@", shown.ownerName ?? "") + " · "
-        return by + "↓ \(shown.downloads ?? 0) · " + Lf("%lld assets", Int64(shown.itemCount ?? 0))
+        let who = isMine ? L(shown.visibilityValue.title) + " · " : ""
+        return who + by + "↓ \(shown.downloads ?? 0) · " + packCountText(shown.itemCount ?? 0)
     }
 
     private func assetRow(_ asset: CommunityAsset) -> some View {
@@ -292,7 +342,7 @@ struct PackDetailView: View {
                 Label("\(bookmarkCount)", systemImage: bookmarked ? "bookmark.fill" : "bookmark")
             }
             Button {
-                if shown.commentsEnabled == false { errorText = L("Comments are turned off for this pack.") } else { showComments = true }
+                if shown.commentsEnabled == false { errorText = L("Comments are turned off for this collection.") } else { showComments = true }
             } label: {
                 Label("\(shown.commentCount ?? 0)", systemImage: "bubble.left")
             }
@@ -315,6 +365,20 @@ struct PackDetailView: View {
                 if heart { hearted = r.active; heartCount = r.count } else { bookmarked = r.active; bookmarkCount = r.count }
             } catch {
                 if heart { hearted = was; heartCount = wasCount } else { bookmarked = was; bookmarkCount = wasCount }
+                errorText = (error as? DriveError)?.message ?? error.localizedDescription
+            }
+        }
+    }
+
+    /// A private collection becomes "anyone with the link"; the Share button then holds the link.
+    private func openToLink() {
+        Task {
+            do {
+                try await AssetsClient.shared.setPackVisibility(id: pack.id, .link)
+                full = try await AssetsClient.shared.openPack(id: pack.id)
+                notice = L("Anyone with the link can open it now. Tap Share link to send it.")
+                onChanged()
+            } catch {
                 errorText = (error as? DriveError)?.message ?? error.localizedDescription
             }
         }
@@ -446,7 +510,7 @@ struct ReportPackSheet: View {
                 }
                 if let errorText { Text(errorText).foregroundColor(.red).font(.footnote) }
             }
-            .navigationTitle("Report pack")
+            .navigationTitle("Report collection")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -480,6 +544,7 @@ struct PackEditorView: View {
     @State private var text: String
     @State private var tags: String
     @State private var allowComments: Bool
+    @State private var visibility: PackVisibility
     @State private var chosen: [String]
     @State private var pool: [String: String]          // id -> label of every asset that can be picked
     @State private var showPicker = false
@@ -494,6 +559,7 @@ struct PackEditorView: View {
         _text = State(initialValue: existing?.description ?? "")
         _tags = State(initialValue: (existing?.tags ?? []).joined(separator: ", "))
         _allowComments = State(initialValue: existing?.commentsEnabled ?? true)
+        _visibility = State(initialValue: existing?.visibilityValue ?? .onlyMe)
         var ids = existing?.assetIds ?? []
         var labels: [String: String] = [:]
         for asset in existing?.items ?? [] {
@@ -504,6 +570,9 @@ struct PackEditorView: View {
         _pool = State(initialValue: labels)
     }
 
+    /// Whether an asset of this kind can be in a collection.
+    static func fits(_ kind: AssetKind) -> Bool { kind == .video || kind == .image || kind == .audio || kind == .folder }
+
     static func label(_ title: String, _ kind: AssetKind, _ owner: String?) -> String {
         title + " · " + L(kind.singular) + ((owner ?? "").isEmpty ? "" : " · " + (owner ?? ""))
     }
@@ -511,7 +580,8 @@ struct PackEditorView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Pack name") { TextField("Pack name", text: $title) }
+                Section("Collection name") { TextField("Collection name", text: $title) }
+                Section { PackVisibilityPicker(selection: $visibility) }
                 Section("Tags (comma separated)") { TextField("beat, smooth, 4k", text: $tags).textInputAutocapitalization(.never) }
                 Section("Description") { TextField("What is it, how to use it", text: $text, axis: .vertical).lineLimit(2...6) }
                 Section { Toggle("Let people comment on this", isOn: $allowComments) }
@@ -523,7 +593,7 @@ struct PackEditorView: View {
                 } footer: { Text("Lists the assets you liked, saved or posted.") }
                 if let errorText { Text(errorText).foregroundColor(.red).font(.footnote) }
             }
-            .navigationTitle(existing == nil ? "New pack" : "Edit pack")
+            .navigationTitle(existing == nil ? "New collection" : "Edit collection")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -540,15 +610,14 @@ struct PackEditorView: View {
         errorText = nil
         Task {
             var found = pool
-            func fits(_ kind: AssetKind) -> Bool { kind == .video || kind == .image || kind == .audio || kind == .folder }
             if let mine = try? await AssetsClient.shared.mine() {
-                for m in mine where m.state == "public" && fits(m.kindValue) { found[m.id] = Self.label(m.title, m.kindValue, nil) }
+                for m in mine where m.state == "public" && Self.fits(m.kindValue) { found[m.id] = Self.label(m.title, m.kindValue, nil) }
             }
             for list in 0..<2 {
                 var cursor: String?
                 for _ in 0..<3 {
                     guard let page = try? await (list == 0 ? AssetsClient.shared.hearted(cursor: cursor) : AssetsClient.shared.bookmarked(cursor: cursor)) else { break }
-                    for a in page.items where fits(a.kindValue) { found[a.id] = Self.label(a.title, a.kindValue, a.ownerName) }
+                    for a in page.items where Self.fits(a.kindValue) { found[a.id] = Self.label(a.title, a.kindValue, a.ownerName) }
                     cursor = page.next
                     if cursor == nil { break }
                 }
@@ -561,8 +630,7 @@ struct PackEditorView: View {
     }
 
     private func save() {
-        if chosen.isEmpty { errorText = L("Pick at least one asset."); return }
-        if chosen.count > 30 { errorText = L("A pack holds up to 30 assets."); return }
+        if chosen.count > 30 { errorText = L("A collection holds up to 30 assets."); return }
         saving = true
         errorText = nil
         Task {
@@ -572,10 +640,10 @@ struct PackEditorView: View {
                 let tagList = PostAssetView.splitTags(tags)
                 if let existing {
                     try await AssetsClient.shared.updatePack(id: existing.id, title: name, description: description, tags: tagList,
-                                                             assetIds: chosen, commentsEnabled: allowComments)
+                                                             assetIds: chosen, commentsEnabled: allowComments, visibility: visibility)
                 } else {
                     try await AssetsClient.shared.createPack(title: name, description: description, tags: tagList,
-                                                             assetIds: chosen, commentsEnabled: allowComments)
+                                                             assetIds: chosen, commentsEnabled: allowComments, visibility: visibility)
                 }
                 onSaved()
                 dismiss()
@@ -583,6 +651,16 @@ struct PackEditorView: View {
                 errorText = (error as? DriveError)?.message ?? error.localizedDescription
             }
             saving = false
+        }
+    }
+}
+
+struct PackVisibilityPicker: View {
+    @Binding var selection: PackVisibility
+
+    var body: some View {
+        Picker("Who can see it", selection: $selection) {
+            ForEach(PackVisibility.allCases) { v in Label(LocalizedStringKey(v.detail), systemImage: v.icon).tag(v) }
         }
     }
 }
@@ -651,7 +729,7 @@ private struct CollectionDestination: View {
         }
         .task {
             guard pack == nil else { return }
-            do { pack = try await AssetsClient.shared.pack(id: asset.id) }
+            do { pack = try await AssetsClient.shared.openPack(id: asset.id) }
             catch { errorText = (error as? DriveError)?.message ?? error.localizedDescription }
         }
     }

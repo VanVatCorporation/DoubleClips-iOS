@@ -88,7 +88,7 @@ struct StatisticsView: View {
             LazyVGrid(columns: Self.columns, spacing: 12) {
                 StatTile(label: L("Projects"), value: "\(local.count)")
                 StatTile(label: L("Total footage"), value: Self.duration(local.totalMs))
-                StatTile(label: L("Storage used"), value: ByteCountFormatter.string(fromByteCount: local.totalBytes, countStyle: .file))
+                StatTile(label: L("Storage used"), value: ByteCountFormatter.string(fromByteCount: local.totalBytes, countStyle: .binary))
                 StatTile(label: L("Last edited"),
                          value: local.latest.map { Self.date($0.projectTimestamp) } ?? "—",
                          sub: local.latest?.projectTitle,
@@ -98,7 +98,7 @@ struct StatisticsView: View {
                 }
                 if let p = local.biggest, p.projectSize > 0 {
                     StatTile(label: L("Biggest project"),
-                             value: ByteCountFormatter.string(fromByteCount: p.projectSize, countStyle: .file),
+                             value: ByteCountFormatter.string(fromByteCount: p.projectSize, countStyle: .binary),
                              sub: p.projectTitle)
                 }
             }

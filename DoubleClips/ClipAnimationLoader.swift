@@ -70,10 +70,18 @@ enum ClipAnimationLoader {
         return animation
     }
     
+    /// Puts the animation the package editor is previewing in its direction's draft slot and returns the slot's id
+    /// ("~draft-in" / "~draft-out": no file can have these ids, and `list` leaves them out).
+    static func putDraft(_ animation: ClipAnimation) -> String {
+        let slot = animation.direction == .in ? "~draft-in" : "~draft-out"
+        lock.lock(); registry[slot] = animation; lock.unlock()
+        return slot
+    }
+    
     /// All registered animations of one direction, sorted by id.
     static func list(_ direction: ClipAnimation.Direction) -> [ClipAnimation] {
         lock.lock(); defer { lock.unlock() }
-        return registry.values.filter { $0.direction == direction }.sorted { $0.id < $1.id }
+        return registry.filter { $0.value.direction == direction && !$0.key.hasPrefix("~") }.values.sorted { $0.id < $1.id }
     }
     
     static func isBuiltIn(_ id: String?) -> Bool {

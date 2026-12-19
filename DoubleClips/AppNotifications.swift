@@ -57,12 +57,14 @@ final class AppNotifications: NSObject, ObservableObject, UNUserNotificationCent
     // MARK: Permission
 
     /// Asks for permission once, after the first finished export.
-    func askPermissionOnce() {
-        guard !defaults.bool(forKey: Self.permissionAskedKey) else { return }
+    /// `then` runs on the main thread once the question is answered, or right away when it isn't asked.
+    func askPermissionOnce(then: @escaping () -> Void = {}) {
+        let done = { DispatchQueue.main.async(execute: then) }
+        guard !defaults.bool(forKey: Self.permissionAskedKey) else { return done() }
         center.getNotificationSettings { settings in
-            guard settings.authorizationStatus == .notDetermined else { return }
+            guard settings.authorizationStatus == .notDetermined else { return done() }
             self.defaults.set(true, forKey: Self.permissionAskedKey)
-            self.center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+            self.center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in done() }
         }
     }
 

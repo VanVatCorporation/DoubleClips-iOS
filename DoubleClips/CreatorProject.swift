@@ -305,9 +305,20 @@ enum CreatorProject {
         }
     }
 
+    /// The same value with its numbers as decimals: JSONSerialization writes the Double 0.03 as 0.029999999999999999.
+    private static func asTyped(_ value: Any) -> Any {
+        switch value {
+        case let b as Bool: return b
+        case let d as Double where d.isFinite: return NSDecimalNumber(string: "\(d)", locale: Locale(identifier: "en_US_POSIX"))
+        case let m as [String: Any]: return m.mapValues(asTyped)
+        case let a as [Any]: return a.map(asTyped)
+        default: return value
+        }
+    }
+
     /// Indented json (keys sorted) for the editor and the files.
     static func pretty(_ object: [String: Any]) throws -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
+        guard let data = try? JSONSerialization.data(withJSONObject: asTyped(object), options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
               let text = String(data: data, encoding: .utf8) else { throw ClipAnimationFormatError("The text could not be written.") }
         return text
     }

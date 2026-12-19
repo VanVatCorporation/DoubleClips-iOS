@@ -62,7 +62,7 @@ enum TextStyleCatalog {
     /// The presets that ship with the app, then the text animations that came in installed packages.
     static var builtIns: [TextStylePreset] { baseBuiltIns + SharedPackage.textAnimations().map(preset(from:)) }
     
-    private static func preset(from t: PackageTextAnimation) -> TextStylePreset {
+    static func preset(from t: PackageTextAnimation) -> TextStylePreset {
         var p = TextStylePreset(id: t.id, name: t.name, author: t.author ?? "", colorHex: (t.colorHex ?? "#FFFFFF").uppercased(),
                                 outlineWidth: t.outlineWidth >= 0 ? t.outlineWidth : 0,
                                 outlineColorHex: (t.outlineColorHex ?? "#000000").uppercased())

@@ -417,7 +417,7 @@ struct AssetHoldPreview: View {
                     if asset.kindValue == .folder {
                         Label("Folder", systemImage: "folder")
                     } else {
-                        Label(ByteCountFormatter.string(fromByteCount: asset.size, countStyle: .file), systemImage: "doc")
+                        Label(ByteCountFormatter.string(fromByteCount: asset.size, countStyle: .binary), systemImage: "doc")
                     }
                     Label("\(asset.downloads)", systemImage: "arrow.down.circle")
                     Label(asset.createdAt.formatted(date: .abbreviated, time: .omitted), systemImage: "calendar")

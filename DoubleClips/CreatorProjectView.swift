@@ -22,6 +22,9 @@ struct CreatorProjectView: View {
     @State private var status: (text: String, error: Bool)?
     @State private var loaded = false
 
+    @StateObject private var preview = PackagePreviewModel()
+    @State private var previewTask: Task<Void, Never>?
+
     @State private var showDetails = false
     @State private var showDiscardFor: PendingAction?
     @State private var showRemove = false
@@ -46,6 +49,7 @@ struct CreatorProjectView: View {
 
     var body: some View {
         VStack(spacing: 10) {
+            PackagePreviewView(model: preview).padding(.horizontal)
             List {
                 ForEach(items) { item in
                     Button { choose(item) } label: {
@@ -59,9 +63,9 @@ struct CreatorProjectView: View {
                 }
             }
             .listStyle(.plain)
-            .frame(height: 150)
+            .frame(height: 104)
 
-            HStack {
+            HStack(spacing: 24) {
                 Menu {
                     ForEach(CreatorProject.sections, id: \.self) { section in
                         Button(Self.kindLabel(section)) { requestAdd(section) }
@@ -75,7 +79,7 @@ struct CreatorProjectView: View {
 
             JSONTextView(text: $editorText, isEnabled: current != nil)
                 .padding(.horizontal)
-                .onChange(of: editorText) { _, _ in if !loadingEditor { dirty = true } }
+                .onChange(of: editorText) { _, _ in if !loadingEditor { dirty = true; schedulePreview() } }
 
             HStack {
                 Button("Apply") { applyEditor() }.buttonStyle(.borderedProminent).disabled(!dirty || current == nil)
@@ -104,6 +108,7 @@ struct CreatorProjectView: View {
         .navigationTitle(project.projectTitle)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .tabBar)      // the room goes to the preview and the text
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 Button { if dirty { showDiscardFor = .leave } else { dismiss() } } label: { Label("Back", systemImage: "chevron.left") }
@@ -163,6 +168,26 @@ struct CreatorProjectView: View {
         DispatchQueue.main.async { loadingEditor = false }
         dirty = false
         itemStatus = nil
+        showPreview()
+    }
+
+    /// The preview follows the typing, a moment after the last key.
+    private func schedulePreview() {
+        previewTask?.cancel()
+        previewTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            if !Task.isCancelled { showPreview() }
+        }
+    }
+
+    /// Plays what the editor holds now, applied or not; text that can't be read keeps the last picture and says why.
+    private func showPreview() {
+        previewTask?.cancel()
+        guard let current else { preview.show(nil); return }
+        do {
+            preview.show(try PackageDraftScene.load(draft: draft, section: current.section, itemText: editorText))
+            if dirty { itemStatus = nil }
+        } catch { itemStatus = (error.localizedDescription, true) }
     }
 
     private func choose(_ item: CreatorProject.Item) {

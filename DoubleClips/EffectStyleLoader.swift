@@ -71,6 +71,10 @@ enum EffectStyleLoader {
     
     // MARK: Lookup (thread-safe: the compositor reads it on its render queue)
     
+    /// Where the package editor keeps the effect it is previewing: no file can have this id, and `list()` leaves it out.
+    static let draftID = "~draft"
+    static func putDraft(_ style: EffectStyleDefinition) { lock.lock(); styles[draftID] = style; lock.unlock() }
+    
     /// The data-driven effect stored under this (normalized) key, or nil.
     static func get(_ id: String?) -> EffectStyleDefinition? {
         guard let id, !id.isEmpty else { return nil }
@@ -88,7 +92,7 @@ enum EffectStyleLoader {
         lock.unlock()
         if !loaded { ClipAnimationStore.loadAll() }
         lock.lock(); defer { lock.unlock() }
-        return styles.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return styles.filter { $0.key != draftID }.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
     
     // MARK: Loading the bundled files

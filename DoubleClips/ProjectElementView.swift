@@ -41,13 +41,15 @@ struct ProjectElementView: View {
                         .font(.system(size: 12))
                         .foregroundColor(.mdOnSurfaceVariant)
                     
-                    Text("•")
-                        .font(.system(size: 12))
-                        .foregroundColor(.mdOnSurfaceVariant)
+                    if project.projectSize > 0 {        // a package project has no size of its own
+                        Text("•")
+                            .font(.system(size: 12))
+                            .foregroundColor(.mdOnSurfaceVariant)
                     
-                    Text(formatSize(project.projectSize))
-                        .font(.system(size: 12))
-                        .foregroundColor(.mdOnSurfaceVariant)
+                        Text(formatSize(project.projectSize))
+                            .font(.system(size: 12))
+                            .foregroundColor(.mdOnSurfaceVariant)
+                    }
                 }
             }
             
@@ -220,7 +222,6 @@ struct ProjectElementView: View {
     }
     
     func formatSize(_ size: Int64) -> String {
-        let mb = Double(size) / 1024 / 1024
-        return String(format: "%.0fMB", mb)
+        StorageModel.bytes(size)
     }
 }

@@ -222,6 +222,7 @@ enum Constants {
     // MARK: - Canvas / Snap Constants
     static let CANVAS_ROTATE_SNAP_THRESHOLD_DEGREE: Float  = 3.0   // degrees
     static let CANVAS_ROTATE_SNAP_DEGREE: Float             = 90.0
+    static let TRIM_SNAP_THRESHOLD_POINTS: Float           = 10.0  // points, a trim handle
     static var TRACK_CLIPS_SNAP_THRESHOLD_PIXEL: Float      = 30.0  // pixels
     static var TRACK_CLIPS_SNAP_THRESHOLD_SECONDS: Float    = 0.1   // seconds
     static var TRACK_CLIPS_MINIMUM_KEYFRAME_SPACE_SECONDS: Float = 0.01 // seconds

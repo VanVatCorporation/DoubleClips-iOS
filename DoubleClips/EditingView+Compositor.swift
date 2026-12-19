@@ -179,112 +179,122 @@ extension EditingView {
                     let canvasRect = CGRect(origin: .zero, size: canvas)
                     let time = Float(request.compositionTime.seconds)
                     
-                    var frame = CIImage(color: .black).cropped(to: canvasRect)
-                    // A blend mode needs something drawn below to mix with; until a picture is on the canvas the first one goes on as it is.
-                    var hasBackdrop = false
-                    func put(_ picture: CIImage, mode: ClipBlendMode) {
-                        frame = Self.compose(picture, over: frame, mode: mode, canvas: canvasRect, hasBackdrop: hasBackdrop)
-                        hasBackdrop = true
-                    }
-                    for entry in instruction.entries {
-                        switch entry {
-                        case .layer(let layer):
-                            if case .effect(let style, let intensity) = layer.kind {
-                                // Adjustment layer: process the picture built so far, tracks after it stay clean.
-                                let elapsed = time - layer.startTime
-                                let progress = layer.duration > 0 ? min(max(elapsed / layer.duration, 0), 1) : 0
-                                // Strength keyframes (an effect clip's Strength diamond) replace the static strength.
-                                let strength = layer.keyframes.isAnimated(.strength)
-                                    ? layer.keyframes.value(for: .strength, base: layer.baseProperties,
-                                                            clipStartTime: layer.startTime, at: time)
-                                    : intensity
-                                let effected = EffectRenderer.apply(style: style, intensity: CGFloat(strength), to: frame,
-                                                                    progress: CGFloat(progress), time: time,
-                                                                    elapsed: elapsed, canvas: canvasRect)
-                                // A mask on an effect clip (canvas-sized box) limits where the effect shows.
-                                let effectMasks = Self.effectMasks(layer, time: time)
-                                if !effectMasks.isEmpty, let picture = Self.clipMaskImage(effectMasks, size: canvas) {
-                                    frame = Self.masked(effected, over: frame, mask: picture).cropped(to: canvasRect)
-                                } else {
-                                    frame = effected
-                                }
-                            } else if let image = render(layer, request: request, canvas: canvas,
-                                                         time: time, stretchToFull: instruction.stretchToFull) {
-                                put(image, mode: layer.blendMode)
-                            }
-                        case .transition(let transition):
-                            // The outgoing clip's out animation runs through the transition's window.
-                            var outgoing = transition.from
-                            if transition.duration > 0 {
-                                outgoing.outWindow = RenderLayer.OutWindow(start: transition.start, duration: transition.duration)
-                            }
-                            let progress = transition.duration > 0
-                                ? CGFloat(min(max((time - transition.start) / transition.duration, 0), 1)) : 1
-                            // The clip that is more on screen sets the blend mode of the transition's picture.
-                            let transitionMode = progress < 0.5 ? outgoing.blendMode : transition.to.blendMode
-                            
-                            if let style = TransitionStyleLoader.get(transition.style), let mask = style.mask {
-                                // Data-driven style in mode "mask": both clips for the whole window, B revealed through the mask.
-                                let a = render(outgoing, request: request, canvas: canvas, time: time,
-                                               stretchToFull: instruction.stretchToFull,
-                                               extraAnim: style.from.channels.isEmpty ? nil : style.from.evaluate(Float(progress)))
-                                let b = render(transition.to, request: request, canvas: canvas, time: time,
-                                               stretchToFull: instruction.stretchToFull,
-                                               extraAnim: style.to.channels.isEmpty ? nil : style.to.evaluate(Float(progress)))
-                                if a != nil || b != nil {
-                                    let clear = CIImage(color: .clear).cropped(to: canvasRect)
-                                    let picture = EditingView.ClipCompositor.masked(b ?? clear, over: a ?? clear,
-                                                                                    mask: EditingView.ClipCompositor.transitionMask(mask, progress: CGFloat(progress), canvas: canvasRect))
-                                    put(picture, mode: transitionMode)
-                                }
-                            } else if let style = TransitionStyleLoader.get(transition.style), style.layers {
-                                // Data-driven style in mode "layers" (slides, cross fades): BOTH clips are drawn for the whole
-                                // window, B over A, each with its side's channels merged into its own animation frame.
-                                let a = render(outgoing, request: request, canvas: canvas, time: time,
-                                               stretchToFull: instruction.stretchToFull,
-                                               extraAnim: style.from.evaluate(Float(progress)))
-                                let b = render(transition.to, request: request, canvas: canvas, time: time,
-                                               stretchToFull: instruction.stretchToFull,
-                                               extraAnim: style.to.evaluate(Float(progress)))
-                                let picture: CIImage? = (a != nil && b != nil) ? b!.composited(over: a!) : (b ?? a)
-                                if let picture { put(picture, mode: transitionMode) }
-                            } else if let style = TransitionStyleLoader.get(transition.style) {
-                                // Data-driven style (animations/transitions/*.json): ONE of the two clips is drawn,
-                                // A before the style's cut and B after it, each with its side's channels merged into
-                                // its own animation frame. No cross dissolve.
-                                let showOutgoing = Double(progress) < style.cut
-                                let extra = (showOutgoing ? style.from : style.to).evaluate(Float(progress))
-                                let picture = showOutgoing
-                                    ? render(outgoing, request: request, canvas: canvas, time: time,
-                                             stretchToFull: instruction.stretchToFull, extraAnim: extra)
-                                    : render(transition.to, request: request, canvas: canvas, time: time,
-                                             stretchToFull: instruction.stretchToFull, extraAnim: extra)
-                                if let picture { put(picture, mode: transitionMode) }
-                            } else {
-                                // Both clips as full-canvas pictures at this very time, then the blend
-                                // (Android: two offscreen layers + TransitionBlendShader).
-                                let from = render(outgoing, request: request, canvas: canvas,
-                                                  time: time, stretchToFull: instruction.stretchToFull)
-                                let to = render(transition.to, request: request, canvas: canvas,
-                                                time: time, stretchToFull: instruction.stretchToFull)
-                                if let blended = Self.blend(from, to, style: transition.style,
-                                                            progress: progress, canvas: canvasRect) {
-                                    put(blended, mode: transitionMode)
-                                }
-                            }
-                        }
-                    }
+                    let frame = picture(of: instruction.entries, request: request, canvas: canvas, time: time,
+                                        stretchToFull: instruction.stretchToFull)
                     ciContext.render(frame, to: output, bounds: canvasRect, colorSpace: colorSpace)
                     request.finish(withComposedVideoFrame: output)
                 }
             }
         }
         
+        /// Everything on the canvas at `time`, bottom to top. `request` hands over the decoded video frames; without one (the package
+        /// editor's preview, PackagePreview.swift) only pictures, text and effects are drawn.
+        func picture(of entries: [RenderEntry], request: AVAsynchronousVideoCompositionRequest?, canvas: CGSize, time: Float,
+                     stretchToFull: Bool) -> CIImage {
+            let canvasRect = CGRect(origin: .zero, size: canvas)
+            var frame = CIImage(color: .black).cropped(to: canvasRect)
+            // A blend mode needs something drawn below to mix with; until a picture is on the canvas the first one goes on as it is.
+            var hasBackdrop = false
+            func put(_ picture: CIImage, mode: ClipBlendMode) {
+                frame = Self.compose(picture, over: frame, mode: mode, canvas: canvasRect, hasBackdrop: hasBackdrop)
+                hasBackdrop = true
+            }
+            for entry in entries {
+                switch entry {
+                case .layer(let layer):
+                    if case .effect(let style, let intensity) = layer.kind {
+                        // Adjustment layer: process the picture built so far, tracks after it stay clean.
+                        let elapsed = time - layer.startTime
+                        let progress = layer.duration > 0 ? min(max(elapsed / layer.duration, 0), 1) : 0
+                        // Strength keyframes (an effect clip's Strength diamond) replace the static strength.
+                        let strength = layer.keyframes.isAnimated(.strength)
+                            ? layer.keyframes.value(for: .strength, base: layer.baseProperties,
+                                                    clipStartTime: layer.startTime, at: time)
+                            : intensity
+                        let effected = EffectRenderer.apply(style: style, intensity: CGFloat(strength), to: frame,
+                                                            progress: CGFloat(progress), time: time,
+                                                            elapsed: elapsed, canvas: canvasRect)
+                        // A mask on an effect clip (canvas-sized box) limits where the effect shows.
+                        let effectMasks = Self.effectMasks(layer, time: time)
+                        if !effectMasks.isEmpty, let picture = Self.clipMaskImage(effectMasks, size: canvas) {
+                            frame = Self.masked(effected, over: frame, mask: picture).cropped(to: canvasRect)
+                        } else {
+                            frame = effected
+                        }
+                    } else if let image = render(layer, request: request, canvas: canvas,
+                                                 time: time, stretchToFull: stretchToFull) {
+                        put(image, mode: layer.blendMode)
+                    }
+                case .transition(let transition):
+                    // The outgoing clip's out animation runs through the transition's window.
+                    var outgoing = transition.from
+                    if transition.duration > 0 {
+                        outgoing.outWindow = RenderLayer.OutWindow(start: transition.start, duration: transition.duration)
+                    }
+                    let progress = transition.duration > 0
+                        ? CGFloat(min(max((time - transition.start) / transition.duration, 0), 1)) : 1
+                    // The clip that is more on screen sets the blend mode of the transition's picture.
+                    let transitionMode = progress < 0.5 ? outgoing.blendMode : transition.to.blendMode
+                    
+                    if let style = TransitionStyleLoader.get(transition.style), let mask = style.mask {
+                        // Data-driven style in mode "mask": both clips for the whole window, B revealed through the mask.
+                        let a = render(outgoing, request: request, canvas: canvas, time: time,
+                                       stretchToFull: stretchToFull,
+                                       extraAnim: style.from.channels.isEmpty ? nil : style.from.evaluate(Float(progress)))
+                        let b = render(transition.to, request: request, canvas: canvas, time: time,
+                                       stretchToFull: stretchToFull,
+                                       extraAnim: style.to.channels.isEmpty ? nil : style.to.evaluate(Float(progress)))
+                        if a != nil || b != nil {
+                            let clear = CIImage(color: .clear).cropped(to: canvasRect)
+                            let picture = EditingView.ClipCompositor.masked(b ?? clear, over: a ?? clear,
+                                                                            mask: EditingView.ClipCompositor.transitionMask(mask, progress: CGFloat(progress), canvas: canvasRect))
+                            put(picture, mode: transitionMode)
+                        }
+                    } else if let style = TransitionStyleLoader.get(transition.style), style.layers {
+                        // Data-driven style in mode "layers" (slides, cross fades): BOTH clips are drawn for the whole
+                        // window, B over A, each with its side's channels merged into its own animation frame.
+                        let a = render(outgoing, request: request, canvas: canvas, time: time,
+                                       stretchToFull: stretchToFull,
+                                       extraAnim: style.from.evaluate(Float(progress)))
+                        let b = render(transition.to, request: request, canvas: canvas, time: time,
+                                       stretchToFull: stretchToFull,
+                                       extraAnim: style.to.evaluate(Float(progress)))
+                        let picture: CIImage? = (a != nil && b != nil) ? b!.composited(over: a!) : (b ?? a)
+                        if let picture { put(picture, mode: transitionMode) }
+                    } else if let style = TransitionStyleLoader.get(transition.style) {
+                        // Data-driven style (animations/transitions/*.json): ONE of the two clips is drawn,
+                        // A before the style's cut and B after it, each with its side's channels merged into
+                        // its own animation frame. No cross dissolve.
+                        let showOutgoing = Double(progress) < style.cut
+                        let extra = (showOutgoing ? style.from : style.to).evaluate(Float(progress))
+                        let picture = showOutgoing
+                            ? render(outgoing, request: request, canvas: canvas, time: time,
+                                     stretchToFull: stretchToFull, extraAnim: extra)
+                            : render(transition.to, request: request, canvas: canvas, time: time,
+                                     stretchToFull: stretchToFull, extraAnim: extra)
+                        if let picture { put(picture, mode: transitionMode) }
+                    } else {
+                        // Both clips as full-canvas pictures at this very time, then the blend
+                        // (Android: two offscreen layers + TransitionBlendShader).
+                        let from = render(outgoing, request: request, canvas: canvas,
+                                          time: time, stretchToFull: stretchToFull)
+                        let to = render(transition.to, request: request, canvas: canvas,
+                                        time: time, stretchToFull: stretchToFull)
+                        if let blended = Self.blend(from, to, style: transition.style,
+                                                    progress: progress, canvas: canvasRect) {
+                            put(blended, mode: transitionMode)
+                        }
+                    }
+                }
+            }
+            return frame
+        }
+        
         // MARK: Per-layer rendering
         
         /// One clip's picture, with the clip's own effect (if any) applied to it alone. Every path that draws a clip goes
         /// through here, so plain layers, both sides of a transition and export all get it.
-        private func render(_ layer: RenderLayer, request: AVAsynchronousVideoCompositionRequest,
+        private func render(_ layer: RenderLayer, request: AVAsynchronousVideoCompositionRequest?,
                             canvas: CGSize, time: Float, stretchToFull: Bool,
                             extraAnim: ClipAnimationFrame? = nil) -> CIImage? {
             guard let picture = renderPicture(layer, request: request, canvas: canvas, time: time,
@@ -295,7 +305,7 @@ extension EditingView {
                                        time: time, canvas: CGRect(origin: .zero, size: canvas))
         }
         
-        private func renderPicture(_ layer: RenderLayer, request: AVAsynchronousVideoCompositionRequest,
+        private func renderPicture(_ layer: RenderLayer, request: AVAsynchronousVideoCompositionRequest?,
                                    canvas: CGSize, time: Float, stretchToFull: Bool,
                                    extraAnim: ClipAnimationFrame? = nil) -> CIImage? {
             // A gesture in progress overrides the snapshot without rebuilding the player item.
@@ -327,7 +337,7 @@ extension EditingView {
                              anim: Self.animationFrame(layer, at: time).merged(with: extraAnim), origin: origin, masks: masks)
                 
             case .video(let trackID, let preferredTransform):
-                guard let buffer = request.sourceFrame(byTrackID: trackID) else { return nil }
+                guard let buffer = request?.sourceFrame(byTrackID: trackID) else { return nil }
                 // Optical flow / motion blur make the picture from this frame and the one after it.
                 let motionPicture = layer.motion.flatMap {
                     motionImage(layer, motion: $0, props: props, current: buffer, request: request, time: time)
@@ -362,9 +372,9 @@ extension EditingView {
         /// The clip's picture with optical flow and / or motion blur, or nil to draw the decoded frame as it is. The builder put the
         /// footage on a second track one frame later: `current` is frame N (a quarter frame early, see `lookAhead`), the second track gives N + 1.
         private func motionImage(_ layer: RenderLayer, motion: MotionLayerInfo, props: VideoProperties, current: CVPixelBuffer,
-                                 request: AVAsynchronousVideoCompositionRequest, time: Float) -> CIImage? {
+                                 request: AVAsynchronousVideoCompositionRequest?, time: Float) -> CIImage? {
             guard let engine = motionEngine, motion.sourceFPS > 0, motion.nextTrackID != kCMPersistentTrackID_Invalid,
-                  let next = request.sourceFrame(byTrackID: motion.nextTrackID) else { return nil }
+                  let next = request?.sourceFrame(byTrackID: motion.nextTrackID) else { return nil }
             let elapsed = Double(time - layer.startTime)
             guard elapsed >= 0 else { return nil }          // a transition's pre-roll: no footage of its own
             let fps = motion.sourceFPS

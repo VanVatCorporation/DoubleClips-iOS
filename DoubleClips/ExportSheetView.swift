@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import Photos
+import StoreKit
 
 // MARK: - Export screen (Android: ExportActivity + layout_export.xml)
 //
@@ -23,6 +24,7 @@ struct ExportSheetView: View {
     let onFinished: ((URL) -> Void)?
     
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.requestReview) private var requestReview
     @StateObject private var exporter = TimelineExporter()
     @State private var settings: EditingView.VideoSettings
     @State private var showSettings = false
@@ -96,7 +98,14 @@ struct ExportSheetView: View {
                 onFinished?(url)
                 // No reminder for this project until it changes again; and the first time, ask to send notifications.
                 AppNotifications.shared.exportFinished(projectPath: project.projectPath)
-                AppNotifications.shared.askPermissionOnce()
+                // Then, after the first finished video, the App Store's rating prompt (not over the template or share screens).
+                let isTemplate = exportingForTemplate
+                AppNotifications.shared.askPermissionOnce {
+                    guard !isTemplate else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        if !showShare, !showSettings, exporter.state == .finished(url), StoreReview.takeFirstExport() { requestReview() }
+                    }
+                }
             }
             guard exportingForTemplate else { return }
             switch state {

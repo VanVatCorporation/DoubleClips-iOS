@@ -147,6 +147,11 @@ extension EditingView {
                         /// `shift` moves the source range later (the Motion panel's second track, see below); a shifted copy may use footage past the trim.
                         func insertFootage(of source: AVAssetTrack, into track: AVMutableCompositionTrack, shift: Double = 0) -> Bool {
                             let cap = shift == 0 ? min(source.timeRange.end.seconds, sourceLimit ?? .infinity) : source.timeRange.end.seconds
+                            // The export of a very fast clip decodes only the frames it shows (FastFootage.swift).
+                            if !forPreview, !atSpeed1, source.mediaType == .video, !clip.hasOpticalFlow, !clip.hasMotionBlur,
+                               FastFootage.insert(source, into: track, start: Double(clip.startTime), window: windowSeconds,
+                                                  fps: projectSettings.frameRate, trim: trimStart, end: cap,
+                                                  offset: { timeMap.sourceOffset(atLocal: $0) }) { return true }
                             var inserted = false
                             for piece in timeMap.pieces(duration: windowSeconds) {
                                 let s0 = trimStart + piece.s0 + shift

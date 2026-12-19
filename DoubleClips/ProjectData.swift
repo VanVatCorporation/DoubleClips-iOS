@@ -171,8 +171,7 @@ struct ProjectData: Identifiable, Codable, Hashable {
     }
 
     var sizeString: String {
-        let sizeInMB = Double(projectSize) / 1024.0 / 1024.0
-        return String(format: "%.2fMB", sizeInMB)
+        StorageModel.bytes(projectSize)       // "845 KB", "12.3 MB", "2.4 GB"
     }
 
     var durationString: String {
