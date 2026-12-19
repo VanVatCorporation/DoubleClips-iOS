@@ -153,7 +153,7 @@ enum SharedPackage {
 
     // MARK: Parsing
 
-    private static func parseTop(_ json: String) throws -> [String: Any] {
+    static func parseTop(_ json: String) throws -> [String: Any] {
         guard json.count <= maxChars else { throw ClipAnimationFormatError("file is larger than \(maxChars) characters") }
         return try ClipAnimationLoader.parseObject(json)
     }
@@ -196,14 +196,14 @@ enum SharedPackage {
                                  transitions: count(top, "transitions"), textAnimations: count(top, "textAnimations"))
     }
 
-    private static func section(_ top: [String: Any], _ key: String) throws -> [[String: Any]] {
+    static func section(_ top: [String: Any], _ key: String) throws -> [[String: Any]] {
         guard let raw = top[key] else { return [] }
         let list = try ClipAnimationLoader.asArray(raw, "$.\(key)")
         guard list.count <= maxPerSection else { throw ClipAnimationFormatError("$.\(key): more than \(maxPerSection) items") }
         return try list.enumerated().map { try ClipAnimationLoader.asObject($0.element, "$.\(key)[\($0.offset)]") }
     }
 
-    private static func write(_ object: [String: Any]) throws -> String {
+    static func write(_ object: [String: Any]) throws -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
               let text = String(data: data, encoding: .utf8) else {
             throw ClipAnimationFormatError("an item could not be read")
@@ -289,7 +289,7 @@ enum SharedPackage {
         return id
     }
 
-    private static func parseText(_ m: [String: Any], _ path: String, _ mine: [String: ClipAnimation]) throws -> PackageTextAnimation {
+    static func parseText(_ m: [String: Any], _ path: String, _ mine: [String: ClipAnimation]) throws -> PackageTextAnimation {
         let L = ClipAnimationLoader.self
         try L.allowKeys(m, path, ["id", "name", "author", "look", "unit", "stagger", "order", "in", "out"])
         let id = try L.reqString(m, "id", path, 64)

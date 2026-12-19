@@ -2839,13 +2839,12 @@ private struct TrackRowView: View {
                     onTrimmed: onClipTrimmed,
                     onDragBegin: onClipDragBegin,
                     onKeyframeTap: onKeyframeTap,
-                    onCurveEdit: onCurveEdit
+                    onCurveEdit: onCurveEdit,
+                    onTap: { onClipTap(clip) }
                 )
-                // Vertical inset centres the clip block in the row (TRACK_HEIGHT - 2 * inset tall).
-                .offset(x: CGFloat(clip.startTime) * pps, y: Constants.TRACK_CLIP_INSET)
-                .onTapGesture {
-                    onClipTap(clip)
-                }
+                // Vertical inset centres the clip block in the row (TRACK_HEIGHT - 2 * inset tall). The block places itself along
+                // the row (see ClipBlockView's body).
+                .offset(y: Constants.TRACK_CLIP_INSET)
             }
             
             // Knots sit on the cut between two touching pictures (EditingView+Transitions.swift).
@@ -2899,6 +2898,7 @@ private struct ClipBlockView: View {
     var onKeyframeTap: (Float) -> Void = { _ in }
     /// One finished edit of the opacity / volume curve drawn on the clip: (clip, before, after, name). nil = nothing records it.
     var onCurveEdit: ((EditingView.Clip, EditingView.ClipCurve.Snap, EditingView.ClipCurve.Snap, String) -> Void)? = nil
+    var onTap: () -> Void = {}
     
     /// The clip as it was when the current handle drag began, and where the finger landed (identifies the drag).
     @State private var trimBase: EditingView.ClipTrimState? = nil
@@ -2971,7 +2971,10 @@ private struct ClipBlockView: View {
                     trimStart = value.startLocation
                 }
                 guard let base = trimBase, let map = trimMap else { return }
-                let delta = Float(value.translation.width / pps)
+                // The edge catches the playhead and the clips around it (their edges are on frames, so the release keeps it there).
+                let edge = leftEdge ? base.startTime : base.startTime + base.duration
+                let delta = timeline.snappedEdge(of: clip, at: edge + Float(value.translation.width / pps),
+                                                 currentTime: currentTime, pixelsPerSecond: pps) - edge
                 let limited = clip.isSourceLimited
                 clip.apply(trim: leftEdge
                            ? EditingView.ClipTrimMath.leftEdge(base: base, delta: delta, sourceLimited: limited, map: map)
@@ -3098,6 +3101,10 @@ private struct ClipBlockView: View {
         // No drag gesture here on purpose: a plain touch on a clip is a tap (select) or the start of a
         // timeline scrub. Moving a clip is a long-press + ghost, handled at the scroll-view level.
         .opacity(isGhostSource ? 0 : (clip.isCutPending ? 0.4 : 1))   // a pending Cut waits dimmed until it is pasted
+        .onTapGesture { onTap() }
+        // Placed here and not by the track row: this view redraws when the clip changes, the row doesn't. With the offset out there
+        // a drag of the left handle changed only the width, so the RIGHT end moved until the finger lifted.
+        .offset(x: CGFloat(clip.startTime) * pps)
     }
 }
 
@@ -3258,7 +3265,6 @@ private struct ClipToolbarView: View {
                 ToolbarButton(icon: "rotate.right", label: "Rotate") { onRotate() }
                 ToolbarButton(icon: "diamond", label: "Keyframe") { onKeyframe() }
                 ToolbarButton(icon: "list.bullet", label: "Multi") { onMultiToggle() }
-                ToolbarButton(icon: "slider.horizontal.3", label: "Properties") { onProperties() }
                 ToolbarButton(icon: "arrow.triangle.merge", label: "AllKey") { onAllKeyframe() }
                 ToolbarButton(icon: "arrow.counterclockwise", label: "Restate") { onRestate() }
                 ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }
@@ -3343,6 +3349,7 @@ private struct ClipsToolbarView: View {
                 ToolbarButton(icon: "link", label: "Group", enabled: canGroup) { onGroup() }
                 ToolbarButton(icon: "link", label: "Ungroup", slashed: true, enabled: canUngroup) { onUngroup() }
                 ToolbarButton(icon: "arrow.triangle.merge", label: "Join", enabled: canJoin) { onJoin() }
+                ToolbarButton(icon: "slider.horizontal.3", label: "Properties") { onProperties() }
                 ToolbarButton(icon: "arrow.triangle.merge", label: "AllKey") { onAllKeyframe() }
                 ToolbarButton(icon: "arrow.counterclockwise", label: "Restate") { onRestate() }
                 ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }

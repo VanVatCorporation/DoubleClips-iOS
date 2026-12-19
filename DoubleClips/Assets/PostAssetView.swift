@@ -503,7 +503,7 @@ struct OpenEditzFilePicker: View {
                             Image(systemName: node.isFolder ? "folder" : "doc")
                             Text(node.name).lineLimit(1)
                             Spacer()
-                            if !node.isFolder { Text(ByteCountFormatter.string(fromByteCount: node.size, countStyle: .file)).font(.footnote).foregroundColor(.secondary) }
+                            if !node.isFolder { Text(ByteCountFormatter.string(fromByteCount: node.size, countStyle: .binary)).font(.footnote).foregroundColor(.secondary) }
                         }
                         .foregroundColor(.primary)
                     }

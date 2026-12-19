@@ -11,6 +11,8 @@ struct SettingsView: View {
     @AppStorage("early_access_issues_notification") private var earlyAccessIssuesNotification: Bool = true
     /// Default for NEW projects: copy imported media into the project, or keep pointers to the originals (each project has its own switch).
     @AppStorage(MediaLinks.globalKey) private var importCopiesMedia: Bool = true
+    /// Exports: from this speed on the nearest keyframe may stand in for the exact frame (FastFootage).
+    @AppStorage(FastFootage.speedupKey) private var fastSpeedup: Double = FastFootage.defaultSpeedup
     @AppStorage(AppNotifications.remindersKey) private var projectReminders: Bool = true
 
     // Van Vat Drive: this setting lives on the account (shared with the web and the Drive apps), not on this device.
@@ -56,6 +58,21 @@ struct SettingsView: View {
                     .onChange(of: projectReminders) { _, on in
                         if !on { AppNotifications.shared.cancelProjectReminder() }
                     }
+            }
+            
+            // Export
+            Section {
+                HStack {
+                    Text("Fast speedup")
+                    Spacer()
+                    TextField("30", value: $fastSpeedup, format: .number.precision(.fractionLength(0...2)))
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .frame(maxWidth: 90)
+                    Text(verbatim: "x").foregroundColor(.secondary)
+                }
+            } header: { Text("Export") } footer: {
+                Text("Clips at this speed or faster export much quicker by using the nearest keyframe, at most a quarter of a frame off. 0 = always the exact frame")
             }
             
             // Van Vat Drive

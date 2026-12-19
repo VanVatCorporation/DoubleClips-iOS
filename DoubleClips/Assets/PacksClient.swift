@@ -17,11 +17,56 @@ struct CommunityPack: Decodable, Identifiable, Hashable {
     let commentsEnabled: Bool?
     let createdAt: Date?
     let items: [CommunityAsset]?
-    let assetIds: [String]?
+    var assetIds: [String]?
     let state: String?
+    /// "public" (listed), "unlisted" (only by its link) or "private" (only its owner). Nil from an older server = public.
+    var visibility: String?
+    /// The web page that opens it; nil for a private one.
+    var shareUrl: URL?
+    /// I made it (known only when it was opened signed in).
+    var mine: Bool?
+
+    var visibilityValue: PackVisibility { PackVisibility(rawValue: visibility ?? "") ?? .everyone }
+
+    /// The id in a collection's link, or nil when the text is not such a link.
+    static func id(fromLink text: String) -> String? {
+        var s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        for prefix in ["https://", "http://"] where s.lowercased().hasPrefix(prefix) { s = String(s.dropFirst(prefix.count)) }
+        let host = "openeditz.vanvatcorp.com/collections/"
+        guard s.lowercased().hasPrefix(host) else { return nil }
+        let rest = s.dropFirst(host.count).prefix { $0 != "/" && $0 != "?" && $0 != "#" }
+        return UUID(uuidString: String(rest))?.uuidString.lowercased()
+    }
 
     static func == (a: CommunityPack, b: CommunityPack) -> Bool { a.id == b.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+/// Who can see a collection.
+enum PackVisibility: String, CaseIterable, Identifiable {
+    case onlyMe = "private", link = "unlisted", everyone = "public"
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .onlyMe: return "Private"
+        case .link: return "Unlisted"
+        case .everyone: return "Public"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .onlyMe: return "Private · only you"
+        case .link: return "Unlisted · anyone with the link"
+        case .everyone: return "Public · everyone can find it"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .onlyMe: return "lock"
+        case .link: return "link"
+        case .everyone: return "globe"
+        }
+    }
 }
 
 extension AssetsClient {
@@ -44,7 +89,37 @@ extension AssetsClient {
         return try await send(R.self, "GET", "/public/packs/\(id)", auth: false).pack
     }
 
+    /// One pack as I may see it: signed in, my own private and empty ones open too, with every asset id and `mine`.
+    /// Signed out (or an expired login) it is the public page of the pack.
+    func openPack(id: String) async throws -> CommunityPack {
+        guard DoubleClipsDrive.sessionToken() != nil else { return try await pack(id: id) }
+        struct R: Decodable { let pack: CommunityPack; let mine: Bool?; let assetIds: [String]? }
+        do {
+            let r = try await send(R.self, "GET", "/packs/\(id)")
+            var p = r.pack
+            p.mine = r.mine
+            if let ids = r.assetIds { p.assetIds = ids }
+            return p
+        } catch let e as DriveError where e.status == 401 || e.status == 405 {
+            return try await pack(id: id)
+        }
+    }
+
     // MARK: Mine (signed in)
+
+    /// "Save to collection": puts one asset in / takes it out of one of my packs at once. Returns how many it holds now.
+    func setInPack(id: String, asset: String, _ isIn: Bool) async throws -> Int {
+        struct B: Encodable { let assetId: String }
+        struct R: Decodable { let count: Int }
+        if isIn { return try await send(R.self, "POST", "/packs/\(id)/items", body: B(assetId: asset)).count }
+        return try await send(R.self, "DELETE", "/packs/\(id)/items/\(asset)").count
+    }
+
+    /// Changes only who can see the pack.
+    func setPackVisibility(id: String, _ visibility: PackVisibility) async throws {
+        struct B: Encodable { let visibility: String }
+        _ = try await send(Done.self, "PATCH", "/packs/\(id)", body: B(visibility: visibility.rawValue))
+    }
 
     func minePacks() async throws -> [CommunityPack] {
         struct R: Decodable { let items: [CommunityPack] }
@@ -52,19 +127,21 @@ extension AssetsClient {
     }
 
     private struct PackBody: Encodable {
-        let title: String; let description: String; let tags: [String]; let assetIds: [String]; let commentsEnabled: Bool
+        let title: String; let description: String; let tags: [String]; let assetIds: [String]; let commentsEnabled: Bool; let visibility: String
     }
     private struct Done: Decodable {}
 
-    /// Makes a pack of 1-30 assets (videos, images, audio, folders). 409 pack_limit at 50 packs.
-    func createPack(title: String, description: String, tags: [String], assetIds: [String], commentsEnabled: Bool) async throws {
+    /// Makes a pack of up to 30 assets (videos, images, audio, folders). 409 pack_limit at 50 packs.
+    func createPack(title: String, description: String, tags: [String], assetIds: [String], commentsEnabled: Bool, visibility: PackVisibility) async throws {
         _ = try await send(Done.self, "POST", "/packs",
-                           body: PackBody(title: title, description: description, tags: tags, assetIds: assetIds, commentsEnabled: commentsEnabled))
+                           body: PackBody(title: title, description: description, tags: tags, assetIds: assetIds, commentsEnabled: commentsEnabled,
+                                          visibility: visibility.rawValue))
     }
 
-    func updatePack(id: String, title: String, description: String, tags: [String], assetIds: [String], commentsEnabled: Bool) async throws {
+    func updatePack(id: String, title: String, description: String, tags: [String], assetIds: [String], commentsEnabled: Bool, visibility: PackVisibility) async throws {
         _ = try await send(Done.self, "PATCH", "/packs/\(id)",
-                           body: PackBody(title: title, description: description, tags: tags, assetIds: assetIds, commentsEnabled: commentsEnabled))
+                           body: PackBody(title: title, description: description, tags: tags, assetIds: assetIds, commentsEnabled: commentsEnabled,
+                                          visibility: visibility.rawValue))
     }
 
     func deletePack(id: String) async throws { _ = try await send(Done.self, "DELETE", "/packs/\(id)") }

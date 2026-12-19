@@ -40,6 +40,7 @@ struct AssetDetailView: View {
     /// Heart, bookmark and comments: my flags and the counts (the counts start from what the list said).
     @State private var hearted = false
     @State private var bookmarked = false
+    @State private var showCollections = false
     @State private var heartCount = 0
     @State private var bookmarkCount = 0
     @State private var showComments = false
@@ -92,7 +93,7 @@ struct AssetDetailView: View {
             guard asset.kindValue == .folder, let tree = try? await AssetsClient.shared.tree(asset) else { return }
             folderTree = tree
             let files = Lf(tree.fileCount == 1 ? "%lld file" : "%lld files", tree.fileCount)
-            folderSummary = files + " · " + ByteCountFormatter.string(fromByteCount: tree.totalSize, countStyle: .file)
+            folderSummary = files + " · " + ByteCountFormatter.string(fromByteCount: tree.totalSize, countStyle: .binary)
         }
         .task {
             heartCount = asset.heartCount ?? 0
@@ -165,7 +166,7 @@ struct AssetDetailView: View {
                 if asset.kindValue == .folder {
                     Label(folderSummary ?? "…", systemImage: "doc.on.doc")
                 } else {
-                    Label(ByteCountFormatter.string(fromByteCount: asset.size, countStyle: .file), systemImage: "doc")
+                    Label(ByteCountFormatter.string(fromByteCount: asset.size, countStyle: .binary), systemImage: "doc")
                 }
                 Label("\(asset.downloads)", systemImage: "arrow.down.circle")
             }
@@ -218,6 +219,13 @@ struct AssetDetailView: View {
             }
             Button { showComments = true } label: {
                 Label(socialCount(asset.commentCount ?? 0), systemImage: "bubble.left")
+            }
+            if PackEditorView.fits(asset.kindValue) {
+                Button { if DoubleClipsDrive.sessionToken() == nil { showSignIn = true } else { showCollections = true } } label: {
+                    Label("Collection", systemImage: "text.badge.plus").lineLimit(1)
+                }
+                .accessibilityLabel("Save to collection")
+                .sheet(isPresented: $showCollections) { SaveToCollectionView(asset: asset) }
             }
             Spacer()
         }

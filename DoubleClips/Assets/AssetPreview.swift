@@ -358,7 +358,7 @@ struct FolderTreeView: View {
                 Text(name).font(.system(size: 14)).lineLimit(1)
                 Spacer()
                 if !entry.isFolder {
-                    Text(ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .file))
+                    Text(ByteCountFormatter.string(fromByteCount: entry.size, countStyle: .binary))
                         .font(.system(size: 11)).foregroundColor(.secondary)
                 }
             }
