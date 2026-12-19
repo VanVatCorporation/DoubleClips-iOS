@@ -102,19 +102,7 @@ enum TransitionStyleLoader {
         lock.unlock()
         
         var errors: [String] = []
-        let fm = FileManager.default
-        var files: [URL] = []
-        if let root = Bundle.main.url(forResource: ClipAnimationStore.assetDir, withExtension: nil) {
-            let folder = root.appendingPathComponent(assetFolder, isDirectory: true)
-            let names = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
-            files = names.filter { $0.hasSuffix(".json") }.map { folder.appendingPathComponent($0) }
-        }
-        // Files that Xcode flattened into the bundle root (added as a group, not a folder reference).
-        if files.isEmpty {
-            let wanted = Set(TransitionStyleDefaults.json.keys.map { $0 + ".json" })
-            files = (Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: nil) ?? [])
-                .filter { wanted.contains($0.lastPathComponent) }
-        }
+        let files = ClipAnimationStore.bundledFiles(.transition, folder: assetFolder)
         var fromBundle: [String] = []
         for url in files {
             let label = "transitions/\(url.lastPathComponent)"

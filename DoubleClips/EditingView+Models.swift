@@ -110,6 +110,20 @@ extension EditingView {
         }
     }
 
+    /// A text clip's own animations, apart from its In / Out animation: `type` is the id of a text animation (SharedPackage),
+    /// a loop's `duration` is one period. nil = none. Saved as textInAnimation / textOutAnimation / textLoopAnimation.
+    struct TextAnimations: Equatable {
+        var entrance: AnimationClip?
+        var exit: AnimationClip?
+        var loop: AnimationClip?
+        var isEmpty: Bool { entrance == nil && exit == nil && loop == nil }
+        
+        subscript(_ d: ClipAnimation.Direction) -> AnimationClip? {
+            get { d == .in ? entrance : d == .out ? exit : loop }
+            set { switch d { case .in: entrance = newValue; case .out: exit = newValue; case .loop: loop = newValue } }
+        }
+    }
+
     class Clip: Codable, Identifiable, ObservableObject {
         let id = UUID()
         
@@ -182,6 +196,8 @@ extension EditingView {
         @Published var inAnimation: AnimationClip = AnimationClip()
         @Published var outAnimation: AnimationClip = AnimationClip()
         @Published var comboAnimation: AnimationClip = AnimationClip()
+        /// A text clip's own In / Out / Loop animations (see `TextAnimations`); every project saved before they existed has none.
+        @Published var textAnimations = TextAnimations()
         /// iOS addition (EditingView+Mask.swift): limits where the clip is visible. nil = no mask.
         /// iOS addition (EditingView+Mask.swift): the masks that limit where the clip is visible, combined in order
         /// (the first defines the area, later ones add, subtract or intersect). Same `masks` format as desktop. Empty = no mask.
@@ -244,6 +260,9 @@ extension EditingView {
             case inAnimation
             case outAnimation
             case comboAnimation
+            case textInAnimation
+            case textOutAnimation
+            case textLoopAnimation
             case masks
             case mask          // read only: the single mask older builds wrote
             case maskKeys      // read only
@@ -332,6 +351,10 @@ extension EditingView {
             self.inAnimation = try container.decodeIfPresent(AnimationClip.self, forKey: .inAnimation) ?? AnimationClip()
             self.outAnimation = try container.decodeIfPresent(AnimationClip.self, forKey: .outAnimation) ?? AnimationClip()
             self.comboAnimation = try container.decodeIfPresent(AnimationClip.self, forKey: .comboAnimation) ?? AnimationClip()
+            self.textAnimations = TextAnimations(
+                entrance: try container.decodeIfPresent(AnimationClip.self, forKey: .textInAnimation),
+                exit: try container.decodeIfPresent(AnimationClip.self, forKey: .textOutAnimation),
+                loop: try container.decodeIfPresent(AnimationClip.self, forKey: .textLoopAnimation))
             // A mask that can't be read must never cost the clip.
             var loadedMasks = (try? container.decodeIfPresent([ClipMask].self, forKey: .masks)) ?? []
             if loadedMasks.isEmpty, var legacy = (try? container.decodeIfPresent(ClipMask.self, forKey: .mask)) ?? nil {
@@ -406,6 +429,9 @@ extension EditingView {
             try container.encode(inAnimation, forKey: .inAnimation)
             try container.encode(outAnimation, forKey: .outAnimation)
             try container.encode(comboAnimation, forKey: .comboAnimation)
+            try container.encodeIfPresent(textAnimations.entrance, forKey: .textInAnimation)
+            try container.encodeIfPresent(textAnimations.exit, forKey: .textOutAnimation)
+            try container.encodeIfPresent(textAnimations.loop, forKey: .textLoopAnimation)
             if !masks.isEmpty { try container.encode(masks, forKey: .masks) }
             try container.encodeIfPresent(templateGroup, forKey: .templateGroup)
             try container.encodeIfPresent(groupId, forKey: .groupId)

@@ -7,7 +7,7 @@ import UIKit
 // The transition panel's style grid, like the effects grid: every tile shows the style drawn live by
 // the same blend the compositor uses (ClipCompositor.blend), on two stand-in pictures, A (blue / teal)
 // and B (orange / pink), frozen halfway through. The selected tile loops 0 -> 1 so the style can be
-// seen moving. Styles iOS doesn't draw yet show the cross fade they really play as.
+// seen moving, and back again. Styles iOS doesn't draw yet show the cross fade they really play as.
 
 enum TransitionTileRenderer {
     
@@ -76,8 +76,10 @@ struct TransitionPreviewTile: View {
         ZStack {
             if animating {
                 TimelineView(.animation) { timeline in
+                    // There and back: A to B, then B to A the same way, so the loop never jumps.
                     let loop = Constants.TRANSITION_TILE_LOOP_SECONDS
-                    let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: loop) / loop
+                    let both = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: loop * 2) / loop
+                    let phase = both <= 1 ? both : 2 - both
                     // A short rest on A, the move, a short rest on B.
                     let progress = phase < 0.15 ? 0 : (phase > 0.85 ? 1 : (phase - 0.15) / 0.7)
                     picture(TransitionTileRenderer.image(style: styleKey, progress: CGFloat(progress)))

@@ -11,7 +11,7 @@ import UIKit
 extension EditingView.ClipCompositor {
     
     /// `placed` is the clip's picture in canvas space (Core Image's y axis points up). `canvas` is the output rect.
-    static func streakStack(_ picture: CIImage, anim: ClipAnimationFrame, canvas: CGRect) -> CIImage {
+    static func streakStack(_ picture: CIImage, anim: ClipAnimationFrame, canvas: CGRect, opaque: Bool = false) -> CIImage {
         var placed = picture
         guard placed.extent.width.isFinite, placed.extent.height.isFinite, !placed.extent.isEmpty else { return placed }
         
@@ -73,6 +73,9 @@ extension EditingView.ClipCompositor {
                 .cropped(to: box)
         }
         
+        // Shapes: reveals, 3D turn, twirl, slices, light... (see ShapeFx)
+        placed = ShapeFx.apply(placed, anim: anim, canvas: canvas, opaque: opaque)
+        
         // Blur sigma is a fraction of the canvas WIDTH, applied to the drawn layer in canvas pixels.
         let sigma = CGFloat(anim.blurWidthFraction) * canvas.width
         if sigma > 0.25 {
@@ -81,8 +84,8 @@ extension EditingView.ClipCompositor {
         return placed
     }
     
-    /// A plain full-canvas picture with a frame's channels applied (tiles / previews).
-    static func looked(_ image: CIImage, anim: ClipAnimationFrame, canvas: CGRect) -> CIImage {
+    /// A plain full-canvas picture with a frame's channels applied (tiles / previews, and effects: `opaque`, whatever a shape uncovers is black).
+    static func looked(_ image: CIImage, anim: ClipAnimationFrame, canvas: CGRect, opaque: Bool = false) -> CIImage {
         var out = colorAdjusted(image, EditingView.VideoProperties(), anim: anim)
         if anim.hasWarp { out = warped(out, anim: anim) }
         
@@ -97,7 +100,7 @@ extension EditingView.ClipCompositor {
                 .concatenating(CGAffineTransform(translationX: canvas.midX + shiftX, y: canvas.midY + shiftY))
             out = out.transformed(by: transform)
         }
-        return streakStack(out, anim: anim, canvas: canvas).cropped(to: canvas)
+        return streakStack(out, anim: anim, canvas: canvas, opaque: opaque).cropped(to: canvas)
     }
     
     /// The data-driven blend: one picture, A before the style's cut and B after it, each with its side's look.

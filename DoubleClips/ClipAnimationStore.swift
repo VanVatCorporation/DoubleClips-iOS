@@ -88,12 +88,45 @@ enum ClipAnimationStore {
     static func loadAll() -> [String] {
         lock.lock(); defer { lock.unlock() }
         var problems = loadBuiltIns()
+        problems.append(contentsOf: SharedPackage.loadBuiltInTexts())         // text animations: after the in / out ones they use
         problems.append(contentsOf: TransitionStyleLoader.loadBuiltIns())     // data-driven transition styles
         problems.append(contentsOf: EffectStyleLoader.loadBuiltIns())         // data-driven effect styles
         problems.append(contentsOf: AssetLibrary.loadInstalledEffects())      // effects downloaded from the Assets tab
         problems.append(contentsOf: loadInstalledPacks())
         return problems
     }
+    
+    /// What a bundled JSON file is. Xcode flattens the `animations` sub-folders into the bundle root, so the folder a file came from
+    /// is lost; its keys still tell.
+    enum FileKind { case clipAnimation, effect, transition, text }
+    
+    /// The bundled style files of one kind: from the kept folder `animations/<folder>`, else picked out of the bundle root.
+    static func bundledFiles(_ kind: FileKind, folder: String) -> [URL] {
+        if let root = Bundle.main.url(forResource: assetDir, withExtension: nil) {
+            let directory = root.appendingPathComponent(folder, isDirectory: true)
+            let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).sorted()
+            let files = names.filter { $0.hasSuffix(".json") }.map { directory.appendingPathComponent($0) }
+            if !files.isEmpty { return files }
+        }
+        return looseFiles[kind] ?? []
+    }
+    
+    private static let looseFiles: [FileKind: [URL]] = {
+        var found: [FileKind: [URL]] = [:]
+        let all = (Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: nil) ?? [])
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for url in all {
+            guard let data = try? Data(contentsOf: url), let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  top["schema"] != nil, top["id"] != nil, top["name"] != nil else { continue }
+            let kind: FileKind
+            if top["direction"] != nil { kind = .clipAnimation }
+            else if top["unit"] != nil { kind = .text }
+            else if top["channels"] != nil || top["filters"] != nil { kind = .effect }
+            else { kind = .transition }
+            found[kind, default: []].append(url)
+        }
+        return found
+    }()
     
     private struct Pending {
         let url: URL

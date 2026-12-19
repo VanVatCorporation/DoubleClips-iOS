@@ -16,6 +16,8 @@ final class ClipAnimation {
     enum Direction: String, CaseIterable {
         case `in` = "in"
         case out = "out"
+        /// One period of a movement that repeats for as long as it is on, ending as it starts. Only text animations use these.
+        case loop = "loop"
     }
     
     /// Every channel an animation may drive, with the same ranges as Android (enforced on load).
@@ -34,6 +36,70 @@ final class ClipAnimation {
         case whiteMix
         /// Pixelate: the size of one square block as a fraction of the canvas WIDTH (0 = none): the Pixelize transition.
         case pixelate
+        /// The "shape" stage (ShapeFx.swift, same maths as Android / desktop ShapeFx.java).
+        case squeezeY, squeezeAnchorY, stretchX, stretchY, turnX, turnY
+        case turnAnchorX, turnAnchorY, twirl, wave, waveCount, wavePhase
+        case zoomBlur, rgbShift, invert, grain, grainSeed, ghost
+        case ghostScale, ghostX, edges, mirrorX, mirrorY, sliceShift
+        case sliceCount, sliceAngle, split, splitAngle, beam, beamPos
+        case beamAngle, beamWidth, revealWipe, revealOpen, revealCircle, revealRect
+        case revealDiamond, revealBlinds, revealClock, revealNoise, revealTiles, revealAngle
+        case revealSoftness, revealCount
+        
+        /// The shape channels: (json name, neutral, min, max, says HOW a shape looks rather than how much).
+        private static let shapeTable: [Channel: (json: String, neutral: Double, min: Double, max: Double, modifier: Bool)] = [
+            .squeezeY: ("squeezeY", 1, 0.02, 2, false),
+            .squeezeAnchorY: ("squeezeAnchorY", 0.5, 0, 1, true),
+            .stretchX: ("stretchX", 1, 0.01, 4, false),
+            .stretchY: ("stretchY", 1, 0.01, 4, false),
+            .turnX: ("turnX", 0, -1440, 1440, false),
+            .turnY: ("turnY", 0, -1440, 1440, false),
+            .turnAnchorX: ("turnAnchorX", 0.5, 0, 1, true),
+            .turnAnchorY: ("turnAnchorY", 0.5, 0, 1, true),
+            .twirl: ("twirl", 0, -1440, 1440, false),
+            .wave: ("wave", 0, -0.5, 0.5, false),
+            .waveCount: ("wave.count", 3, 0.1, 40, true),
+            .wavePhase: ("wave.phase", 0, -100, 100, true),
+            .zoomBlur: ("zoomBlur", 0, 0, 1, false),
+            .rgbShift: ("rgbShift", 0, -0.2, 0.2, false),
+            .invert: ("invert", 0, 0, 1, false),
+            .grain: ("grain", 0, 0, 1, false),
+            .grainSeed: ("grain.seed", 0, 0, 1000, true),
+            .ghost: ("ghost", 0, 0, 1, false),
+            .ghostScale: ("ghost.scale", 1.2, 0.2, 4, true),
+            .ghostX: ("ghost.x", 0, -1, 1, true),
+            .edges: ("edges", 0, 0, 1, false),
+            .mirrorX: ("mirror.x", 0, 0, 1, true),
+            .mirrorY: ("mirror.y", 0, 0, 1, true),
+            .sliceShift: ("slice.shift", 0, -2, 2, false),
+            .sliceCount: ("slice.count", 6, 1, 60, true),
+            .sliceAngle: ("slice.angle", 0, -360, 360, true),
+            .split: ("split", 0, 0, 2, false),
+            .splitAngle: ("split.angle", 0, -360, 360, true),
+            .beam: ("beam", 0, 0, 3, false),
+            .beamPos: ("beam.pos", 0.5, -2, 3, true),
+            .beamAngle: ("beam.angle", 0, -360, 360, true),
+            .beamWidth: ("beam.width", 0.15, 0.01, 2, true),
+            .revealWipe: ("reveal.wipe", 1, 0, 1, false),
+            .revealOpen: ("reveal.open", 1, 0, 1, false),
+            .revealCircle: ("reveal.circle", 1, 0, 1, false),
+            .revealRect: ("reveal.rect", 1, 0, 1, false),
+            .revealDiamond: ("reveal.diamond", 1, 0, 1, false),
+            .revealBlinds: ("reveal.blinds", 1, 0, 1, false),
+            .revealClock: ("reveal.clock", 1, 0, 1, false),
+            .revealNoise: ("reveal.noise", 1, 0, 1, false),
+            .revealTiles: ("reveal.tiles", 1, 0, 1, false),
+            .revealAngle: ("reveal.angle", 0, -360, 360, true),
+            .revealSoftness: ("reveal.softness", 0.02, 0.002, 1, true),
+            .revealCount: ("reveal.count", 8, 1, 80, true),
+        ]
+        /// Strength leaves these alone: an angle or a count is not an amount.
+        var isModifier: Bool { Self.shapeTable[self]?.modifier ?? false }
+        /// The shape stage's "how much" channels: all neutral = the stage has nothing to do.
+        static let shapeAmounts: [Channel] = allCases.filter {
+            guard let row = shapeTable[$0] else { return false }
+            return !row.modifier || $0 == .mirrorX || $0 == .mirrorY
+        }
         
         var json: String {
             switch self {
@@ -62,6 +128,7 @@ final class ClipAnimation {
             case .redTint:         return "redTint"
             case .whiteMix:        return "whiteMix"
             case .pixelate:        return "pixelate"
+            default:               return Self.shapeTable[self]?.json ?? ""
             }
         }
         
@@ -69,7 +136,7 @@ final class ClipAnimation {
             switch self {
             case .opacity, .scale, .saturation, .contrast, .warpTopWidth, .warpBottomWidth, .warpHeight, .exposure, .squeezeX: return 1
             case .squeezeAnchor: return 0.5
-            default: return 0
+            default: return Self.shapeTable[self]?.neutral ?? 0
             }
         }
         
@@ -92,6 +159,7 @@ final class ClipAnimation {
             case .squeezeX: return 0.02
             case .squeezeAnchor, .edgeFill, .redTint, .whiteMix, .pixelate: return 0
             case .warpTopWidth, .warpBottomWidth, .warpHeight: return 0.1
+            default: return Self.shapeTable[self]?.min ?? 0
             }
         }
         
@@ -115,6 +183,7 @@ final class ClipAnimation {
             case .squeezeAnchor, .edgeFill, .redTint, .whiteMix: return 1
             case .pixelate: return 0.2
             case .warpTopWidth, .warpBottomWidth, .warpHeight: return 2
+            default: return Self.shapeTable[self]?.max ?? 0
             }
         }
         
@@ -334,6 +403,11 @@ extension ClipAnimationFrame {
                 combined = abs(squeezeX - 1) >= abs(other.squeezeX - 1) ? a : b
             case .edgeFill:
                 combined = Swift.max(a, b)
+            default:
+                // The shape channels: a "how" (angle, count, anchor) comes from whichever sets it; amounts add or multiply.
+                if channel.isModifier { combined = abs(a - channel.neutral) > 1e-6 ? a : b }
+                else if channel.neutral == 0 { combined = a + b }
+                else { combined = a * b }
             }
             out[i] = Float(Swift.min(Swift.max(combined, channel.min), channel.max))
         }
@@ -353,6 +427,7 @@ extension ClipAnimationFrame {
         for channel in ClipAnimation.Channel.allCases {
             switch channel {
             case .blurAngle, .squeezeAnchor, .edgeFill: continue
+            case _ where channel.isModifier: continue
             default:
                 let i = channel.rawValue
                 let n = Float(channel.neutral)

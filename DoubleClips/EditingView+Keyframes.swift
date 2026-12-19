@@ -297,6 +297,7 @@ extension EditingView.Clip {
         c.inAnimation = inAnimation
         c.outAnimation = outAnimation
         c.comboAnimation = comboAnimation
+        c.textAnimations = textAnimations
         c.masks = masks
         c.templateGroup = templateGroup
         c.groupId = groupId   // callers that make a real copy (clone / paste) remap it with ClipGrouping.remapForCopy

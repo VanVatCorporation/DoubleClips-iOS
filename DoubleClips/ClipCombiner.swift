@@ -308,6 +308,8 @@ enum ClipCombiner {
         // Animations and transition stay at the edges they belong to.
         m.inAnimation = left.inAnimation
         m.outAnimation = right.outAnimation
+        m.textAnimations.entrance = left.textAnimations.entrance
+        m.textAnimations.exit = right.textAnimations.exit
         m.endTransition = right.endTransition
         m.endTransitionEnabled = right.endTransitionEnabled
 

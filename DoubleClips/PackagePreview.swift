@@ -24,6 +24,11 @@ struct PackageDraftScene {
         case "animations":
             let a = try ClipAnimationLoader.parse(itemText, source: "", extraBases: animations(of: draft), expectedDirection: nil)
             let slot = ClipAnimationLoader.putDraft(a), length = limited(Float(a.defaultDuration))
+            if a.direction == .loop {       // a loop alone is shown on a line of text, as a whole
+                let sample = PackageTextAnimation(id: "loop", name: "", author: nil, colorHex: nil, outlineColorHex: nil, outlineWidth: -1,
+                                                  unit: "none", stagger: 0, order: "forward", inId: nil, outId: nil, loopId: slot)
+                return textScene(sample, in: nil, out: nil, loop: .init(type: slot, duration: length))
+            }
             var layer = image("scene", start: 0, length: length + 0.9)
             if a.direction == .in { layer.inAnimation = .init(type: slot, duration: length) }
             else { layer.outAnimation = .init(type: slot, duration: length) }
@@ -45,19 +50,29 @@ struct PackageDraftScene {
         default:
             let mine = animations(of: draft)
             let t = try SharedPackage.parseText(try ClipAnimationLoader.parseObject(itemText), "$", mine)
-            var style = EditingView.TextStyle()
-            TextStyleCatalog.preset(from: t).merge(into: &style)
-            let spec = EditingView.TextSpec(text: L("Your text here"), fontSize: 64, style: style, canvasWidth: canvas.width)
-            var layer = image("", start: 0, length: 2.4)
-            layer.kind = .text(spec)
             func slot(_ id: String?) -> EditingView.AnimationClip? {
                 guard let id, let a = mine[id] ?? ClipAnimationLoader.get(id) else { return nil }
                 return .init(type: ClipAnimationLoader.putDraft(a), duration: 0.5)
             }
-            if let s = slot(t.inId) { layer.inAnimation = s }
-            if let s = slot(t.outId) { layer.outAnimation = s }
-            return PackageDraftScene(entries: [(0..<2.4, [.layer(layer)])], seconds: 2.4)
+            return textScene(t, in: slot(t.inId), out: slot(t.outId), loop: slot(t.loopId))
         }
+    }
+
+    /// A line of text with the text animation's look, its parts registered under `slots`.
+    private static func textScene(_ t: PackageTextAnimation, in inSlot: EditingView.AnimationClip?, out outSlot: EditingView.AnimationClip?,
+                                  loop loopSlot: EditingView.AnimationClip?) -> PackageDraftScene {
+        var style = EditingView.TextStyle()
+        TextStyleCatalog.preset(from: t).merge(into: &style)
+        let spec = EditingView.TextSpec(text: L("Your text here"), fontSize: 64, style: style, canvasWidth: canvas.width)
+        let seconds: Float = loopSlot == nil ? 2.4 : 4
+        var layer = image("", start: 0, length: seconds)
+        layer.kind = .text(spec)
+        let shown = PackageTextAnimation(id: SharedPackage.draftTextID, name: t.name, author: nil, colorHex: nil, outlineColorHex: nil, outlineWidth: -1,
+                                         unit: t.unit, stagger: t.stagger, order: t.order, inId: inSlot?.type, outId: outSlot?.type, loopId: loopSlot?.type)
+        SharedPackage.putDraft(shown)
+        func part(_ s: EditingView.AnimationClip?) -> EditingView.AnimationClip? { s.map { .init(type: SharedPackage.draftTextID, duration: $0.duration) } }
+        layer.textAnimations = .init(entrance: part(inSlot), exit: part(outSlot), loop: part(loopSlot))
+        return PackageDraftScene(entries: [(0..<seconds, [.layer(layer)])], seconds: seconds)
     }
 
     private static func limited(_ s: Float) -> Float { min(max(s, 0.2), 5) }

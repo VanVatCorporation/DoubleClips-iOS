@@ -288,6 +288,8 @@ extension EditingView.Clip {
         // the half that owns that edge, so neither replays at the cut.
         secondary.inAnimation = EditingView.AnimationClip()
         outAnimation = EditingView.AnimationClip()
+        secondary.textAnimations.entrance = nil       // the same for a text's own; its loop goes on in both halves
+        textAnimations.exit = nil
 
         // A transition belongs to the END of a clip, so it stays with the right half only.
         endTransition = nil
