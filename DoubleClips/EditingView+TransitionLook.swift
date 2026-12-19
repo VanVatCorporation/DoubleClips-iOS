@@ -79,7 +79,12 @@ extension EditingView.ClipCompositor {
         // Blur sigma is a fraction of the canvas WIDTH, applied to the drawn layer in canvas pixels.
         let sigma = CGFloat(anim.blurWidthFraction) * canvas.width
         if sigma > 0.25 {
-            placed = placed.applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: sigma])
+            // A picture that covers the canvas keeps its edges solid (as on Android and desktop); a smaller one gets soft edges.
+            let box = placed.extent
+            let covers = box.insetBy(dx: -1, dy: -1).contains(canvas)
+            placed = (covers ? placed.clampedToExtent() : placed)
+                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: sigma])
+            if covers { placed = placed.cropped(to: box) }
         }
         return placed
     }
@@ -103,28 +108,34 @@ extension EditingView.ClipCompositor {
         return streakStack(out, anim: anim, canvas: canvas, opaque: opaque).cropped(to: canvas)
     }
     
+    /// Modes "mask" and "crop": the two finished pictures through the style's mask.
+    static func maskBlend(_ a: CIImage, _ b: CIImage, style: TransitionStyle, progress p: CGFloat, canvas: CGRect) -> CIImage {
+        guard let mask = style.mask else { return b }
+        if style.crop {
+            // Crop styles: A inside a shrinking shape, then B inside a growing one, on black (xfade circlecrop / rectcrop).
+            let picture = Double(p) < style.cut ? a : b
+            let black = CIImage(color: .black).cropped(to: canvas)
+            return masked(picture, over: black, mask: transitionMask(mask, progress: p, canvas: canvas)).cropped(to: canvas)
+        }
+        let reveal = mask.op == "distance"
+            ? distanceMask(a, b, mask: mask, progress: p, canvas: canvas)
+            : transitionMask(mask, progress: p, canvas: canvas)
+        return masked(b, over: a, mask: reveal).cropped(to: canvas)
+    }
+    
     /// The data-driven blend: one picture, A before the style's cut and B after it, each with its side's look.
     static func dataDrivenBlend(_ from: CIImage, _ to: CIImage, style: TransitionStyle,
                                 progress p: CGFloat, canvas: CGRect) -> CIImage {
-        if let mask = style.mask {
+        if style.mask != nil {
             let a = style.from.channels.isEmpty ? from : looked(from, anim: style.from.evaluate(Float(p)), canvas: canvas)
             let b = style.to.channels.isEmpty ? to : looked(to, anim: style.to.evaluate(Float(p)), canvas: canvas)
-            if style.crop {
-                // Crop styles: A inside a shrinking shape, then B inside a growing one, on black (xfade circlecrop / rectcrop).
-                let picture = Double(p) < style.cut ? a : b
-                let black = CIImage(color: .black).cropped(to: canvas)
-                return masked(picture, over: black, mask: transitionMask(mask, progress: p, canvas: canvas)).cropped(to: canvas)
-            }
-            let reveal = mask.op == "distance"
-                ? distanceMask(a, b, mask: mask, progress: p, canvas: canvas)
-                : transitionMask(mask, progress: p, canvas: canvas)
-            return masked(b, over: a, mask: reveal).cropped(to: canvas)
+            return maskBlend(a, b, style: style, progress: p, canvas: canvas)
         }
         if style.layers {
-            // Both pictures for the whole window, B over A.
+            // Both pictures for the whole window, B over A (or A over B, when the style says so).
             let a = looked(from, anim: style.from.evaluate(Float(p)), canvas: canvas)
             let b = looked(to, anim: style.to.evaluate(Float(p)), canvas: canvas)
-            return b.composited(over: a).cropped(to: canvas)
+            return (style.fromOnTop ? a.composited(over: b) : b.composited(over: a)).cropped(to: canvas)
         }
         let showFrom = Double(p) < style.cut
         let frame = (showFrom ? style.from : style.to).evaluate(Float(p))

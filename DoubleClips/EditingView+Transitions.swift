@@ -25,7 +25,7 @@ enum TransitionCatalog {
     }
     
     /// Android's registry, in a fixed, grouped order (its own spinner order is a HashMap's).
-    static let styles: [Style] = [
+    private static let registry: [Style] = [
         Style(key: "none", title: "None"),
         Style(key: "fade", title: "Cross Fade"),
         Style(key: "dissolve", title: "Dissolve"),
@@ -60,6 +60,18 @@ enum TransitionCatalog {
         Style(key: "custom_massive-effect", title: "Massive Effect [Custom]"),
         Style(key: "custom_fake-glass-shatter", title: "Fake Glass Shatter [Custom]")
     ]
+    
+    /// The registry, then every other style there is a file for (bundled or from an installed package), by name.
+    static var styles: [Style] {
+        registry + extras.map { Style(key: $0.id, title: $0.name) }
+    }
+    
+    /// The styles only known from their files, e.g. the ones ported from CapCut.
+    static var extras: [TransitionStyle] {
+        let known = Set(registry.map(\.normalized))
+        return TransitionStyleLoader.list().filter { !known.contains($0.id) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
     
     static func title(for storedKey: String?) -> String {
         let normalized = TransitionPlan.normalizedStyle(storedKey)
@@ -205,11 +217,12 @@ extension EditingView {
         // MARK: Sections
         
         private var styleGrid: some View {
-            VStack(alignment: .leading, spacing: 8) {
+            let styles = TransitionCatalog.styles
+            return VStack(alignment: .leading, spacing: 8) {
                 Text("STYLE").font(.system(size: 11, weight: .bold)).foregroundColor(Color.mdPrimary)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
                                          count: Constants.STYLE_GRID_COLUMNS), spacing: 10) {
-                    ForEach(TransitionCatalog.styles) { style in
+                    ForEach(styles) { style in
                         let selected = TransitionPlan.normalizedStyle(transition.effect.style) == style.normalized
                         Button { setStyle(style.key) } label: { tile(style, selected: selected) }
                             .buttonStyle(.plain)
@@ -217,7 +230,7 @@ extension EditingView {
                 }
                 let current = TransitionPlan.normalizedStyle(transition.effect.style)
                 if current != "none",
-                   !(TransitionCatalog.styles.first(where: { $0.normalized == current })?.isDrawn ?? false) {
+                   !(styles.first(where: { $0.normalized == current })?.isDrawn ?? false) {
                     Text("Not drawn on iOS yet: this one plays as a cross fade here. The style is kept in the project for Android and desktop.")
                         .font(.system(size: 11))
                         .foregroundColor(.orange.opacity(0.9))
@@ -351,7 +364,13 @@ extension EditingView {
         }
         
         private func setStyle(_ key: String) {
-            edit("Transition style", targets: [(clipA, clipB)]) { $0.effect.style = key }
+            edit("Transition style", targets: [(clipA, clipB)]) { t in
+                t.effect.style = key
+                // A style made for a length of its own starts with it (as on Android and desktop); the sliders change it after.
+                if let own = TransitionCatalog.extras.first(where: { $0.id == key }) {
+                    t.duration = min(max(own.defaultDuration, Constants.TRANSITION_MIN_SECONDS), maxDuration)
+                }
+            }
         }
         
         private func setMode(_ mode: EditingView.TransitionClip.TransitionMode) {

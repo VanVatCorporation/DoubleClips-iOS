@@ -61,7 +61,7 @@ enum TransitionTileRenderer {
         lock.lock()
         if let hit = cache[key] { lock.unlock(); return hit }
         lock.unlock()
-        guard let made = image(style: key, progress: 0.5) else { return nil }
+        guard let made = image(style: key, progress: CGFloat(TransitionStyleLoader.get(TransitionPlan.normalizedStyle(key))?.stillProgress ?? 0.5)) else { return nil }
         lock.lock(); cache[key] = made; lock.unlock()
         return made
     }
@@ -69,7 +69,7 @@ enum TransitionTileRenderer {
 
 struct TransitionPreviewTile: View {
     let styleKey: String
-    /// Loop the transition (the selected tile) instead of showing it halfway.
+    /// Loop the transition (the selected tile) instead of showing one frame of it.
     let animating: Bool
     
     var body: some View {
