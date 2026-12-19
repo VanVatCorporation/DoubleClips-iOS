@@ -106,24 +106,7 @@ enum EffectStyleLoader {
         lock.unlock()
         
         var errors: [String] = []
-        let fm = FileManager.default
-        var files: [URL] = []
-        if let root = Bundle.main.url(forResource: ClipAnimationStore.assetDir, withExtension: nil) {
-            let folder = root.appendingPathComponent(assetFolder, isDirectory: true)
-            let names = ((try? fm.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
-            files = names.filter { $0.hasSuffix(".json") }.map { folder.appendingPathComponent($0) }
-        }
-        // Files that Xcode flattened into the bundle root (added as a group, not a folder reference).
-        if files.isEmpty {
-            let all = Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: nil) ?? []
-            let byName = Dictionary(all.map { ($0.lastPathComponent, $0) }, uniquingKeysWith: { first, _ in first })
-            // An effect whose id is also a clip animation's ships without the hyphen (fade-in -> fadein.json): flattened, the
-            // bundle's "fade-in.json" is the in-animation of the same name, not this effect. So the hyphen-less name comes first.
-            for id in EffectStyleDefaults.json.keys.sorted() {
-                let plain = id.replacingOccurrences(of: "-", with: "") + ".json"
-                if let url = byName[plain] ?? byName[id + ".json"] { files.append(url) }
-            }
-        }
+        let files = ClipAnimationStore.bundledFiles(.effect, folder: assetFolder)
         var fromBundle: [String] = []
         for url in files {
             let label = "effects/\(url.lastPathComponent)"

@@ -176,6 +176,7 @@ final class SplitClipCommand: EditCommand {
     private let originalClipEffect: EditingView.EffectTemplate?
     private let originalSourceDuration: Float
     private let originalOutAnimation: EditingView.AnimationClip
+    private let originalTextAnimations: EditingView.TextAnimations
     private let originalAudioFadeOut: Float
     private let frameRate: Int
     private var wasSplit = false
@@ -197,6 +198,7 @@ final class SplitClipCommand: EditCommand {
         self.originalClipEffect = clip.clipEffect
         self.originalSourceDuration = clip.originalDuration
         self.originalOutAnimation = clip.outAnimation
+        self.originalTextAnimations = clip.textAnimations
         self.originalAudioFadeOut = clip.audioFadeOut
     }
 
@@ -221,6 +223,7 @@ final class SplitClipCommand: EditCommand {
         originalClip.clipEffect = originalClipEffect
         originalClip.originalDuration = originalSourceDuration
         originalClip.outAnimation = originalOutAnimation
+        originalClip.textAnimations = originalTextAnimations
         originalClip.audioFadeOut = originalAudioFadeOut
         wasSplit = false
         self.secondaryClip = nil

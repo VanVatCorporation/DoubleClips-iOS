@@ -113,7 +113,7 @@ enum EffectRenderer {
             var out = frame
             if !definition.animation.channels.isEmpty {
                 let look = definition.animation.evaluate(t).scaledDeviation(Float(a))
-                out = EditingView.ClipCompositor.looked(out, anim: look, canvas: canvas)
+                out = EditingView.ClipCompositor.looked(out, anim: look, canvas: canvas, opaque: true)
             }
             if !definition.filters.isEmpty {
                 out = applyFilters(definition, to: out, t: t, a: a, time: time, canvas: canvas)
@@ -361,7 +361,7 @@ enum EffectPreview {
     private static let canvas = CGRect(x: 0, y: 0, width: side, height: side)
     
     /// A picture with shapes, colour and fine detail, so every effect has something to show.
-    private static let testCard: CIImage = {
+    static let testCard: CIImage = {
         let s = side
         let sky = CIFilter(name: "CILinearGradient", parameters: [
             "inputPoint0": CIVector(x: 0, y: s), "inputPoint1": CIVector(x: s, y: 0),

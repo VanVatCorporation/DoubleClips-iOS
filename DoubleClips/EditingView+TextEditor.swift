@@ -128,7 +128,7 @@ extension EditingView {
                 EditingView.ClipEffectSection(clip: clip, commandManager: commandManager,
                                               playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                 
-                section("ANIMATION")
+                section("CLIP ANIMATION")
                 animationMenu("In", \.inAnimation, .in)
                 animationMenu("Out", \.outAnimation, .out)
                 Picker("Animate by", selection: Binding(get: { style.unitMode }, set: { setUnitMode($0) })) {
@@ -156,6 +156,8 @@ extension EditingView {
                 }
                 Text("Letters, words or lines enter and leave one after another using the In / Out animation. A background box stays still. Very long text (over \(Constants.TEXT_UNIT_MAX_COUNT) pieces) animates as a whole.")
                     .font(.system(size: 10)).foregroundColor(.white.opacity(0.45))
+                
+                EditingView.TextAnimationSection(clip: clip, commandManager: commandManager, onChanged: onChanged)
                 
                 Button {
                     mutate { $0 = TextStyle() }
@@ -304,7 +306,7 @@ extension EditingView {
         }
         
         private var currentBuiltIn: TextStylePreset? {
-            TextStyleCatalog.match(style, inAnimation: clip.inAnimation, outAnimation: clip.outAnimation)
+            TextStyleCatalog.match(style)
         }
         private var currentSaved: SavedTextStyle? {
             TextStyleCatalog.match(style, inAnimation: clip.inAnimation, outAnimation: clip.outAnimation, in: savedStyles)
@@ -319,13 +321,6 @@ extension EditingView {
             var s = style
             preset.merge(into: &s)
             clip.textStyle = s == TextStyle() ? nil : s
-            // Only animations that are installed are put on the clip; none = leave the clip's own.
-            if let id = preset.inAnimationId, ClipAnimationLoader.get(id, direction: .in) != nil {
-                clip.inAnimation = EditingView.AnimationClip(type: id, duration: Constants.TEXT_UNIT_DEFAULT_WINDOW_SECONDS)
-            }
-            if let id = preset.outAnimationId, ClipAnimationLoader.get(id, direction: .out) != nil {
-                clip.outAnimation = EditingView.AnimationClip(type: id, duration: Constants.TEXT_UNIT_DEFAULT_WINDOW_SECONDS)
-            }
             commitNow()
         }
         
@@ -370,10 +365,10 @@ extension EditingView {
                                    _ direction: ClipAnimation.Direction) -> some View {
             let _ = ClipAnimationStore.loadAll()
             let current = clip[keyPath: kp].type
-            let installed = ClipAnimationLoader.list(direction)
+            let installed = ClipAnimationLoader.listForClips(direction)
             let isNone = current.isEmpty || current == "none"
             let currentName = isNone ? "None"
-                : (installed.first(where: { $0.id == current })?.name ?? "\(current) (not installed)")
+                : (ClipAnimationLoader.get(current, direction: direction)?.name ?? "\(current) (not installed)")
             
             HStack {
                 Text("\(label) animation").font(.system(size: 12)).foregroundColor(.white.opacity(0.8))

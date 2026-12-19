@@ -28,8 +28,18 @@ struct PackageTextAnimation: Identifiable, Hashable {
     let stagger: Float
     /// forward | reverse | centerOut | random
     let order: String
+    /// The movement of its In, its Out and its Loop, or nil when it has none.
     let inId: String?
     let outId: String?
+    let loopId: String?
+    
+    /// The animation it plays in a direction, or nil.
+    func part(_ d: ClipAnimation.Direction) -> ClipAnimation? {
+        ClipAnimationLoader.get(d == .in ? inId : d == .out ? outId : loopId, direction: d)
+    }
+    
+    /// It says nothing about colours: picking it changes how the text moves and leaves the clip's own look.
+    var motionOnly: Bool { colorHex == nil && outlineColorHex == nil && outlineWidth < 0 }
 }
 
 struct SharedPackageInfo: Identifiable, Hashable {
@@ -71,13 +81,45 @@ enum SharedPackage {
 
     static func textAnimations() -> [PackageTextAnimation] {
         lock.lock(); defer { lock.unlock() }
-        return texts.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return texts.values.filter { !$0.id.hasPrefix("~") }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    /// The text animation the package editor is previewing (no file can have this id, and `textAnimations` leaves it out).
+    static let draftTextID = "~draft-text"
+    static func putDraft(_ t: PackageTextAnimation) { lock.lock(); texts[draftTextID] = t; lock.unlock() }
+    
+    /// The ones that have an In, an Out or a Loop: what that picker of a text clip offers.
+    static func textAnimations(_ direction: ClipAnimation.Direction) -> [PackageTextAnimation] {
+        textAnimations().filter { $0.part(direction) != nil }
+    }
+    
     static func textAnimation(_ id: String?) -> PackageTextAnimation? {
         guard let id else { return nil }
         lock.lock(); defer { lock.unlock() }
         return texts[id]
+    }
+
+    // MARK: The bundled text animations (animations/text/*.json: an item of "textAnimations" as a file of its own, with "schema")
+
+    /// The in / out animations they name must be registered already. Returns one message per bad file.
+    static func loadBuiltInTexts() -> [String] {
+        var errors: [String] = []
+        for url in ClipAnimationStore.bundledFiles(.text, folder: "text") {
+            let label = "text/\(url.lastPathComponent)"
+            do {
+                var top = try ClipAnimationLoader.parseObject(try String(contentsOf: url, encoding: .utf8))
+                let schema = try ClipAnimationLoader.reqNumber(top, "schema", "$")
+                guard schema == Double(supportedSchema) else { throw ClipAnimationFormatError("$.schema: this app reads schema \(supportedSchema)") }
+                top["schema"] = nil
+                let t = try parseText(top, "$", [:])
+                lock.lock(); if texts[t.id] == nil { texts[t.id] = t }; lock.unlock()
+            } catch let error as ClipAnimationFormatError {
+                errors.append("\(label): \(error.message)")
+            } catch {
+                errors.append("\(label): can't read file: \(error.localizedDescription)")
+            }
+        }
+        return errors
     }
 
     // MARK: Install / load / list / remove
@@ -291,7 +333,7 @@ enum SharedPackage {
 
     static func parseText(_ m: [String: Any], _ path: String, _ mine: [String: ClipAnimation]) throws -> PackageTextAnimation {
         let L = ClipAnimationLoader.self
-        try L.allowKeys(m, path, ["id", "name", "author", "look", "unit", "stagger", "order", "in", "out"])
+        try L.allowKeys(m, path, ["id", "name", "author", "look", "unit", "stagger", "order", "in", "out", "loop"])
         let id = try L.reqString(m, "id", path, 64)
         guard L.isValidID(id) else { throw ClipAnimationFormatError("\(path).id: use a-z, 0-9, '-' and '_' (1 to 64 characters)") }
         let name = try L.reqString(m, "name", path, 64).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -321,7 +363,8 @@ enum SharedPackage {
         guard orders.contains(order) else { throw ClipAnimationFormatError("\(path).order: forward, reverse, centerOut or random") }
         return PackageTextAnimation(id: id, name: name, author: author, colorHex: color, outlineColorHex: outlineColor,
                                     outlineWidth: outlineWidth, unit: unit, stagger: Float(stagger), order: order,
-                                    inId: try animationRef(m, "in", .in, path, mine), outId: try animationRef(m, "out", .out, path, mine))
+                                    inId: try animationRef(m, "in", .in, path, mine), outId: try animationRef(m, "out", .out, path, mine),
+                                    loopId: try animationRef(m, "loop", .loop, path, mine))
     }
 
     // MARK: Registering

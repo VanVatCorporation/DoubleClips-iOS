@@ -10,7 +10,7 @@ import Foundation
 //     "schema": 1,
 //     "id": "unfold",                 // [a-z0-9_-]{1,64}, not "none"; what Clip.inAnimation.type stores
 //     "name": "Unfold",               // optional, shown in pickers
-//     "direction": "in",              // "in" | "out"
+//     "direction": "in",              // "in" | "out" | "loop" (one period of a text loop; its duration is the period)
 //     "defaultDuration": 1.5,         // optional, seconds, (0, 30]; default 0.5
 //     "referenceFrames": 45,          // only needed by "frames" knots below
 //     "channels": {                   // OR "mirrorOf": "<id of an already-registered animation>"
@@ -71,9 +71,9 @@ enum ClipAnimationLoader {
     }
     
     /// Puts the animation the package editor is previewing in its direction's draft slot and returns the slot's id
-    /// ("~draft-in" / "~draft-out": no file can have these ids, and `list` leaves them out).
+    /// ("~draft-in" / "~draft-out" / "~draft-loop": no file can have these ids, and `list` leaves them out).
     static func putDraft(_ animation: ClipAnimation) -> String {
-        let slot = animation.direction == .in ? "~draft-in" : "~draft-out"
+        let slot = "~draft-\(animation.direction.rawValue)"
         lock.lock(); registry[slot] = animation; lock.unlock()
         return slot
     }
@@ -82,6 +82,11 @@ enum ClipAnimationLoader {
     static func list(_ direction: ClipAnimation.Direction) -> [ClipAnimation] {
         lock.lock(); defer { lock.unlock() }
         return registry.filter { $0.value.direction == direction && !$0.key.hasPrefix("~") }.values.sorted { $0.id < $1.id }
+    }
+    
+    /// The animations a clip's own In / Out picker offers: "text-..." ones are small moves for single letters, used by text animations.
+    static func listForClips(_ direction: ClipAnimation.Direction) -> [ClipAnimation] {
+        list(direction).filter { !$0.id.hasPrefix("text-") }
     }
     
     static func isBuiltIn(_ id: String?) -> Bool {
@@ -167,7 +172,7 @@ enum ClipAnimationLoader {
         
         let dirString = try reqString(top, "direction", "$", 8)
         guard let direction = ClipAnimation.Direction(rawValue: dirString) else {
-            throw ClipAnimationFormatError("$.direction: must be \"in\" or \"out\"")
+            throw ClipAnimationFormatError("$.direction: must be \"in\", \"out\" or \"loop\"")
         }
         if let expected = expectedDirection, direction != expected {
             throw ClipAnimationFormatError("$.direction: this file is in the \"\(expected.rawValue)\" folder but declares direction \"\(direction.rawValue)\"")

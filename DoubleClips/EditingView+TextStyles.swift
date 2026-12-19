@@ -9,8 +9,7 @@ import UniformTypeIdentifiers
 //   - A style is a PRESET: picking one COPIES its values into the clip, so a project never depends on a
 //     style still being installed. Nothing in the clip records where the values came from; the panel
 //     shows the preset's name while the clip's values still match it and "Custom" once they don't.
-//   - Built-in presets set colour, outline and the per-unit animation (and put their In / Out
-//     animations on the clip); bold / italic / alignment / spacing / shadow / box stay as they are.
+//   - Built-in presets set colour and outline; bold / italic / alignment / spacing / shadow / box and how the text moves stay.
 //   - "My styles" are saved from the clip's whole look (everything in TextStyle plus its In / Out
 //     animations) in the app's own storage, so they are available in every project. Deleting one never
 //     changes a project.
@@ -30,22 +29,16 @@ struct TextStylePreset: Identifiable {
     var colorHex: String
     var outlineWidth: Float
     var outlineColorHex: String
-    var unitMode: String = "none"
-    var stagger: Float = 0.6
-    var order: String = "forward"
-    var inAnimationId: String? = nil
-    var outAnimationId: String? = nil
-    
-    var animatesPerUnit: Bool { unitMode != "none" }
+    /// A text animation with no look of its own: picking it keeps the clip's colours.
+    var motionOnly = false
     
     /// Copies the preset's values over a style (everything else in the style is left alone).
     func merge(into style: inout EditingView.TextStyle) {
-        style.colorHex = colorHex
-        style.outlineWidth = outlineWidth
-        style.outlineColorHex = outlineColorHex
-        style.unitMode = unitMode
-        style.stagger = stagger
-        style.order = order
+        if !motionOnly {
+            style.colorHex = colorHex
+            style.outlineWidth = outlineWidth
+            style.outlineColorHex = outlineColorHex
+        }
     }
     
     /// What the style would look like as a tile / on a clip with otherwise default settings.
@@ -58,16 +51,15 @@ struct TextStylePreset: Identifiable {
 
 enum TextStyleCatalog {
     
-    /// Android's TextStyle.builtIns(): five plain looks, then six that animate per character / word / line.
-    /// The presets that ship with the app, then the text animations that came in installed packages.
-    static var builtIns: [TextStylePreset] { baseBuiltIns + SharedPackage.textAnimations().map(preset(from:)) }
+    /// The looks that ship with the app, then the looks of text animations from installed packages that have one. How a text MOVES
+    /// is not part of a look: that is its text animations (EditingView+TextAnimations.swift).
+    static var builtIns: [TextStylePreset] { baseBuiltIns + SharedPackage.textAnimations().filter { !$0.motionOnly }.map(preset(from:)) }
     
     static func preset(from t: PackageTextAnimation) -> TextStylePreset {
         var p = TextStylePreset(id: t.id, name: t.name, author: t.author ?? "", colorHex: (t.colorHex ?? "#FFFFFF").uppercased(),
                                 outlineWidth: t.outlineWidth >= 0 ? t.outlineWidth : 0,
                                 outlineColorHex: (t.outlineColorHex ?? "#000000").uppercased())
-        p.unitMode = t.unit; p.stagger = t.stagger; p.order = t.order
-        p.inAnimationId = t.inId; p.outAnimationId = t.outId
+        p.motionOnly = t.motionOnly
         return p
     }
     
@@ -76,47 +68,22 @@ enum TextStyleCatalog {
             TextStylePreset(id: id, name: name, author: Constants.TEXT_STYLE_BUILTIN_AUTHOR,
                             colorHex: color, outlineWidth: outline, outlineColorHex: outlineColor)
         }
-        func animated(_ id: String, _ name: String, _ color: String, _ outline: Float, _ outlineColor: String,
-                      mode: String, stagger: Float, order: String, in inId: String?, out outId: String?) -> TextStylePreset {
-            var p = plain(id, name, color, outline, outlineColor)
-            p.unitMode = mode; p.stagger = stagger; p.order = order
-            p.inAnimationId = inId; p.outAnimationId = outId
-            return p
-        }
         return [
             plain("classic", "Classic", "#FFFFFF", 0, "#000000"),
             plain("bold-outline", "Bold Outline", "#FFFFFF", 4, "#000000"),
             plain("caption-yellow", "Caption Yellow", "#FFD60A", 3, "#000000"),
             plain("neon-pink", "Neon Pink", "#FF4FD8", 3, "#6A0057"),
-            plain("sticker", "Sticker", "#111111", 6, "#FFFFFF"),
-            animated("pop-letters", "Pop Letters", "#FFFFFF", 3, "#000000", mode: "character", stagger: 0.7,
-                     order: "forward", in: "pop-in", out: "fade-out"),
-            animated("typewriter", "Typewriter", "#E8F5E9", 2, "#1B5E20", mode: "character", stagger: 0.9,
-                     order: "forward", in: "fade-in", out: nil),
-            animated("drop-words", "Drop Words", "#FFD60A", 3, "#000000", mode: "word", stagger: 0.6,
-                     order: "forward", in: "drop-in", out: "rise-out"),
-            animated("rise-lines", "Rise Lines", "#FFFFFF", 0, "#000000", mode: "line", stagger: 0.6,
-                     order: "forward", in: "rise-in", out: "fade-out"),
-            animated("spin-letters", "Spin Letters", "#FF4FD8", 3, "#6A0057", mode: "character", stagger: 0.6,
-                     order: "centerOut", in: "spin-in", out: "fade-out"),
-            animated("shuffle", "Shuffle", "#7CE0FF", 3, "#00334D", mode: "character", stagger: 0.8,
-                     order: "random", in: "tilt-in", out: "fade-out")
+            plain("sticker", "Sticker", "#111111", 6, "#FFFFFF")
         ]
     }()
     
     private static func same(_ a: Float, _ b: Float) -> Bool { abs(a - b) < 0.001 }
     
     /// The built-in the clip still matches, or nil ("Custom").
-    static func match(_ style: EditingView.TextStyle, inAnimation: EditingView.AnimationClip,
-                      outAnimation: EditingView.AnimationClip) -> TextStylePreset? {
-        builtIns.first { p in
-            style.colorHex.uppercased() == p.colorHex
-                && same(style.outlineWidth, p.outlineWidth)
-                && style.outlineColorHex.uppercased() == p.outlineColorHex
-                && style.unitMode == p.unitMode
-                && (!p.animatesPerUnit || (same(style.stagger, p.stagger) && style.order == p.order))
-                && (p.inAnimationId == nil || inAnimation.type == p.inAnimationId)
-                && (p.outAnimationId == nil || outAnimation.type == p.outAnimationId)
+    static func match(_ style: EditingView.TextStyle) -> TextStylePreset? {
+        builtIns.first {
+            style.colorHex.uppercased() == $0.colorHex && same(style.outlineWidth, $0.outlineWidth)
+                && style.outlineColorHex.uppercased() == $0.outlineColorHex
         }
     }
     
@@ -221,7 +188,7 @@ struct TextStyleBrowser: View {
                             Button { onPickBuiltIn(preset); dismiss() } label: {
                                 StyleTile(image: TextStyleCatalog.tileImage(key: preset.id, style: preset.tileStyle),
                                           title: preset.name, subtitle: preset.author,
-                                          animated: preset.animatesPerUnit, selected: selectedID == preset.id)
+                                          animated: false, selected: selectedID == preset.id)
                             }
                             .buttonStyle(.plain)
                         }

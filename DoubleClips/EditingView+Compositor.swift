@@ -48,6 +48,8 @@ extension EditingView {
         /// clip's timeline duration, which decides how the two windows fit inside the clip.
         var inAnimation = AnimationClip()
         var outAnimation = AnimationClip()
+        /// A text clip's own In / Out / Loop (TextMotion.swift).
+        var textAnimations = TextAnimations()
         var duration: Float = 0
         /// When set, the out animation plays over this stretch instead of ending with the clip. The outgoing
         /// side of a transition gets the transition's own window (CapCut's "combine out animation with the
@@ -322,8 +324,9 @@ extension EditingView {
             switch layer.kind {
             case .text(let spec):
                 // Per-character / word / line animation, while an In / Out window is open.
-                if spec.style.animatesPerUnit,
-                   let units = renderTextUnits(layer, spec: spec, props: props, canvas: canvas, time: time) {
+                let motion = TextMotion.of(layer, at: time)
+                if motion.map({ $0.unitMode != nil }) ?? spec.style.animatesPerUnit,
+                   let units = renderTextUnits(layer, spec: spec, motion: motion, props: props, canvas: canvas, time: time) {
                     return units
                 }
                 guard let rendered = TextRenderer.render(spec) else { return nil }
@@ -334,7 +337,8 @@ extension EditingView {
                 let origin = CGPoint(x: (canvas.width - rendered.size.width) / 2,
                                      y: (canvas.height - rendered.size.height) / 2)
                 return place(rendered.image, layer: box, props: props, canvas: canvas, stretchToFull: false,
-                             anim: Self.animationFrame(layer, at: time).merged(with: extraAnim), origin: origin, masks: masks)
+                             anim: Self.animationFrame(layer, at: time).merged(with: motion?.whole).merged(with: extraAnim),
+                             origin: origin, masks: masks)
                 
             case .video(let trackID, let preferredTransform):
                 guard let buffer = request?.sourceFrame(byTrackID: trackID) else { return nil }
@@ -409,12 +413,16 @@ extension EditingView {
         // centre on top of the clip's (keyframed) position / scale / rotation / pivot, which move the
         // whole block. Returns nil when the whole-block path should draw: no In / Out window is open
         // (every unit would be neutral anyway) or the text can't be split.
+        // The clip's own text animation (`motion`) comes first: split its way, while the clip's In / Out animation, if one plays too,
+        // moves the whole block.
         
-        private func renderTextUnits(_ layer: RenderLayer, spec: TextSpec, props: VideoProperties,
+        private func renderTextUnits(_ layer: RenderLayer, spec blockSpec: TextSpec, motion: TextMotion?, props: VideoProperties,
                                      canvas: CGSize, time t: Float) -> CIImage? {
             let inDef = ClipAnimationLoader.get(layer.inAnimation.type, direction: .in)
             let outDef = ClipAnimationLoader.get(layer.outAnimation.type, direction: .out)
-            if inDef == nil && outDef == nil { return nil }
+            if motion == nil && inDef == nil && outDef == nil { return nil }
+            var spec = blockSpec
+            if let motion, let mode = motion.unitMode { spec.style.unitMode = mode; spec.style.order = motion.order }
             let inRaw: Float = inDef != nil ? layer.inAnimation.duration : 0
             let outRaw: Float = outDef != nil ? layer.outAnimation.duration : 0
             let inDur: Float = inDef != nil ? ClipAnimation.fitDuration(inRaw, other: outRaw, clip: layer.duration) : 0
@@ -423,21 +431,23 @@ extension EditingView {
             let local = t - layer.startTime
             let inOpen = inDef != nil && inDur > 0 && local >= 0 && local < inDur
             let outOpen = outDef != nil && outDur > 0 && t >= clipEnd - outDur
-            guard inOpen || outOpen else { return nil }
+            guard motion != nil || inOpen || outOpen else { return nil }
             guard let set = TextUnitRenderer.render(spec), !set.units.isEmpty else { return nil }
             
             let n = set.units.count
             let stagger = min(max(spec.style.stagger, 0), 0.95)
             let ranks = TextUnitRenderer.ranks(count: n, order: spec.style.order, seedText: spec.text)
             
-            // The block's transform: the same quantities place() reads, without the clip-level animation.
+            // The block's transform: the same quantities place() reads, without the clip-level animation (it is on the units, or, under a
+            // text animation, on the block).
+            let block = motion != nil ? Self.animationFrame(layer, at: t) : ClipAnimationFrame.neutral
             let tw = set.blockSize.width, th = set.blockSize.height
-            let scaleX = CGFloat(props.valueScaleX), scaleY = CGFloat(props.valueScaleY)
+            let scaleX = CGFloat(props.valueScaleX * block.scale), scaleY = CGFloat(props.valueScaleY * block.scale)
             let pivotX = CGFloat(props.valuePivotX), pivotY = CGFloat(props.valuePivotY)
             let originX = (canvas.width - tw) / 2, originY = (canvas.height - th) / 2
-            let pivotCanvasX = CGFloat(props.valuePosX) + originX + pivotX * tw
-            let pivotCanvasY = CGFloat(props.valuePosY) + originY + pivotY * th
-            let blockRot = CGFloat(props.value(.rotInRadians))
+            let pivotCanvasX = CGFloat(props.valuePosX) + CGFloat(block.offsetX) * canvas.width + originX + pivotX * tw
+            let pivotCanvasY = CGFloat(props.valuePosY) + CGFloat(block.offsetY) * canvas.height + originY + pivotY * th
+            let blockRot = CGFloat(props.value(.rotInRadians)) + CGFloat(block.rotationDegrees) * .pi / 180
             let cosB = cos(blockRot), sinB = sin(blockRot)
             
             // The background box stays still under the units.
@@ -447,13 +457,15 @@ extension EditingView {
                 boxLayer.width = tw
                 boxLayer.height = th
                 result = place(box, layer: boxLayer, props: props, canvas: canvas, stretchToFull: false,
-                               anim: .neutral, origin: CGPoint(x: originX, y: originY))
+                               anim: block, origin: CGPoint(x: originX, y: originY))
             }
             
             for (i, unit) in set.units.enumerated() {
                 let frac: Float = n > 1 ? Float(ranks[i]) / Float(n - 1) : 0
                 var anim = ClipAnimationFrame.neutral
-                if inOpen, let inDef {
+                if let motion {
+                    anim = motion.unit(frac)
+                } else if inOpen, let inDef {
                     let delay = stagger * inDur * frac
                     let length = max(inDur * (1 - stagger), 0.001)
                     let e = local - delay
@@ -469,7 +481,8 @@ extension EditingView {
                     // else not started: neutral
                 }
                 
-                anim = anim.scaledDeviation(Self.animStrength(layer, in: inOpen, at: t))
+                if motion == nil { anim = anim.scaledDeviation(Self.animStrength(layer, in: inOpen, at: t)) }
+                let look = block.merged(with: anim)     // colours and light of both; the moves are applied apart
                 
                 // Unit centre on the canvas (y down): block-relative, scaled and turned about the pivot.
                 let dx = (unit.rect.midX - pivotX * tw) * scaleX
@@ -477,10 +490,13 @@ extension EditingView {
                 let cx = pivotCanvasX + dx * cosB - dy * sinB + CGFloat(anim.offsetX) * canvas.width
                 let cy = pivotCanvasY + dx * sinB + dy * cosB + CGFloat(anim.offsetY) * canvas.height
                 let rotation = blockRot + CGFloat(anim.rotationDegrees) * .pi / 180
-                let sx = scaleX * CGFloat(anim.scale), sy = scaleY * CGFloat(anim.scale)
-                guard sx > 0, sy > 0 else { continue }
+                // A letter has no shape pass; a 3D turn or a stretch narrows it instead (Android / desktop do the same).
+                let narrowX = cos(CGFloat(anim.value(.turnY)) * .pi / 180) * CGFloat(anim.value(.stretchX))
+                let narrowY = cos(CGFloat(anim.value(.turnX)) * .pi / 180) * CGFloat(anim.value(.stretchY))
+                let sx = scaleX * CGFloat(anim.scale) * narrowX, sy = scaleY * CGFloat(anim.scale) * narrowY
+                guard abs(sx) > 0.001, abs(sy) > 0.001 else { continue }
                 
-                var image = Self.colorAdjusted(unit.image, props, anim: anim)
+                var image = Self.colorAdjusted(unit.image, props, anim: look)
                 if anim.hasWarp { image = Self.warped(image, anim: anim) }
                 // Blur isn't applied per unit (Android doesn't either).
                 let w = unit.rect.width, h = unit.rect.height

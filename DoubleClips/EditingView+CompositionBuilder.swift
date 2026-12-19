@@ -89,6 +89,7 @@ extension EditingView {
                                     width: CGFloat(clip.width), height: CGFloat(clip.height),
                                     baseProperties: clip.videoProperties, keyframes: clip.keyframes,
                                     inAnimation: clip.inAnimation, outAnimation: clip.outAnimation,
+                                    textAnimations: clip.textAnimations,
                                     duration: clip.duration, masks: clip.masks, blendMode: clip.blendMode,
                                     chromaKeys: clip.chromaKeys, removeBackground: clip.removeBackground,
                                     cutoutEdge: CutoutEdge(feather: clip.removeBackgroundFeather, shift: clip.removeBackgroundShift,

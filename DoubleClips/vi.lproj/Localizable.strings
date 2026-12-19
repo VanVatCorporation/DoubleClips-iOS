@@ -1197,3 +1197,11 @@
 "Add an item to see it here." = "Thêm một mục để xem ở đây.";
 "Your text here" = "Chữ của bạn ở đây";
 "Pause" = "Tạm dừng";
+"TEXT ANIMATIONS" = "HOẠT ẢNH VĂN BẢN";
+"CLIP ANIMATION" = "HOẠT ẢNH CLIP";
+"Loop" = "Lặp";
+"One round" = "Một vòng";
+"Strength" = "Cường độ";
+"Text in animation" = "Hoạt ảnh vào của văn bản";
+"Text out animation" = "Hoạt ảnh ra của văn bản";
+"Text loop animation" = "Hoạt ảnh lặp của văn bản";

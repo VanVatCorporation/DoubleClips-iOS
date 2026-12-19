@@ -3,52 +3,10 @@ import SwiftUI
 // MARK: - In / Out animation: tile picker + strength
 //
 // The same grid picker as the clip effect (EditingView+ClipEffect.swift): None + every installed animation of the direction as a
-// tile that plays it on a sample card. Below it the animation's duration and its strength (0 ... 2x, 1 = as designed) with a keyframe
+// tile that plays it on a picture filling the tile (StyleLoopTile). Below it the animation's duration and its strength (0 ... 2x, 1 = as designed) with a keyframe
 // diamond (the "animInStrength" / "animOutStrength" channels; not animated, the slider edits `AnimationClip.strength`).
 
 extension EditingView {
-    
-    /// A sample card driven by an animation's own channels (move, scale, rotate, fade, saturation, brightness, contrast, exposure).
-    /// Blur, warp and edge channels are not drawn: those tiles show their motion only.
-    struct AnimationTilePreview: View {
-        let animation: ClipAnimation?
-        /// Fixed start so tiles don't all begin on the same frame of their loop.
-        @State private var origin = Date()
-        private let loop = 2.4
-        
-        var body: some View {
-            TimelineView(.animation(minimumInterval: 1 / 24)) { context in
-                let t = context.date.timeIntervalSince(origin).truncatingRemainder(dividingBy: loop) / loop
-                // Runs for the first 75% of the loop, then the card rests.
-                let p = Float(min(t / 0.75, 1))
-                let f = animation?.evaluate(p) ?? .neutral
-                GeometryReader { geo in
-                    let side = geo.size.width
-                    ZStack {
-                        Color(hex: "#26262B")
-                        card(side: side)
-                            .scaleEffect(CGFloat(max(f.scale, 0.001)))
-                            .rotationEffect(.degrees(Double(f.rotationDegrees)))
-                            .offset(x: CGFloat(f.offsetX) * side, y: CGFloat(f.offsetY) * side)
-                            .opacity(Double(min(max(f.opacity, 0), 1)))
-                            .saturation(Double(f.saturation))
-                            .contrast(Double(f.contrast))
-                            .brightness(Double(f.brightness) * 0.1 + Double(f.exposure - 1) * 0.25)
-                    }
-                    .frame(width: side, height: side)
-                }
-            }
-        }
-        
-        private func card(side: CGFloat) -> some View {
-            ZStack(alignment: .topTrailing) {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(LinearGradient(colors: [Color(hex: "#F2733F"), Color(hex: "#4A6FE8")], startPoint: .top, endPoint: .bottom))
-                Circle().fill(Color(hex: "#FFF096")).frame(width: side * 0.12, height: side * 0.12).padding(side * 0.05)
-            }
-            .frame(width: side * 0.5, height: side * 0.5)
-        }
-    }
     
     struct AnimationPickerSheet: View {
         let direction: ClipAnimation.Direction
@@ -75,7 +33,7 @@ extension EditingView {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 12) {
                         tile(title: L("None"), selected: current.isEmpty || current == "none", animation: nil) { onPick("none"); dismiss() }
-                        ForEach(ClipAnimationLoader.list(direction), id: \.id) { animation in
+                        ForEach(ClipAnimationLoader.listForClips(direction), id: \.id) { animation in
                             tile(title: animation.name, selected: current == animation.id, animation: animation) {
                                 onPick(animation.id); dismiss()
                             }
@@ -91,7 +49,7 @@ extension EditingView {
         private func tile(title: String, selected: Bool, animation: ClipAnimation?, action: @escaping () -> Void) -> some View {
             Button(action: action) {
                 VStack(alignment: .leading, spacing: 4) {
-                    AnimationTilePreview(animation: animation)
+                    StyleLoopTile(kind: .animation, id: animation?.id ?? "none")
                         .aspectRatio(1, contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .overlay(
@@ -169,7 +127,7 @@ extension EditingView {
         
         private var currentName: String {
             if isNone { return "None" }
-            return ClipAnimationLoader.list(direction).first(where: { $0.id == animation.type })?.name
+            return ClipAnimationLoader.get(animation.type, direction: direction)?.name
                 ?? "\(animation.type) (not installed)"
         }
         
