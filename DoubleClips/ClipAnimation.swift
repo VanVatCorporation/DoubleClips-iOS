@@ -45,6 +45,8 @@ final class ClipAnimation {
         case beamAngle, beamWidth, revealWipe, revealOpen, revealCircle, revealRect
         case revealDiamond, revealBlinds, revealClock, revealNoise, revealTiles, revealAngle
         case revealSoftness, revealCount
+        case panX, panY, panScale, panTurn, spinBlur, bulge
+        case ripple, sliceStagger, revealStar, revealHeart, revealDots
         
         /// The shape channels: (json name, neutral, min, max, says HOW a shape looks rather than how much).
         private static let shapeTable: [Channel: (json: String, neutral: Double, min: Double, max: Double, modifier: Bool)] = [
@@ -92,6 +94,18 @@ final class ClipAnimation {
             .revealAngle: ("reveal.angle", 0, -360, 360, true),
             .revealSoftness: ("reveal.softness", 0.02, 0.002, 1, true),
             .revealCount: ("reveal.count", 8, 1, 80, true),
+            // A camera inside the picture's own box, which repeats mirrored past its edges (fractions of the box, zoom, degrees).
+            .panX: ("pan.x", 0, -8, 8, false),
+            .panY: ("pan.y", 0, -8, 8, false),
+            .panScale: ("pan.scale", 1, 0.1, 10, false),
+            .panTurn: ("pan.turn", 0, -1440, 1440, false),
+            .spinBlur: ("spinBlur", 0, 0, 180, false),
+            .bulge: ("bulge", 0, -1, 1, false),
+            .ripple: ("ripple", 0, -0.2, 0.2, false),
+            .sliceStagger: ("slice.stagger", 0, -4, 4, true),
+            .revealStar: ("reveal.star", 1, 0, 1, false),
+            .revealHeart: ("reveal.heart", 1, 0, 1, false),
+            .revealDots: ("reveal.dots", 1, 0, 1, false),
         ]
         /// Strength leaves these alone: an angle or a count is not an amount.
         var isModifier: Bool { Self.shapeTable[self]?.modifier ?? false }

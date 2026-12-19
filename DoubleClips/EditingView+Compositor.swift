@@ -238,8 +238,8 @@ extension EditingView {
                     // The clip that is more on screen sets the blend mode of the transition's picture.
                     let transitionMode = progress < 0.5 ? outgoing.blendMode : transition.to.blendMode
                     
-                    if let style = TransitionStyleLoader.get(transition.style), let mask = style.mask {
-                        // Data-driven style in mode "mask": both clips for the whole window, B revealed through the mask.
+                    if let style = TransitionStyleLoader.get(transition.style), style.mask != nil {
+                        // Data-driven style in mode "mask" / "crop": both clips for the whole window, seen through the mask.
                         let a = render(outgoing, request: request, canvas: canvas, time: time,
                                        stretchToFull: stretchToFull,
                                        extraAnim: style.from.channels.isEmpty ? nil : style.from.evaluate(Float(progress)))
@@ -248,20 +248,19 @@ extension EditingView {
                                        extraAnim: style.to.channels.isEmpty ? nil : style.to.evaluate(Float(progress)))
                         if a != nil || b != nil {
                             let clear = CIImage(color: .clear).cropped(to: canvasRect)
-                            let picture = EditingView.ClipCompositor.masked(b ?? clear, over: a ?? clear,
-                                                                            mask: EditingView.ClipCompositor.transitionMask(mask, progress: CGFloat(progress), canvas: canvasRect))
+                            let picture = EditingView.ClipCompositor.maskBlend(a ?? clear, b ?? clear, style: style, progress: CGFloat(progress), canvas: canvasRect)
                             put(picture, mode: transitionMode)
                         }
                     } else if let style = TransitionStyleLoader.get(transition.style), style.layers {
                         // Data-driven style in mode "layers" (slides, cross fades): BOTH clips are drawn for the whole
-                        // window, B over A, each with its side's channels merged into its own animation frame.
+                        // window, B over A (or A over B, when the style says so), each with its side's channels merged into its own animation frame.
                         let a = render(outgoing, request: request, canvas: canvas, time: time,
                                        stretchToFull: stretchToFull,
                                        extraAnim: style.from.evaluate(Float(progress)))
                         let b = render(transition.to, request: request, canvas: canvas, time: time,
                                        stretchToFull: stretchToFull,
                                        extraAnim: style.to.evaluate(Float(progress)))
-                        let picture: CIImage? = (a != nil && b != nil) ? b!.composited(over: a!) : (b ?? a)
+                        let picture: CIImage? = (a != nil && b != nil) ? (style.fromOnTop ? a!.composited(over: b!) : b!.composited(over: a!)) : (b ?? a)
                         if let picture { put(picture, mode: transitionMode) }
                     } else if let style = TransitionStyleLoader.get(transition.style) {
                         // Data-driven style (animations/transitions/*.json): ONE of the two clips is drawn,

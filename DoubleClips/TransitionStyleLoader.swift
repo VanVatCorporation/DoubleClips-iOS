@@ -17,6 +17,7 @@ import Foundation
 //                                      //   "crop" draws ONE picture through a mask shape, A before `cut` and B after, the rest black (circle / rect crop);
 //                                      //   "mask" draws both and reveals B through a mask: "mask": { "shape": "wipe", "reveal": curve, ... }
 //                                      //   (shapes and parameters in EditingView+TransitionMask.swift); `from` / `to` are then optional
+//     "top": "from",                   // optional, mode "layers" only: which picture lies on top, "to" (default) or "from"
 //     "referenceFrames": 100,          // only needed by "frames" knots
 //     "from": { "channels": { ... } }, // the look of A, curves over the WHOLE window (p = 0 ... 1); A is drawn for p < cut
 //     "to":   { "channels": { ... } }  // the look of B, same p; B is drawn for p >= cut
@@ -42,13 +43,19 @@ final class TransitionStyle {
     let to: ClipAnimation
     /// true = mode "layers": A and B are both drawn for the whole window (B over A) instead of switching at `cut`.
     let layers: Bool
+    /// mode "layers": A lies over B (A leaves and uncovers B) instead of B over A.
+    let fromOnTop: Bool
     /// mode "mask": the shape that reveals B over A.
     let mask: EffectFilter?
     /// mode "crop": the mask's shape is the window onto the picture (A before `cut`, B after), the rest is black.
     let crop: Bool
     
+    /// Where a picker's still picture is taken: a hard cut just before it (at the cut it is often all black or white),
+    /// else with both pictures showing. Same rule as Android and desktop.
+    var stillProgress: Double { layers ? 0.4 : (mask == nil || crop ? cut * 0.72 : 0.5) }
+    
     init(id: String, name: String, defaultDuration: Float, cut: Double, from: ClipAnimation, to: ClipAnimation,
-         layers: Bool = false, mask: EffectFilter? = nil, crop: Bool = false) {
+         layers: Bool = false, mask: EffectFilter? = nil, crop: Bool = false, fromOnTop: Bool = false) {
         self.id = id
         self.name = name
         self.defaultDuration = defaultDuration
@@ -56,6 +63,7 @@ final class TransitionStyle {
         self.from = from
         self.to = to
         self.layers = layers
+        self.fromOnTop = fromOnTop
         self.mask = mask
         self.crop = crop
     }
@@ -144,7 +152,7 @@ enum TransitionStyleLoader {
     // MARK: Parse + validate
     
     private static let topKeys: Set<String> = [
-        "schema", "id", "name", "description", "author", "defaultDuration", "cut", "mode", "referenceFrames", "from", "to", "mask"
+        "schema", "id", "name", "description", "author", "defaultDuration", "cut", "mode", "referenceFrames", "from", "to", "mask", "top"
     ]
     
     static func parse(_ json: String, source: String) throws -> TransitionStyle {
@@ -202,6 +210,13 @@ enum TransitionStyleLoader {
             cropMode = mode == "crop"
             maskMode = mode == "mask" || mode == "crop"
         }
+        var fromOnTop = false
+        if top["top"] != nil {
+            let side = try L.reqString(top, "top", "$", 16)
+            guard layers else { throw ClipAnimationFormatError("$.top: only allowed with \"mode\": \"layers\"") }
+            guard side == "from" || side == "to" else { throw ClipAnimationFormatError("$.top: must be \"from\" or \"to\"") }
+            fromOnTop = side == "from"
+        }
         var referenceFrames = 0
         if top["referenceFrames"] != nil {
             let rf = try L.reqNumber(top, "referenceFrames", "$")
@@ -245,6 +260,6 @@ enum TransitionStyleLoader {
         }
         return TransitionStyle(id: id, name: name!, defaultDuration: Float(duration), cut: cut,
                                from: try side("from", direction: .out), to: try side("to", direction: .in),
-                               layers: layers, mask: mask, crop: cropMode)
+                               layers: layers, mask: mask, crop: cropMode, fromOnTop: fromOnTop)
     }
 }
