@@ -18,6 +18,8 @@ struct TemplatePreviewView: View {
     @State private var pendingHide: TemplateData?
     /// The template whose author the ... menu's "Hide this person" was chosen for.
     @State private var pendingHideAuthor: TemplateData?
+    /// The template the ... menu's "Report" was chosen for.
+    @State private var reportedPost: ReportedPost?
     /// What to say when there is no mail app to send a report with.
     @State private var reportNote: String?
     /// Where the active page's ... stand-in is (see MoreButtonFrameKey): the menu is drawn exactly there.
@@ -40,7 +42,7 @@ struct TemplatePreviewView: View {
 
     /// "Hide this person": the same, for everything they posted.
     private func hideAuthor(of template: TemplateData) {
-        HiddenContent.shared.hideAuthor(template.templateAuthor)
+        HiddenContent.shared.hideAuthor(template.templateAuthor, from: template.templateId)
         leave(template)
     }
 
@@ -125,7 +127,7 @@ struct TemplatePreviewView: View {
                                    y: screen.size.height - (80 + Constants.TEMPLATE_STRIP_BLOCK_HEIGHT) - size.height / 2)
                     Menu {
                         Button {
-                            Feedback.openMail(Feedback.reportURL(template: pager.items[initialScrollIndex])) { reportNote = $0 }
+                            reportedPost = .template(pager.items[initialScrollIndex])
                         } label: { Label("Report", systemImage: "flag") }
                         if !pager.items[initialScrollIndex].templateAuthor.isEmpty {
                             Button(role: .destructive) {
@@ -151,6 +153,7 @@ struct TemplatePreviewView: View {
         .hidePersonConfirmation(Binding(get: { pendingHideAuthor?.templateAuthor }, set: { if $0 == nil { pendingHideAuthor = nil } })) { _ in
             if let template = pendingHideAuthor { hideAuthor(of: template) }
         }
+        .reportSheet($reportedPost, note: $reportNote)
         .reportNote($reportNote)
         .overlay(
             // Back Button (Top Left)

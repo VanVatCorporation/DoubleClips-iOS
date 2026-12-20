@@ -158,7 +158,7 @@ extension View {
             Button("Hide this person", role: .destructive) { onConfirm(asked) }
             Button("Cancel", role: .cancel) { }
         } message: { _ in
-            Text("Their assets, templates and comments won't show on this phone. You can undo it in Settings > Hidden content.")
+            Text("Their assets, templates and comments won't show on this phone. You can undo it in Settings > Hidden content. If you are signed in, we are told too, so we can check what they post.")
         }
     }
 

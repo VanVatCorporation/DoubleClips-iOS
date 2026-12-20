@@ -253,7 +253,7 @@ struct AssetSearchView: View {
             AssetDestination(asset: asset, target: target, onBlocked: { blockedVersion += 1 })
         }
         .sheet(item: $reportAsset) { ReportAssetSheet(asset: $0) }
-        .hideAuthorConfirmation($pendingHideOwner) { hidden.hideAuthor($0) }
+        .hideAuthorConfirmation($pendingHideOwner) { hidden.hideAuthor($0, from: nil) }
     }
 
     // MARK: actions

@@ -37,8 +37,8 @@ enum Feedback {
 
     // MARK: - Reporting what somebody posted
     //
-    // Assets have a report route on the server (ReportAssetSheet). Templates and comments have none yet, so those go by email with
-    // everything needed to find the post.
+    // Reports go to the server (ReportAssetSheet, ReportPostSheet). These emails are for when it cannot take one: signed out, or a server
+    // without the report routes of templates and comments. They carry everything needed to find the post.
 
     static func reportURL(template: TemplateData) -> URL? {
         report(L("Report a template"), ["Template: \(template.templateTitle)", "ID: \(template.templateId)", "Author: @\(template.templateAuthor)"])

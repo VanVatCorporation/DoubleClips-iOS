@@ -652,7 +652,6 @@
 "Hide assets from %@" = "Ẩn tài nguyên của %@";
 "Hide assets from %@?" = "Ẩn tài nguyên của %@?";
 "Hide" = "Ẩn";
-"Their assets won't show in the Assets tab on this phone." = "Tài nguyên của họ sẽ không hiện trong tab Tài nguyên trên điện thoại này.";
 "Install effect" = "Cài hiệu ứng";
 "Install animation pack" = "Cài gói hoạt ảnh";
 "Add to a project…" = "Thêm vào dự án…";
@@ -1262,7 +1261,8 @@
 "More" = "Thêm";
 "No hidden people." = "Chưa ẩn ai.";
 "People and templates you hid. They stay hidden on this phone only; show them again here." = "Những người và mẫu bạn đã ẩn. Chúng chỉ bị ẩn trên điện thoại này; bạn có thể hiện lại ở đây.";
-"Their assets, templates and comments won't show on this phone. You can undo it in Settings > Hidden content." = "Tài nguyên, mẫu và bình luận của họ sẽ không hiện trên điện thoại này. Bạn có thể hoàn tác trong Cài đặt > Nội dung đã ẩn.";
+"Their assets, templates and comments won't show on this phone. You can undo it in Settings > Hidden content. If you are signed in, we are told too, so we can check what they post." = "Tài nguyên, mẫu và bình luận của họ sẽ không hiện trên điện thoại này. Bạn có thể hoàn tác trong Cài đặt > Nội dung đã ẩn. Nếu bạn đã đăng nhập, chúng tôi cũng được báo để có thể kiểm tra những gì họ đăng.";
+"Enough reports hide a post until it is reviewed." = "Đủ số báo cáo sẽ ẩn nội dung cho đến khi được xem xét.";
 "It was made with an older version of DoubleClips and can't be used here. Try another template." = "Mẫu này được tạo bằng phiên bản DoubleClips cũ và không dùng được ở đây. Hãy thử mẫu khác.";
 
 "I agree to the Terms of Service and Privacy Policy. Objectionable content and abusive users are not tolerated: such content is removed and the account is closed." = "Tôi đồng ý với Điều khoản dịch vụ và Chính sách bảo mật. Nội dung phản cảm và người dùng lạm dụng không được dung thứ: nội dung đó sẽ bị gỡ và tài khoản bị đóng.";

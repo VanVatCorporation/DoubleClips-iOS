@@ -23,6 +23,8 @@ struct TemplateCommentsView: View {
     @State private var errorText: String?
     @State private var deleteTarget: TemplateCommentItem?
     @State private var hidePerson: String?
+    @State private var hidePersonFrom: String?      // the comment "Hide this person" was chosen on
+    @State private var reported: ReportedPost?
     @State private var reportNote: String?
     @ObservedObject private var hidden = HiddenContent.shared
     @State private var firstLoadDone = false
@@ -91,7 +93,8 @@ struct TemplateCommentsView: View {
             guard case .success(let urls) = result else { return }
             for url in urls { add { try TemplateAPI.makeCommentAttachment(from: url) } }
         }
-        .hidePersonConfirmation($hidePerson) { HiddenContent.shared.hideAuthor($0) }
+        .hidePersonConfirmation($hidePerson) { HiddenContent.shared.hideAuthor($0, from: hidePersonFrom) }
+        .reportSheet($reported, note: $reportNote)
         .reportNote($reportNote)
         .alert("Delete this comment?", isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } })) {
             Button("Delete", role: .destructive) {
@@ -158,8 +161,8 @@ struct TemplateCommentsView: View {
                         Button("Delete", role: .destructive) { deleteTarget = c }
                     } else {
                         Menu {
-                            Button { Feedback.openMail(Feedback.reportURL(comment: c, on: template)) { reportNote = $0 } } label: { Label("Report", systemImage: "flag") }
-                            Button(role: .destructive) { hidePerson = c.username } label: { Label("Hide this person", systemImage: "person.slash") }
+                            Button { reported = .comment(c, on: template) } label: { Label("Report", systemImage: "flag") }
+                            Button(role: .destructive) { hidePersonFrom = c.id; hidePerson = c.username } label: { Label("Hide this person", systemImage: "person.slash") }
                         } label: { Image(systemName: "ellipsis").frame(width: 32, height: 24).contentShape(Rectangle()) }
                         .accessibilityLabel("More")
                     }

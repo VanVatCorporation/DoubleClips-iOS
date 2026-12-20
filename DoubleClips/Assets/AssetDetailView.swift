@@ -127,11 +127,11 @@ struct AssetDetailView: View {
         } message: { Text(errorText ?? "") }
         .confirmationDialog("Hide assets from \(asset.ownerName ?? "")?", isPresented: $confirmBlock, titleVisibility: .visible) {
             Button("Hide", role: .destructive) {
-                if let owner = asset.ownerName { HiddenContent.shared.hideAuthor(owner) }
+                if let owner = asset.ownerName { HiddenContent.shared.hideAuthor(owner, from: "asset-" + asset.id) }
                 onBlocked()
                 dismiss()
             }
-        } message: { Text("Their assets, templates and comments won't show on this phone. You can undo it in Settings > Hidden content.") }
+        } message: { Text("Their assets, templates and comments won't show on this phone. You can undo it in Settings > Hidden content. If you are signed in, we are told too, so we can check what they post.") }
     }
 
     // MARK: the two parts of the page
