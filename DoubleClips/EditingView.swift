@@ -37,6 +37,8 @@ struct EditingView: View {
     
     // Timeline state
     @StateObject private var timeline: Timeline = Timeline()
+    /// Editing together with others on the local network (Live/LiveEditing.swift); does nothing unless the project was opened by joining.
+    @StateObject private var live = LiveEditing()
     
     // Persistence (project.timeline) — see EditingView+Persistence.swift
     @Environment(\.scenePhase) private var scenePhase
@@ -91,6 +93,8 @@ struct EditingView: View {
     @State private var showProjectSettings = false
     /// Auto captions / Translate sheets (TextAi/): speech-to-text and translation of text clips, for signed-in accounts.
     @State private var textAiSheet: TextAiKind?
+    /// What the captions sheet was told to use: kept while the editor is open, because choosing means leaving the sheet to select clips.
+    @State private var captionPicks = CaptionPicks()
     /// Track waiting for the user to confirm its deletion (it still has clips).
     @State private var pendingTrackDeletion: UUID?
     /// Join (ClipCombiner): a join waiting for the person to pick a look, and the reason a join was refused.
@@ -126,7 +130,7 @@ struct EditingView: View {
             }
             .allowsHitTesting(false)
         } else {
-            editorBody
+            editorBody.modifier(LiveMessages(live: live))
         }
     }
     
@@ -268,7 +272,13 @@ struct EditingView: View {
                             }
                         )
                         // CapCut's "Applying 1 feature..." badge and the green "applied" message (EditingView+Reverse.swift)
-                        .overlay(alignment: .topLeading) { ProcessingBadge().padding(10) }
+                        .overlay(alignment: .topLeading) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                LiveChip(live: live)          // not in the top bar: the Dynamic Island covers its middle
+                                ProcessingBadge()
+                            }
+                            .padding(10)
+                        }
                         
                         if !isPreview {
                             // ── Controller Bar (40dp) ──────────────────────────
@@ -839,6 +849,7 @@ struct EditingView: View {
                 MediaLinks.activeProject = project.projectPath
                 MediaLinks.of(project.projectPath).holdAll()
                 if !MediaLinks.of(project.projectPath).lostLinks().isEmpty { showLinkMedia = true }
+                startLive()
             }
         }
         .overlay(alignment: .bottom) {
@@ -851,6 +862,7 @@ struct EditingView: View {
         }
         .onDisappear {
             voiceover.shutdown()
+            live.leave()
             saveNow()
             engine.releaseAudio()
             scheduleReminderOnLeaving()
@@ -877,7 +889,7 @@ struct EditingView: View {
             if phase != .active { saveNow() }   // Android saves in onPause/onStop too
             // Leaving the app from the editor counts as leaving the editor; coming back cancels the reminder again.
             if phase == .background { scheduleReminderOnLeaving() }
-            if phase == .active && !isPreview { AppNotifications.shared.cancelProjectReminder() }
+            if phase == .active && !isPreview { AppNotifications.shared.cancelProjectReminder(); live.wake() }
         }
         .alert("Process proxy clips?", isPresented: Binding(get: { proxyPrompt != nil }, set: { if !$0 { proxyPrompt = nil } })) {
             Button("Process") { proxyPrompt = nil; ProxyManager.shared.processMissing() }
@@ -1458,10 +1470,20 @@ struct EditingView: View {
         autosaveWork?.cancel()
         autosaveWork = nil
         do {
-            try TimelineStore.save(project: project, timeline: timeline, settings: engine.settings)
+            try TimelineStore.save(project: project, timeline: timeline, settings: engine.settings, then: live.memo())
         } catch {
             print("[Project] Timeline not saved (previous file left untouched): \(error)")
         }
+    }
+    
+    /// The project was opened by joining somebody's on this network: go live.
+    private func startLive() {
+        live.startIfJoined(LiveEditing.Editor(
+            projectPath: project.projectPath, timeline: timeline, engine: engine, commands: commandManager,
+            selection: { selectedClipID.map { selectedClipIDs.union([$0]) } ?? selectedClipIDs },
+            changed: { dropSelectionOfClipsThatAreGone(); scheduleAutosave() },
+            rebuild: { rebuildPreview(markDirty: false) },
+            save: { saveNow() }))
     }
     
     private func performUndo() {
@@ -2361,6 +2383,7 @@ struct EditingView: View {
                 let ids = selectedClipIDs.union(selectedClipID.map { [$0] } ?? [])
                 return allClips().filter { ids.contains($0.id) }
             },
+            captionPicks: captionPicks,
             placeCaptions: { clips, replaceOld in placeCaptionClips(clips, replaceOld: replaceOld) },
             replaceTexts: { pairs in applyTranslatedTexts(pairs) },
             addTranslatedCopies: { pairs in placeTranslatedCopies(pairs) })
@@ -2851,7 +2874,7 @@ private struct TrackRowView: View {
             if showKnots {
                 ForEach(Array(TransitionPlan.adjacentPairs(in: track.clips).enumerated()), id: \.offset) { _, pair in
                     if TransitionPlan.isPicture(pair.a) && TransitionPlan.isPicture(pair.b) && isNearScreen(pair.a) {
-                        TransitionKnotHost(clipA: pair.a, onTap: { onKnotTap(pair.a) })
+                        TransitionKnotHost(clipA: pair.a, room: CGFloat(min(pair.a.duration, pair.b.duration)) * pps, onTap: { onKnotTap(pair.a) })
                             .position(x: CGFloat(pair.a.startTime + pair.a.duration) * pps,
                                       y: Constants.TRACK_HEIGHT / 2)
                     }

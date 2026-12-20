@@ -194,11 +194,11 @@ struct PostTemplateView: View {
                 } else if !groupSameClips {
                     Text("Every clip is its own slot: \(draft.replaceableCount) to fill one by one.")
                 } else if result.groupCount == 0 {
-                    Text("No clip uses the same media as another. Use Custom group to put clips together yourself.")
+                    Text("No photo or piece of a video is used twice. Use Custom group to put clips together yourself.")
                 } else {
                     Text(Lf(result.slotCount == 1
-                            ? "Clips that use the same media share one slot. People pick that media once, then can still change single clips. That makes %lld slot to fill first instead of %lld."
-                            : "Clips that use the same media share one slot. People pick that media once, then can still change single clips. That makes %lld slots to fill first instead of %lld.",
+                            ? "Clips in a group share one slot. People pick that media once, then can still change single clips. That makes %lld slot to fill first instead of %lld."
+                            : "Clips in a group share one slot. People pick that media once, then can still change single clips. That makes %lld slots to fill first instead of %lld.",
                             Int64(result.slotCount), Int64(draft.replaceableCount)))
                 }
             }

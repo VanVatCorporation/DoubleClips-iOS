@@ -626,7 +626,7 @@ extension EditingView {
 
     /// Minimal JSON value so EffectTemplate.params (Java `Map<String, Object>`) round-trips
     /// instead of being silently dropped when iOS re-saves an Android-authored project.
-    enum JSONValue: Codable, Equatable {
+    nonisolated enum JSONValue: Codable, Equatable {
         case string(String), number(Double), bool(Bool), array([JSONValue]), object([String: JSONValue]), null
         
         init(from decoder: Decoder) throws {

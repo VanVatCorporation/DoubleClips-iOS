@@ -17,13 +17,14 @@ final class CaptionsModel: ObservableObject {
     private let stt = OpenEditzServices.stt
 
     // What the user chose
-    @Published var selectedRange = false                 // false = the whole timeline
+    /// The clips to listen to (none = the whole timeline) and the text clip to copy. Kept by the editor between two openings.
+    @Published var audioPicks: [UUID] { didSet { host.captionPicks.audio = audioPicks } }
+    @Published var lookPicks: [UUID] { didSet { host.captionPicks.look = lookPicks } }
     @Published var spoken = CaptionsModel.auto {
         didSet { if languagesReady { UserDefaults.standard.set(spoken, forKey: Self.prefLanguage) } }
     }
     @Published var translateTo = ""                      // "" = don't translate (translation always starts off: it costs credits)
     @Published var keepOriginal = false
-    @Published var useLook = false
     @Published var deleteOld = false
 
     // What is known
@@ -44,7 +45,11 @@ final class CaptionsModel: ObservableObject {
     private let cancelFlag = TextAiCancelFlag()
     private var jobId: String?
 
-    init(host: TextAiHost) { self.host = host }
+    init(host: TextAiHost) {
+        self.host = host
+        audioPicks = host.captionPicks.audio
+        lookPicks = host.captionPicks.look
+    }
 
     // MARK: - State
 
@@ -53,12 +58,23 @@ final class CaptionsModel: ObservableObject {
 
     /// {start, end} in timeline seconds of what will be transcribed; nil when there is nothing to do.
     var range: (start: Double, end: Double)? {
-        if selectedRange { return CaptionAudio.rangeOf(host.selectedClips()) }
+        let chosen = clips(audioPicks)
+        if !chosen.isEmpty { return CaptionAudio.rangeOf(chosen) }
         let end = Double(host.timeline.duration)
         return end > 0 ? (0, end) : nil
     }
 
-    var selectedTextClip: EditingView.Clip? { host.selectedClips().first { $0.type == .text } }
+    /// The chosen clips that are still on the timeline.
+    func clips(_ ids: [UUID]) -> [EditingView.Clip] {
+        let all = host.timeline.tracks.flatMap { $0.clips }
+        return ids.compactMap { id in all.first { $0.id == id } }
+    }
+
+    /// What the two buttons would take right now.
+    var selectedAudio: [EditingView.Clip] {
+        host.selectedClips().filter { $0.type == .audio || ($0.type == .video && $0.isClipHasAudio) }
+    }
+    var selectedText: [EditingView.Clip] { Array(host.selectedClips().filter { $0.type == .text }.prefix(1)) }
 
     /// Why Generate is off, or nil.
     var problem: String? {
@@ -66,7 +82,7 @@ final class CaptionsModel: ObservableObject {
         if let m = me, !m.ready { return L("Auto captions are offline right now. Try again in a little while.") }
         if translating, let m = me, !m.translateReady { return L("Translation is offline right now. Try again in a little while.") }
         guard let r = range else {
-            return selectedRange ? L("Select the clips to caption on the timeline.") : L("The timeline is empty.")
+            return L("The timeline is empty.")
         }
         if let m = me, m.maxAudioSeconds > 0, r.end - r.start > Double(m.maxAudioSeconds) {
             return Lf("That is longer than the %lld minutes one run can take. Choose a shorter part.", Int((Double(m.maxAudioSeconds) / 60).rounded(.up)))
@@ -137,10 +153,10 @@ final class CaptionsModel: ObservableObject {
         let target: String? = translating ? translateTo : nil
         let bothLines = target != nil && keepOriginal
         let replace = deleteOld
-        let ids = Set(host.selectedClips().map { $0.id })
-        let mix = selectedRange ? CaptionAudio.onlyClips(of: host.timeline, ids: ids) : host.timeline
+        let ids = Set(clips(audioPicks).map { $0.id })
+        let mix = ids.isEmpty ? host.timeline : CaptionAudio.onlyClips(of: host.timeline, ids: ids)
         // The look is fixed NOW, so editing the clip while the job runs changes nothing.
-        let pattern: EditingView.Clip? = useLook ? selectedTextClip?.copy() : nil
+        let pattern: EditingView.Clip? = clips(lookPicks).first?.copy()
 
         cancelFlag.set(false)
         canceling = false
@@ -326,7 +342,7 @@ final class CaptionsModel: ObservableObject {
     private func makeClip(_ spec: CaptionPlanner.Spec, text: String, group: String, pattern: EditingView.Clip?) -> EditingView.Clip {
         let c: EditingView.Clip
         if let pattern {
-            // The selected text clip is the pattern: everything of it (look, place, animations) except time, words and grouping.
+            // The chosen text clip is the pattern: everything of it (look, place, animations) except time, words and grouping.
             c = pattern.copy()
             c.startTime = spec.start
             c.duration = spec.duration
@@ -349,6 +365,59 @@ final class CaptionsModel: ObservableObject {
     }
 }
 
+/// Like the "choose file" field of a web page, for clips: a button that takes what is selected on the timeline, and what was taken,
+/// each with an x.
+private struct ClipPickRows: View {
+    let button: LocalizedStringKey
+    let none: LocalizedStringKey
+    @Binding var picks: [UUID]
+    let chosen: [EditingView.Clip]
+    let selected: [EditingView.Clip]
+    private let most = 5
+
+    var body: some View {
+        Button { picks = selected.map { $0.id } } label: {
+            HStack {
+                Text(button)
+                if !selected.isEmpty { Text(verbatim: "(\(selected.count))") }
+            }
+        }
+        .disabled(selected.isEmpty)
+        if chosen.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(none)
+                if selected.isEmpty { Text("To choose, close this, select on the timeline and open captions again.") }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        ForEach(chosen.prefix(most)) { clip in
+            row(Text(verbatim: title(clip))) { picks.removeAll { $0 == clip.id } }
+        }
+        if chosen.count > most {
+            let rest = Set(chosen.dropFirst(most).map { $0.id })
+            row(Text("+\(rest.count) more")) { picks.removeAll { rest.contains($0) } }
+        }
+    }
+
+    private func row(_ name: Text, remove: @escaping () -> Void) -> some View {
+        HStack {
+            name.lineLimit(1).truncationMode(.middle)
+            Spacer()
+            Button(action: remove) { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(Text("Remove"))
+        }
+    }
+
+    private func title(_ clip: EditingView.Clip) -> String {
+        let text = (clip.textContent ?? "").replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        let name = clip.type == .text && !text.isEmpty ? text : clip.clipName
+        let s = Double(clip.startTime)
+        return name + " · " + String(format: "%d:%04.1f", Int(s / 60), s.truncatingRemainder(dividingBy: 60))
+    }
+}
+
 struct CaptionsSheet: View {
     @StateObject private var model: CaptionsModel
     @Environment(\.dismiss) private var dismiss
@@ -362,12 +431,9 @@ struct CaptionsSheet: View {
         NavigationStack {
             Form {
                 Section(header: Text("Which audio")) {
-                    Picker("Which audio", selection: $model.selectedRange) {
-                        Text("Whole timeline").tag(false)
-                        Text("Selected clips").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+                    ClipPickRows(button: "Use selected clips", none: "No clips chosen: the whole timeline is used.",
+                                 picks: $model.audioPicks, chosen: model.clips(model.audioPicks), selected: model.selectedAudio)
+                        .disabled(model.running)
                 }
                 Section {
                     Picker("Spoken language", selection: $model.spoken) {
@@ -382,9 +448,12 @@ struct CaptionsSheet: View {
                         Toggle("Also show the original text (two lines)", isOn: $model.keepOriginal)
                     }
                 }
+                Section(header: Text("Copy a text clip with its keyframes")) {
+                    ClipPickRows(button: "Use selected text", none: "No text clip chosen: the plain caption look is used.",
+                                 picks: $model.lookPicks, chosen: model.clips(model.lookPicks), selected: model.selectedText)
+                        .disabled(model.running)
+                }
                 Section {
-                    Toggle("Use the selected text clip as the look", isOn: $model.useLook)
-                        .disabled(model.selectedTextClip == nil)
                     Toggle("Delete current captions", isOn: $model.deleteOld)
                 }
                 if model.running && !model.transcript.isEmpty {

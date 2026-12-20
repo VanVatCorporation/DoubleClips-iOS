@@ -181,7 +181,7 @@ enum Constants {
     static let EFFECT_BUILTIN_AUTHOR = "@doubleclips"
 
     // MARK: - Transitions
-    static let TRANSITION_KNOT_SIZE: CGFloat        = 28     // Android: 28 dp
+    static let TRANSITION_KNOT_SIZE: CGFloat        = 22     // Android: 22 dp (28 with its touch margin)
     static let TRANSITION_KNOT_HIT: CGFloat         = 38
     /// New transitions (Android creates its knots with 0.2 s; half a second reads better on a phone).
     static let TRANSITION_DEFAULT_SECONDS: Float    = 0.5

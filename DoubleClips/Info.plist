@@ -22,8 +22,12 @@
 		<string>en</string>
 		<string>vi</string>
 	</array>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>The microphone records voiceovers on the timeline.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_doubleclips._tcp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>DoubleClips finds and joins projects that others host on this network, to edit them together.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 </dict>

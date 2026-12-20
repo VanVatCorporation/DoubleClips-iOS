@@ -19,6 +19,10 @@ struct HomeView: View {
     @StateObject private var shareController = ProjectShareController()
     @State private var showAddProjectPopup: Bool = false
     @State private var editingProject: ProjectData? = nil
+    /// "Join on this network": asked for in the add sheet, its own sheet, and the project to open when that closes.
+    @State private var pendingLanJoin = false
+    @State private var showLanJoin = false
+    @State private var lanProject: ProjectData?
     /// A package (creator) project open on its own screen.
     @State private var editingCreator: ProjectData? = nil
     
@@ -280,6 +284,10 @@ struct HomeView: View {
                 pendingImport = false
                 showImporter = true
             }
+            if pendingLanJoin {
+                pendingLanJoin = false
+                showLanJoin = true
+            }
         }) {
             AddProjectPopup(
                 onNewProject: { newProject in
@@ -305,8 +313,20 @@ struct HomeView: View {
                         editingCreator = created
                     }
                     showAddProjectPopup = false
+                },
+                onJoinNetwork: {
+                    pendingLanJoin = true
+                    showAddProjectPopup = false
                 }
             )
+        }
+        .sheet(isPresented: $showLanJoin, onDismiss: {
+            guard let project = lanProject else { return }
+            lanProject = nil
+            loadProjects()
+            editingProject = project
+        }) {
+            LanJoinView(create: { createProject(title: $0) }, onJoined: { lanProject = $0; showLanJoin = false })
         }
         .sheet(isPresented: $showBackupSheet) {
             BackupProjectView(model: storageModel)

@@ -604,9 +604,9 @@
 "Add to group" = "Thêm vào nhóm";
 "Ungroup" = "Bỏ nhóm";
 "Only one clip can be replaced, so there is nothing to group." = "Chỉ có một clip có thể thay thế, nên không có gì để nhóm.";
-"No clip uses the same media as another. Use Custom group to put clips together yourself." = "Không có clip nào dùng chung phương tiện với clip khác. Hãy dùng Nhóm tùy chỉnh để tự gộp các clip.";
-"Clips that use the same media share one slot. People pick that media once, then can still change single clips. That makes %lld slot to fill first instead of %lld." = "Các clip dùng chung một phương tiện sẽ chung một ô. Mọi người chọn phương tiện đó một lần, sau đó vẫn có thể đổi từng clip. Như vậy chỉ cần điền trước %lld ô thay vì %lld.";
-"Clips that use the same media share one slot. People pick that media once, then can still change single clips. That makes %lld slots to fill first instead of %lld." = "Các clip dùng chung một phương tiện sẽ chung một ô. Mọi người chọn phương tiện đó một lần, sau đó vẫn có thể đổi từng clip. Như vậy chỉ cần điền trước %lld ô thay vì %lld.";
+"No photo or piece of a video is used twice. Use Custom group to put clips together yourself." = "Không có ảnh hay đoạn video nào được dùng hai lần. Hãy dùng Nhóm tùy chỉnh để tự gộp các clip.";
+"Clips in a group share one slot. People pick that media once, then can still change single clips. That makes %lld slot to fill first instead of %lld." = "Các clip trong một nhóm dùng chung một ô. Mọi người chọn phương tiện đó một lần, sau đó vẫn có thể đổi từng clip. Như vậy chỉ cần điền trước %lld ô thay vì %lld.";
+"Clips in a group share one slot. People pick that media once, then can still change single clips. That makes %lld slots to fill first instead of %lld." = "Các clip trong một nhóm dùng chung một ô. Mọi người chọn phương tiện đó một lần, sau đó vẫn có thể đổi từng clip. Như vậy chỉ cần điền trước %lld ô thay vì %lld.";
 
 /* Motion panel */
 "Motion" = "Chuyển động";
@@ -1205,3 +1205,51 @@
 "Text in animation" = "Hoạt ảnh vào của văn bản";
 "Text out animation" = "Hoạt ảnh ra của văn bản";
 "Text loop animation" = "Hoạt ảnh lặp của văn bản";
+"Use selected clips" = "Dùng các clip đang chọn";
+"No clips chosen: the whole timeline is used." = "Chưa chọn clip nào: sẽ dùng toàn bộ timeline.";
+"Copy a text clip with its keyframes" = "Sao chép một clip chữ kèm khung hình chính";
+"Use selected text" = "Dùng clip chữ đang chọn";
+"No text clip chosen: the plain caption look is used." = "Chưa chọn clip chữ nào: sẽ dùng kiểu phụ đề mặc định.";
+"To choose, close this, select on the timeline and open captions again." = "Để chọn, hãy đóng bảng này, chọn trên timeline rồi mở lại phụ đề.";
+"+%lld more" = "+%lld clip nữa";
+
+// Live editing on the local network
+"Join on this network" = "Tham gia trong mạng này";
+"Joining…" = "Đang tham gia…";
+"Looking for projects hosted on this network…" = "Đang tìm các dự án được chia sẻ trong mạng này…";
+"Hosted on this network" = "Đang được chia sẻ trong mạng này";
+"No hosted project found yet. You can type the address the host sees." = "Chưa tìm thấy dự án nào. Bạn có thể nhập địa chỉ mà người chia sẻ thấy.";
+"DoubleClips is not allowed to reach devices on this network. Allow it in Settings > Privacy & Security > Local Network." = "DoubleClips chưa được phép kết nối thiết bị trong mạng này. Hãy cho phép trong Cài đặt > Quyền riêng tư & Bảo mật > Mạng cục bộ.";
+"Address" = "Địa chỉ";
+"Join now" = "Tham gia";
+"Join a project" = "Tham gia dự án";
+"Join code" = "Mã tham gia";
+"Your name (others see it)" = "Tên của bạn (người khác sẽ thấy)";
+"That is not an address. It looks like 192.168.1.20:17650." = "Đó không phải là địa chỉ. Địa chỉ có dạng 192.168.1.20:17650.";
+"Type the join code the host sees." = "Hãy nhập mã tham gia mà người chia sẻ thấy.";
+"That join code is not right. Ask the host for the code they see now." = "Mã tham gia không đúng. Hãy hỏi người chia sẻ mã họ đang thấy.";
+"Too many wrong codes. Wait a minute, then try again." = "Sai mã quá nhiều lần. Hãy đợi một phút rồi thử lại.";
+"Could not reach the host. Check the address, that both devices are on the same network, and that a firewall does not block DoubleClips on the computer." = "Không kết nối được với người chia sẻ. Hãy kiểm tra địa chỉ, cả hai thiết bị có cùng mạng không, và tường lửa trên máy tính có chặn DoubleClips không.";
+"Could not make a project on this phone. Is its storage full?" = "Không tạo được dự án trên điện thoại này. Bộ nhớ có bị đầy không?";
+"Live · %lld" = "Trực tiếp · %lld";
+"Connecting…" = "Đang kết nối…";
+"Editing live with %@." = "Đang chỉnh sửa trực tiếp cùng %@.";
+"You can watch this project of %@ but not change it." = "Bạn có thể xem dự án này của %@ nhưng không thể thay đổi.";
+"Waiting for the host's project…" = "Đang chờ dự án của người chia sẻ…";
+"Connection lost. You can keep editing; your changes are sent when it is back." = "Mất kết nối. Bạn vẫn có thể chỉnh sửa; thay đổi của bạn sẽ được gửi khi có lại kết nối.";
+"Connecting to the host…" = "Đang kết nối với người chia sẻ…";
+"you" = "bạn";
+"host" = "người chia sẻ";
+"watching" = "đang xem";
+"Leave" = "Rời đi";
+"Live editing ended" = "Đã kết thúc chỉnh sửa trực tiếp";
+"The host stopped hosting." = "Người chia sẻ đã ngừng chia sẻ.";
+"Hosting ended or was started again. To come back, join with the code the host sees now." = "Việc chia sẻ đã kết thúc hoặc được bắt đầu lại. Để quay lại, hãy tham gia bằng mã mà người chia sẻ đang thấy.";
+"The host removed you from the project." = "Người chia sẻ đã đưa bạn ra khỏi dự án.";
+"This project is too large for live editing." = "Dự án này quá lớn để chỉnh sửa trực tiếp.";
+"The host did not accept a change." = "Người chia sẻ không chấp nhận một thay đổi.";
+"The project stays on this phone as your own copy." = "Dự án vẫn ở trên điện thoại này, là bản sao của riêng bạn.";
+"The host does not have %@." = "Người chia sẻ không có %@.";
+"The host's disk is full: %@ was not sent." = "Ổ đĩa của người chia sẻ đã đầy: chưa gửi được %@.";
+"%@ was not sent: you can watch this project but not change it." = "Chưa gửi %@: bạn chỉ có thể xem dự án này.";
+"%@ could not be transferred. It is tried again when the connection is back." = "Không truyền được %@. Sẽ thử lại khi có lại kết nối.";

@@ -20,8 +20,17 @@ protocol EditCommand: AnyObject {
     var description: String { get }
 }
 
+/// While a project is edited live with others, undo must take back only what the step itself changed, not what others did since: the journal
+/// (LiveEditing) knows that and carries undo and redo out instead of the command.
+@MainActor protocol CommandJournal: AnyObject {
+    func stepDone(_ command: EditCommand)
+    /// False when it does not know the step: the command then does it itself.
+    func replay(_ command: EditCommand, back: Bool) -> Bool
+}
+
 /// Equivalent of CommandManager.java
 final class CommandManager: ObservableObject {
+    weak var journal: CommandJournal?
     private let maxHistory = 100
     private var undoStack: [EditCommand] = []
     private var redoStack: [EditCommand] = []
@@ -38,21 +47,27 @@ final class CommandManager: ObservableObject {
         if undoStack.count > maxHistory {
             undoStack.removeFirst() // prune oldest
         }
+        if let journal { MainActor.assumeIsolated { journal.stepDone(command) } }
         updateState()
     }
 
     func undo() {
         guard let cmd = undoStack.popLast() else { return }
-        cmd.undo()
+        if !replayed(cmd, back: true) { cmd.undo() }
         redoStack.append(cmd)
         updateState()
     }
 
     func redo() {
         guard let cmd = redoStack.popLast() else { return }
-        cmd.execute()
+        if !replayed(cmd, back: false) { cmd.execute() }
         undoStack.append(cmd)
         updateState()
+    }
+
+    private func replayed(_ cmd: EditCommand, back: Bool) -> Bool {
+        guard let journal else { return false }
+        return MainActor.assumeIsolated { journal.replay(cmd, back: back) }
     }
 
     func clearHistory() {
