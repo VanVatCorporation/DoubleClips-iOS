@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The account pages of the website. An account is made and deleted there; the app links straight to each page (5.1.1(v)).
 enum AccountLinks {
-    static let register = URL(string: "https://account.vanvatcorp.com/register")!
+    static let register = URL(string: "https://account.vanvatcorp.com/register?from=app")!   // the page then leaves out what the app has no use for
     static let delete = URL(string: "https://account.vanvatcorp.com/request-deletion/")!
 }
 
