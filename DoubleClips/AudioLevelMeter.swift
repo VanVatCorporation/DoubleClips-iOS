@@ -189,6 +189,6 @@ struct AudioLevelMeterView: View {
             }
         }
         .frame(width: 18, height: 28)
-        .accessibilityLabel(Text("Mức âm thanh"))
+        .accessibilityLabel(Text("Audio level"))
     }
 }
