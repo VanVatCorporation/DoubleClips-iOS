@@ -4,6 +4,10 @@ import SwiftUI
 /// Shows when `ads_popup` setting is enabled. Lets user choose to watch rewarded,
 /// interstitial, or decline ads.
 struct AdsConsentPopup: View {
+    /// Off until an ad SDK is in the app: buttons that show nothing are an App Review rejection (2.1). Turning it on brings the popup at
+    /// start-up and its switch in Settings back.
+    static let isAvailable = false
+
     @Environment(\.dismiss) var dismiss
     
     // Callbacks for ad actions (wired to real AdMob SDK later)
@@ -16,13 +20,13 @@ struct AdsConsentPopup: View {
                 Spacer(minLength: 24)
                 
                 // Title
-                Text("Hey you, professional editor…")
+                Text("Hey there, professional editor…")
                     .font(.system(size: 26, weight: .bold))
                     .foregroundColor(.primary)
                     .padding(.horizontal, 24)
                 
                 // Description
-                Text("I know ads is frustrating, but in order to keep this app available, I…huhu,…have to add ads to survive in this world. Without money, I can't promote this app further to more people. I can't host my web because domain soon expire. Huhu. I need your help…")
+                Text("DoubleClips is free and shows ads. Pick the kind you prefer, or skip it this time. It's completely up to you.")
                     .font(.system(size: 16))
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -35,7 +39,7 @@ struct AdsConsentPopup: View {
                         dismiss()
                         onRewardedAds()
                     }) {
-                        Text("Show rewarded ads (More juicy money)")
+                        Text("Watch a rewarded ad")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundColor(.white)
                             .multilineTextAlignment(.center)
@@ -50,7 +54,7 @@ struct AdsConsentPopup: View {
                         dismiss()
                         onInterstitialAds()
                     }) {
-                        Text("I don't have time, show interstitial, skippable ads")
+                        Text("Show a full-screen ad")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundColor(.white)
                             .multilineTextAlignment(.center)
@@ -64,7 +68,7 @@ struct AdsConsentPopup: View {
                     Button(action: {
                         dismiss()
                     }) {
-                        Text("It's your problem. Go bankrupt I don't care")
+                        Text("Not today, I have a video to finish")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundColor(.white)
                             .multilineTextAlignment(.center)
@@ -77,7 +81,7 @@ struct AdsConsentPopup: View {
                 .padding(.horizontal, 24)
                 
                 // Tip text
-                Text("Tip! I don't like ads either, you can turn off this popup in Settings. I ain't mad at you 😚")
+                Text("Tip: you can turn this popup off in Settings. No hard feelings 😚")
                     .font(.system(size: 14))
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)

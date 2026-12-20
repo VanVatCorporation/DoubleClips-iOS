@@ -48,13 +48,11 @@
 "Log Out" = "Đăng xuất";
 "Password" = "Mật khẩu";
 "Email or Username" = "Email hoặc tên người dùng";
-"Remember me" = "Ghi nhớ tôi";
 "Sign in to your account" = "Đăng nhập vào tài khoản của bạn";
 "Login required" = "Cần đăng nhập";
 "Login Required" = "Cần đăng nhập";
 "Something went wrong" = "Đã xảy ra lỗi";
 "Continue anyway" = "Vẫn tiếp tục";
-"Get more resources" = "Mua thêm dung lượng";
 "Downloading" = "Đang tải xuống";
 "Start Creating" = "Bắt đầu sáng tạo";
 "Tap to create a new project" = "Chạm để tạo dự án mới";
@@ -77,13 +75,12 @@
 "Couldn't share project" = "Không thể chia sẻ dự án";
 "Re-initialize as New Project" = "Khởi tạo lại thành dự án mới";
 "Discard & Delete" = "Bỏ và xóa";
-"Hey you, professional editor…" = "Này bạn, nhà biên tập chuyên nghiệp…";
-"I know ads is frustrating, but in order to keep this app available, I…huhu,…have to add ads to survive in this world. Without money, I can't promote this app further to more people. I can't host my web because domain soon expire. Huhu. I need your help…" = "Mình biết quảng cáo rất phiền, nhưng để ứng dụng này còn tồn tại, mình… huhu… buộc phải thêm quảng cáo để sống sót. Không có tiền thì mình không thể giới thiệu ứng dụng đến nhiều người hơn, và cũng không thể duy trì trang web vì tên miền sắp hết hạn. Huhu. Mình cần bạn giúp…";
-"Show rewarded ads (More juicy money)" = "Xem quảng cáo có thưởng (nhiều tiền hơn nè)";
-"I don't have time, show interstitial, skippable ads" = "Mình không có thời gian, cứ hiện quảng cáo toàn màn hình có thể bỏ qua";
-"It's your problem. Go bankrupt I don't care" = "Việc của bạn thôi. Phá sản đi, mình không quan tâm";
-"Tip! I don't like ads either, you can turn off this popup in Settings. I ain't mad at you 😚" = "Mẹo nhỏ! Mình cũng không thích quảng cáo đâu, bạn có thể tắt cửa sổ này trong Cài đặt. Mình không giận bạn đâu 😚";
-"Early access warning" = "Cảnh báo truy cập sớm";
+"Hey there, professional editor…" = "Chào bạn, nhà biên tập chuyên nghiệp…";
+"DoubleClips is free and shows ads. Pick the kind you prefer, or skip it this time. It's completely up to you." = "DoubleClips miễn phí và có hiển thị quảng cáo. Bạn chọn loại mình thích, hoặc bỏ qua lần này. Hoàn toàn tùy bạn.";
+"Watch a rewarded ad" = "Xem quảng cáo có thưởng";
+"Show a full-screen ad" = "Xem quảng cáo toàn màn hình";
+"Not today, I have a video to finish" = "Để hôm khác, mình còn video phải làm";
+"Tip: you can turn this popup off in Settings. No hard feelings 😚" = "Mẹo nhỏ: bạn có thể tắt cửa sổ này trong Cài đặt. Mình không giận đâu 😚";
 "This app will undergo many core changes in the near future. If you update to the latest version and find that your project can't be edited or modified, don't panic—just click the three-line menu button and select \"Share project\" to create a backup. Your work is still there; it just needs to be migrated to the new version. Then visit our GitHub page and submit an issue including the version. Thank you for using our app." = "Ứng dụng này sẽ có nhiều thay đổi lớn trong thời gian tới. Nếu sau khi cập nhật bản mới nhất mà dự án của bạn không thể chỉnh sửa, đừng hoảng—hãy bấm nút menu ba gạch và chọn \"Chia sẻ dự án\" để tạo bản sao lưu. Công sức của bạn vẫn còn đó, chỉ cần chuyển sang phiên bản mới. Sau đó hãy vào trang GitHub của chúng tôi và gửi báo lỗi kèm số phiên bản. Cảm ơn bạn đã sử dụng ứng dụng.";
 "Known issues in this version:" = "Các lỗi đã biết trong phiên bản này:";
 "Fetching issues…" = "Đang tải danh sách lỗi…";
@@ -99,7 +96,6 @@
 "System Default" = "Theo hệ thống";
 "Language" = "Ngôn ngữ";
 "Ads popup" = "Cửa sổ quảng cáo";
-"Early access & Issues Notification Popup" = "Cửa sổ thông báo truy cập sớm & lỗi đã biết";
 "Preview thumbnails" = "Ảnh xem trước thu nhỏ";
 "Terms of Service" = "Điều khoản dịch vụ";
 "Privacy Policy" = "Chính sách quyền riêng tư";
@@ -224,7 +220,7 @@
 "Audio Bar Gap" = "Khoảng cách cột âm thanh";
 "Canvas Editing" = "Chỉnh sửa canvas";
 "Snap to Guides" = "Bắt dính vào đường dẫn";
-"Constant rate factor, hardware acceleration, preset, tune and clip cap are used by FFmpeg exports on Android and desktop. They are saved with the project, but the iOS export always uses the hardware H.264 encoder (resolution, framerate, bitrate and stretch apply here too)." = "Hệ số tốc độ không đổi, tăng tốc phần cứng, cấu hình, tinh chỉnh và giới hạn clip được dùng khi xuất bằng FFmpeg trên Android và máy tính. Chúng được lưu cùng dự án, nhưng bản xuất trên iOS luôn dùng bộ mã hóa H.264 phần cứng (độ phân giải, tốc độ khung hình, bitrate và kéo giãn vẫn áp dụng).";
+"Constant rate factor, hardware acceleration, preset, tune and clip cap are saved with the project for other devices. Exports on this device use the built-in hardware H.264 encoder, with the resolution, framerate and bitrate above." = "Hệ số CRF, tăng tốc phần cứng, preset, tune và giới hạn clip được lưu cùng dự án cho các thiết bị khác. Trên thiết bị này, việc xuất dùng bộ mã hóa H.264 phần cứng có sẵn, với độ phân giải, tốc độ khung hình và bitrate ở trên.";
 "TEMPLATE" = "MẪU";
 "Export complete" = "Xuất hoàn tất";
 "Share / Save to Files" = "Chia sẻ / Lưu vào Tệp";
@@ -292,7 +288,7 @@
 "Text styles" = "Kiểu văn bản";
 "Save as a style" = "Lưu thành kiểu";
 "Transition" = "Chuyển cảnh";
-"Not drawn on iOS yet: this one plays as a cross fade here. The style is kept in the project for Android and desktop." = "Chưa được vẽ trên iOS: ở đây nó phát như mờ chồng. Kiểu này vẫn được giữ trong dự án cho Android và máy tính.";
+"This one plays as a cross fade here. The style is kept in the project for your other devices." = "Kiểu này được phát dưới dạng mờ chồng ở đây. Kiểu gốc vẫn được giữ trong dự án cho các thiết bị khác của bạn.";
 "TIMING" = "THỜI GIAN";
 "Timing" = "Thời gian";
 "Apply to all on this track" = "Áp dụng cho tất cả trên track này";
@@ -855,7 +851,7 @@
 "There is no text on the timeline." = "Timeline không có chữ nào.";
 "There was nothing to translate." = "Không có gì để dịch.";
 "This needs about %@ credits and you have %@ left today." = "Việc này cần khoảng %@ tín dụng, hôm nay bạn còn %@.";
-"This needs about %@ credits, more than the %@ your plan allows in one day. Choose less, or get more resources." = "Việc này cần khoảng %@ tín dụng, nhiều hơn %@ mà gói của bạn cho phép trong một ngày. Hãy chọn ít hơn hoặc nâng cấp tài nguyên.";
+"This needs about %@ credits, more than the %@ your plan allows in one day. Choose less." = "Việc này cần khoảng %@ tín dụng, nhiều hơn %@ mà gói của bạn cho phép trong một ngày. Hãy chọn ít hơn.";
 "Translate" = "Dịch";
 "Translate text" = "Dịch chữ";
 "Translate to" = "Dịch sang";
@@ -965,9 +961,9 @@
 "Reduction (dB)" = "Mức giảm (dB)";
 "Noise" = "Tiếng ồn";
 "Noise can't be reduced." = "Không thể giảm tiếng ồn.";
-"The cleaned copy is made in the background; until it is ready the original plays. The result is close to, not identical to, Desktop and Android." = "Bản đã lọc được tạo ngầm; trong lúc chờ sẽ phát bản gốc. Kết quả gần giống, không hoàn toàn giống Desktop và Android.";
+"The cleaned copy is made in the background; until it is ready the original plays. The result is close to, not identical to, other versions of the app." = "Bản đã lọc được tạo ngầm; trong lúc chờ sẽ phát bản gốc. Kết quả gần giống, không hoàn toàn giống các phiên bản khác của ứng dụng.";
 "The cleaned copy is made in the background; until it is ready the original plays." = "Bản đã lọc được tạo ngầm; trong lúc chờ sẽ phát bản gốc.";
-"The cleaned copy is made in the background; until it is ready the original plays. Without FFmpeg in this build the result is close to, not identical to, Desktop and Android." = "Bản đã lọc được tạo ngầm; trong lúc chờ sẽ phát bản gốc. Bản dựng này không có FFmpeg nên kết quả gần giống, không hoàn toàn giống Desktop và Android.";
+"The cleaned copy is made in the background; until it is ready the original plays. Without FFmpeg in this build the result is close to, not identical to, other versions of the app." = "Bản đã lọc được tạo ngầm; trong lúc chờ sẽ phát bản gốc. Bản dựng này không có FFmpeg nên kết quả gần giống, không hoàn toàn giống các phiên bản khác của ứng dụng.";
 "Mute track" = "Tắt tiếng track";
 "Unmute track" = "Bật tiếng track";
 "Voiceover" = "Lồng tiếng";
@@ -1253,3 +1249,22 @@
 "The host's disk is full: %@ was not sent." = "Ổ đĩa của người chia sẻ đã đầy: chưa gửi được %@.";
 "%@ was not sent: you can watch this project but not change it." = "Chưa gửi %@: bạn chỉ có thể xem dự án này.";
 "%@ could not be transferred. It is tried again when the connection is back." = "Không truyền được %@. Sẽ thử lại khi có lại kết nối.";
+
+/* App Review: feedback, reports, hidden people, account */
+"Tell us what went wrong or what you would like to see." = "Hãy cho chúng tôi biết điều gì chưa ổn hoặc bạn muốn có thêm gì.";
+"Report a template" = "Báo cáo một mẫu";
+"Report a comment" = "Báo cáo một bình luận";
+"What is wrong with it?" = "Nội dung này có vấn đề gì?";
+"Delete account" = "Xóa tài khoản";
+"Hide this person" = "Ẩn người này";
+"Hide @%@?" = "Ẩn @%@?";
+"People" = "Mọi người";
+"More" = "Thêm";
+"No hidden people." = "Chưa ẩn ai.";
+"People and templates you hid. They stay hidden on this phone only; show them again here." = "Những người và mẫu bạn đã ẩn. Chúng chỉ bị ẩn trên điện thoại này; bạn có thể hiện lại ở đây.";
+"Their assets, templates and comments won't show on this phone. You can undo it in Settings > Hidden content." = "Tài nguyên, mẫu và bình luận của họ sẽ không hiện trên điện thoại này. Bạn có thể hoàn tác trong Cài đặt > Nội dung đã ẩn.";
+"It was made with an older version of DoubleClips and can't be used here. Try another template." = "Mẫu này được tạo bằng phiên bản DoubleClips cũ và không dùng được ở đây. Hãy thử mẫu khác.";
+
+"I agree to the Terms of Service and Privacy Policy. Objectionable content and abusive users are not tolerated: such content is removed and the account is closed." = "Tôi đồng ý với Điều khoản dịch vụ và Chính sách bảo mật. Nội dung phản cảm và người dùng lạm dụng không được dung thứ: nội dung đó sẽ bị gỡ và tài khoản bị đóng.";
+"The audio of these clips is sent to Van Vat Corp's own server to be turned into text. It is deleted afterwards and never goes to another AI company." = "Âm thanh của các clip này được gửi đến máy chủ riêng của Van Vat Corp để chuyển thành văn bản. Sau đó âm thanh bị xóa và không bao giờ được gửi cho công ty AI nào khác.";
+"This text is sent to Van Vat Corp's own server to be translated. It isn't stored and never goes to another AI company." = "Văn bản này được gửi đến máy chủ riêng của Van Vat Corp để dịch. Văn bản không được lưu lại và không bao giờ được gửi cho công ty AI nào khác.";

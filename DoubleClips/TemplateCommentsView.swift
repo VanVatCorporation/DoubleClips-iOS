@@ -22,6 +22,9 @@ struct TemplateCommentsView: View {
     @State private var posting = false
     @State private var errorText: String?
     @State private var deleteTarget: TemplateCommentItem?
+    @State private var hidePerson: String?
+    @State private var reportNote: String?
+    @ObservedObject private var hidden = HiddenContent.shared
     @State private var firstLoadDone = false
     @State private var attachments: [TemplateCommentAttachment] = []
     @State private var photoItems: [PhotosPickerItem] = []
@@ -43,6 +46,8 @@ struct TemplateCommentsView: View {
 
     /// Top-level comments (newest first), each followed by its replies (oldest first).
     private var rows: [Row] {
+        let blocked = Set(hidden.authors.map { $0.lowercased() })       // people the user hid
+        let loaded = self.loaded.filter { !blocked.contains($0.username.lowercased()) }
         var byId: [String: TemplateCommentItem] = [:]
         for c in loaded { byId[c.id] = c }
         var roots: [TemplateCommentItem] = []
@@ -86,6 +91,8 @@ struct TemplateCommentsView: View {
             guard case .success(let urls) = result else { return }
             for url in urls { add { try TemplateAPI.makeCommentAttachment(from: url) } }
         }
+        .hidePersonConfirmation($hidePerson) { HiddenContent.shared.hideAuthor($0) }
+        .reportNote($reportNote)
         .alert("Delete this comment?", isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } })) {
             Button("Delete", role: .destructive) {
                 if let target = deleteTarget { Task { await delete(target) } }
@@ -147,7 +154,15 @@ struct TemplateCommentsView: View {
                     if commentsEnabled {
                         Button("Reply") { replyTo = c; inputFocused = true }
                     }
-                    if mine { Button("Delete", role: .destructive) { deleteTarget = c } }
+                    if mine {
+                        Button("Delete", role: .destructive) { deleteTarget = c }
+                    } else {
+                        Menu {
+                            Button { Feedback.openMail(Feedback.reportURL(comment: c, on: template)) { reportNote = $0 } } label: { Label("Report", systemImage: "flag") }
+                            Button(role: .destructive) { hidePerson = c.username } label: { Label("Hide this person", systemImage: "person.slash") }
+                        } label: { Image(systemName: "ellipsis").frame(width: 32, height: 24).contentShape(Rectangle()) }
+                        .accessibilityLabel("More")
+                    }
                 }
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(.secondary)

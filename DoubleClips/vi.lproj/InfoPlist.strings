@@ -1,2 +1,3 @@
 "NSMicrophoneUsageDescription" = "Micro được dùng để ghi âm lồng tiếng trên dòng thời gian.";
 "NSLocalNetworkUsageDescription" = "DoubleClips tìm và tham gia các dự án mà người khác chia sẻ trong mạng này để cùng chỉnh sửa.";
+"NSPhotoLibraryAddUsageDescription" = "DoubleClips lưu video bạn đã xuất vào thư viện Ảnh.";

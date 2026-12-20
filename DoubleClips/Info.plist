@@ -22,6 +22,8 @@
 		<string>en</string>
 		<string>vi</string>
 	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_doubleclips._tcp</string>

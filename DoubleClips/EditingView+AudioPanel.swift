@@ -221,7 +221,7 @@ extension EditingView {
                     }
                     Text(L(FFmpegBackend.isAvailable
                            ? "The cleaned copy is made in the background; until it is ready the original plays."
-                           : "The cleaned copy is made in the background; until it is ready the original plays. Without FFmpeg in this build the result is close to, not identical to, Desktop and Android."))
+                           : "The cleaned copy is made in the background; until it is ready the original plays. Without FFmpeg in this build the result is close to, not identical to, other versions of the app."))
                         .font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
                 }
             }

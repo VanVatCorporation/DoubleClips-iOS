@@ -87,7 +87,6 @@ struct PostAssetView: View {
                 if let errorText {
                     Section {
                         Text(errorText).foregroundColor(.red).font(.footnote)
-                        if quotaFailure { GetMoreResourcesButton() }
                     }
                 }
             }

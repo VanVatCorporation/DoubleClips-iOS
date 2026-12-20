@@ -99,7 +99,7 @@ struct ProjectSettingsSheet: View {
                     VStack(alignment: .leading, spacing: 18) {
                         encodingSection
                         advancedSection
-                        Text("Constant rate factor, hardware acceleration, preset, tune and clip cap are used by FFmpeg exports on Android and desktop. They are saved with the project, but the iOS export always uses the hardware H.264 encoder (resolution, framerate, bitrate and stretch apply here too).")
+                        Text("Constant rate factor, hardware acceleration, preset, tune and clip cap are saved with the project for other devices. Exports on this device use the built-in hardware H.264 encoder, with the resolution, framerate and bitrate above.")
                             .font(.footnote)
                             .foregroundColor(.secondary)
                             .padding(.horizontal, 4)

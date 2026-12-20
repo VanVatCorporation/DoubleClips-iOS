@@ -6,7 +6,8 @@ struct LoginView: View {
     
     @State private var email: String = ""
     @State private var password: String = ""
-    @State private var rememberMe: Bool = false
+    /// The App Store wants the rules for posted content agreed to before anyone signs in: never ticked beforehand.
+    @State private var agreed: Bool = false
     @State private var isLoading: Bool = false
     @State private var errorMessage: String?
     
@@ -55,9 +56,7 @@ struct LoginView: View {
                         
                         Spacer()
                         
-                        Button("Register") {
-                            // TODO: Navigate to Register screen
-                        }
+                        Link("Register", destination: AccountLinks.register)
                         .font(.system(size: 16, weight: .medium))
                         .foregroundColor(.mdPrimary)
                     }
@@ -94,13 +93,27 @@ struct LoginView: View {
                         .cornerRadius(12)
                     }
                     
-                    // Remember Me Checkbox
-                    Toggle(isOn: $rememberMe) {
-                        Text("Remember me")
-                            .font(.system(size: 16))
-                            .foregroundColor(.primary)
+                    // Terms Checkbox
+                    Button { agreed.toggle() } label: {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: agreed ? "checkmark.square.fill" : "square")
+                                .font(.system(size: 22))
+                                .foregroundColor(agreed ? .mdPrimary : .secondary)
+                            Text("I agree to the Terms of Service and Privacy Policy. Objectionable content and abusive users are not tolerated: such content is removed and the account is closed.")
+                                .font(.system(size: 14))
+                                .foregroundColor(.primary)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    .toggleStyle(CheckboxToggleStyle())
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(agreed ? [.isToggle, .isSelected] : .isToggle)
+                    HStack(spacing: 20) {
+                        Link("Terms of Service", destination: OpenEditzTerms.pageURL(slug: "terms", lang: AppLanguage.currentCode))
+                        Link("Privacy Policy", destination: OpenEditzTerms.pageURL(slug: "privacy", lang: AppLanguage.currentCode))
+                    }
+                    .font(.system(size: 14, weight: .medium))
                     
                     // Error Message
                     if let errorMessage = errorMessage {
@@ -128,8 +141,8 @@ struct LoginView: View {
                         .foregroundColor(.white)
                         .cornerRadius(12)
                     }
-                    .disabled(isLoading || email.isEmpty || password.isEmpty)
-                    .opacity((isLoading || email.isEmpty || password.isEmpty) ? 0.6 : 1.0)
+                    .disabled(!canSignIn)
+                    .opacity(canSignIn ? 1.0 : 0.6)
                 }
                 .frame(maxWidth: 500)
                 .padding(24)
@@ -150,6 +163,8 @@ struct LoginView: View {
     }
     
     // MARK: - Helper Methods
+    
+    private var canSignIn: Bool { agreed && !isLoading && !email.isEmpty && !password.isEmpty }
     
     private func checkExistingSession() {
         authRepo.checkSession { result in

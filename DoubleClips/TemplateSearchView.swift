@@ -46,9 +46,8 @@ struct TemplateSearchView: View {
         .toolbar(.hidden, for: .tabBar)
         .navigationBarBackButtonHidden(true)
         .navigationDestination(for: SearchPreviewRoute.self) { route in
-            if let index = pager.items.firstIndex(where: { $0.id == route.templateId }) {
-                TemplatePreviewView(pager: pager, initialScrollIndex: index)
-            }
+            // always a page: when the template it was opened with is hidden there, the page itself goes on to the next one
+            TemplatePreviewView(pager: pager, initialScrollIndex: pager.items.firstIndex(where: { $0.id == route.templateId }) ?? 0)
         }
         .hideTemplateConfirmation($pendingHide) { pager.hide($0) }
         .task {

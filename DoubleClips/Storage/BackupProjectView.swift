@@ -80,7 +80,6 @@ struct BackupProjectView: View {
             case .failed(let message):
                 Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 48)).foregroundStyle(.orange)
                 Text(L(message)).multilineTextAlignment(.center).padding(.horizontal, 30)
-                if backup.quotaFailure { GetMoreResourcesButton() }
                 Button("Back") { model.dismissBackup() }.buttonStyle(.bordered)
             }
             Spacer()

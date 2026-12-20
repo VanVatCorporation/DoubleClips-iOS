@@ -1,10 +1,5 @@
 import SwiftUI
 
-/// Where account tiers are bought. Tiers live on the account (one pack for every Van Vat service).
-enum Plans {
-    static let url = URL(string: "https://account.vanvatcorp.com/account-center/#plans")!
-}
-
 enum QuotaTone {
     case normal, warn, danger
 
@@ -85,16 +80,9 @@ enum QuotaText {
     }
 }
 
-/// "Get more resources": opens the account tier upgrade in the browser.
-struct GetMoreResourcesButton: View {
-    @Environment(\.openURL) private var openURL
-    var body: some View {
-        Button { openURL(Plans.url) } label: { Label("Get more resources", systemImage: "arrow.up.circle") }
-    }
-}
-
 /// Storage + daily limits + plan, for the top of the Storage tab. Minimalist: only the storage bar shows;
-/// the chevron animates open to reveal the plan, the daily limits and the upgrade link.
+/// the chevron animates open to reveal the plan, and the daily limits. (No link to buy more: the App Store
+/// allows paid plans only through In-App Purchase, 3.1.1.)
 struct QuotaSummary: View {
     let me: Me
     @State private var expanded = false
@@ -133,7 +121,6 @@ struct QuotaSummary: View {
                                      label: Lf("Today: compute %@ / %@ credits", QuotaText.credits(usage.computeUsed ?? 0), QuotaText.credits(limit)), caption: reset)
                         }
                     }
-                    GetMoreResourcesButton().font(.footnote)
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }

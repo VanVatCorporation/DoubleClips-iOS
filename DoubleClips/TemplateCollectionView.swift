@@ -62,9 +62,8 @@ struct TemplateCollectionView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: TemplateData.self) { template in
-                if let index = pager.items.firstIndex(where: { $0.id == template.id }) {
-                    TemplatePreviewView(pager: pager, initialScrollIndex: index)
-                }
+                // always a page: when the template it was opened with is hidden there, the page itself goes on to the next one
+                TemplatePreviewView(pager: pager, initialScrollIndex: pager.items.firstIndex(where: { $0.id == template.id }) ?? 0)
             }
         }
     }

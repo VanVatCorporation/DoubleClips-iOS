@@ -252,7 +252,7 @@ extension EditingView {
                 let current = TransitionPlan.normalizedStyle(transition.effect.style)
                 if current != "none",
                    !(styles.first(where: { $0.normalized == current })?.isDrawn ?? false) {
-                    Text("Not drawn on iOS yet: this one plays as a cross fade here. The style is kept in the project for Android and desktop.")
+                    Text("This one plays as a cross fade here. The style is kept in the project for your other devices.")
                         .font(.system(size: 11))
                         .foregroundColor(.orange.opacity(0.9))
                 }

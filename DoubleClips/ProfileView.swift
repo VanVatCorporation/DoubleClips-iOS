@@ -5,8 +5,10 @@ struct ProfileView: View {
     @State private var isLoading: Bool = false
     @State private var showLoginView: Bool = false
     @State private var showSettingsView: Bool = false
-    /// Feedback: the early access popup, which has the GitHub issues and email buttons.
+    /// Feedback: GitHub issues or an email.
     @State private var showFeedback: Bool = false
+    @State private var showLegal: Bool = false
+    @Environment(\.openURL) private var openURL
     /// Statistics: the phone's own numbers, plus (signed in) how the account's templates perform.
     @State private var showStatistics: Bool = false
     /// The account's Liked / Saved templates, shown full screen.
@@ -179,8 +181,15 @@ struct ProfileView: View {
                                     SettingsRow(icon: "bookmark.circle.fill", title: "Saved Assets", height: 50)
                                 }
                                 Divider().padding(.leading, 56)
-                                SettingsRow(icon: "questionmark.circle.dashed", title: "Legal information", height: 50)
+                                Button(action: { showLegal = true }) { SettingsRow(icon: "doc.text", title: "Legal information", height: 50) }
                                 
+                                Divider().padding(.leading, 56)
+                                // Deleting happens on the website, signed in: this opens that page itself
+                                Button(action: { openURL(AccountLinks.delete) }) {
+                                    SettingsRow(icon: "person.crop.circle.badge.minus", title: "Delete account", height: 50)
+                                }
+                                Divider().padding(.leading, 56)
+
                                 // Log Out
                                 Button(action: performLogout) {
                                     HStack(spacing: 16) {
@@ -203,7 +212,7 @@ struct ProfileView: View {
                                 // Android structure shows these options but likely requires login to access.
                                 // For visual parity with xml (it handles visibility dynamically), let's show items but protected.
                                 // But keeping it simple: Android hides Log Out.
-                                SettingsRow(icon: "questionmark.circle.dashed", title: "Legal information", height: 50)
+                                Button(action: { showLegal = true }) { SettingsRow(icon: "doc.text", title: "Legal information", height: 50) }
                             }
                         }
                         .background(.ultraThinMaterial)
@@ -226,8 +235,9 @@ struct ProfileView: View {
                 }
             }
             .sheet(isPresented: $showFeedback) {
-                EarlyAccessPopup(fromFeedback: true)
+                FeedbackView()
             }
+            .sheet(isPresented: $showLegal) { LegalInfoView() }
             .sheet(isPresented: $showSettingsView) {
                 NavigationStack {
                     SettingsView()

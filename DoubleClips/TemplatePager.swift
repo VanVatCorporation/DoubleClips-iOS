@@ -50,7 +50,7 @@ final class TemplatePager: ObservableObject {
     func dropHiddenFromList() -> Bool {
         guard hidesTemplates else { return false }
         let before = items.count
-        items.removeAll { HiddenContent.shared.isHidden(templateId: $0.templateId) }
+        items.removeAll { HiddenContent.shared.hides($0) }
         return items.count != before
     }
 
@@ -106,7 +106,7 @@ final class TemplatePager: ObservableObject {
 
             if replacing { delivered = [] }
             var fresh: [TemplateData] = []
-            for t in page.items where !(hidesTemplates && HiddenContent.shared.isHidden(templateId: t.templateId))
+            for t in page.items where !(hidesTemplates && HiddenContent.shared.hides(t))
                 && delivered.insert(t.templateId.lowercased()).inserted { fresh.append(t) }
             if replacing { items = fresh } else { items.append(contentsOf: fresh) }
             didStart = true
