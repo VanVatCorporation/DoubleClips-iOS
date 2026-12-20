@@ -409,9 +409,11 @@ final class HiddenContent: ObservableObject {
 
     // MARK: asset authors
 
-    func hideAuthor(_ name: String) {
+    /// `source` = the id of the post it was chosen on: the developers are told (when signed in) and can look at it.
+    func hideAuthor(_ name: String, from source: String?) {
         BlockedAuthors.block(name)
         authors = BlockedAuthors.displayNames
+        ReportAPI.noticeHidden(name, context: source)
     }
 
     func showAuthor(_ name: String) {

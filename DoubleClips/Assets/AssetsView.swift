@@ -159,7 +159,7 @@ struct AssetsView: View {
             .sheet(isPresented: $showMine) { MyAssetsView() }
             .sheet(isPresented: $showPacks) { PacksView(target: target) }
             .sheet(item: $reportAsset) { ReportAssetSheet(asset: $0) }
-            .hideAuthorConfirmation($pendingHideOwner) { hidden.hideAuthor($0) }
+            .hideAuthorConfirmation($pendingHideOwner) { hidden.hideAuthor($0, from: nil) }
             .alert("Sign in to post assets", isPresented: $showSignIn) { Button("OK", role: .cancel) {} } message: {
                 Text("Sign in from the Profile tab to post assets, manage them and download.")
             }
@@ -458,7 +458,7 @@ extension View {
                            presenting: owner.wrappedValue) { asked in
             Button("Hide", role: .destructive) { onConfirm(asked) }
         } message: { _ in
-            Text("Their assets won't show in the Assets tab on this phone.")
+            Text("Their assets, templates and comments won't show on this phone. You can undo it in Settings > Hidden content. If you are signed in, we are told too, so we can check what they post.")
         }
     }
 }
