@@ -38,6 +38,9 @@ final class AppNotifications: NSObject, ObservableObject, UNUserNotificationCent
 
     private let defaults = UserDefaults.standard
     private var center: UNUserNotificationCenter { .current() }
+    /// Taking a reminder back waits for an answer from the system's notification service. On the main thread a slow service
+    /// froze the editor while it opened, so it happens here, one call after another (a new reminder is never taken back by an older call).
+    private let serviceQueue = DispatchQueue(label: "doubleclips.notifications", qos: .utility)
 
     private override init() { super.init() }
 
@@ -90,7 +93,7 @@ final class AppNotifications: NSObject, ObservableObject, UNUserNotificationCent
         let fireDate = Self.reminderTime(from: Date())
         let title = project.projectTitle.isEmpty ? URL(fileURLWithPath: project.projectPath).lastPathComponent : project.projectTitle
 
-        center.getNotificationSettings { settings in
+        serviceQueue.async { self.center.getNotificationSettings { settings in
             switch settings.authorizationStatus {
             case .authorized, .provisional, .ephemeral: break
             default: return   // not allowed: nothing would be shown anyway
@@ -112,12 +115,12 @@ final class AppNotifications: NSObject, ObservableObject, UNUserNotificationCent
             self.center.add(request) { error in
                 if error == nil { self.defaults.set(project.projectPath, forKey: Self.reminderProjectKey) }
             }
-        }
+        } }
     }
 
     /// The user is back in the editor (or turned reminders off): the waiting reminder goes.
     func cancelProjectReminder() {
-        center.removePendingNotificationRequests(withIdentifiers: [Self.reminderID])
+        serviceQueue.async { self.center.removePendingNotificationRequests(withIdentifiers: [Self.reminderID]) }
         defaults.removeObject(forKey: Self.reminderProjectKey)
     }
 

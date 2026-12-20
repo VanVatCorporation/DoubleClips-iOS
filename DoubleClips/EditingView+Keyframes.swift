@@ -262,59 +262,72 @@ extension EditingView.Clip {
             trackIndex: trackIndex, type: type, isClipHasAudio: isClipHasAudio,
             width: width, height: height
         )
-        c.startClipTrim = startClipTrim
-        c.endClipTrim = endClipTrim
-        c.originalDuration = originalDuration
-        c.videoProperties = videoProperties
-        c.keyframes = keyframes
-        c.isMute = isMute
-        c.unknownKeys = unknownKeys   // another platform's keys go with the copy (split, duplicate, paste)
-        c.isReverse = isReverse
-        c.removeBackground = removeBackground
-        c.removeBackgroundFeather = removeBackgroundFeather
-        c.removeBackgroundShift = removeBackgroundShift
-        c.removeBackgroundSharpness = removeBackgroundSharpness
-        c.audioVolume = audioVolume
-        c.audioGainDb = audioGainDb
-        c.audioPan = audioPan
-        c.audioVolumeL = audioVolumeL
-        c.audioVolumeR = audioVolumeR
-        c.audioFadeIn = audioFadeIn
-        c.audioFadeOut = audioFadeOut
-        c.audioPitchSemitones = audioPitchSemitones
-        c.audioAdjustPitch = audioAdjustPitch
-        c.audioNormalize = audioNormalize
-        c.audioNormalizeDb = audioNormalizeDb
-        c.audioDuck = audioDuck
-        c.audioDuckDb = audioDuckDb
-        c.audioDenoise = audioDenoise
-        c.audioDenoiseDb = audioDenoiseDb
-        c.voiceCleanup = voiceCleanup
-        c.isLockedForTemplate = isLockedForTemplate
-        c.additionalFFmpegCommand = additionalFFmpegCommand
-        c.endTransition = endTransition
-        c.endTransitionEnabled = endTransitionEnabled
-        c.inAnimation = inAnimation
-        c.outAnimation = outAnimation
-        c.comboAnimation = comboAnimation
-        c.textAnimations = textAnimations
-        c.masks = masks
-        c.templateGroup = templateGroup
-        c.groupId = groupId   // callers that make a real copy (clone / paste) remap it with ClipGrouping.remapForCopy
-        c.blendMode = blendMode
-        c.chromaKeys = chromaKeys
-        c.opticalFlow = opticalFlow
-        c.motionBlur = motionBlur
-        c.reverseSource = reverseSource
-        c.reversedCopy = reversedCopy
-        c.clipEffect = clipEffect
-        c.textContent = textContent
-        c.fontSize = fontSize
-        c.textStyle = textStyle
-        c.effect = effect
-        c.sceneConfig = sceneConfig
-        c.textureClipName = textureClipName
+        c.take(self)
         return c
+    }
+    
+    /// Takes over every saved value of another clip (a copy; what others changed in live editing). The clip keeps its identity.
+    func take(_ o: EditingView.Clip) {
+        clipName = o.clipName
+        startTime = o.startTime
+        duration = o.duration
+        trackIndex = o.trackIndex
+        type = o.type
+        isClipHasAudio = o.isClipHasAudio
+        width = o.width
+        height = o.height
+        startClipTrim = o.startClipTrim
+        endClipTrim = o.endClipTrim
+        originalDuration = o.originalDuration
+        videoProperties = o.videoProperties
+        keyframes = o.keyframes
+        isMute = o.isMute
+        unknownKeys = o.unknownKeys   // another platform's keys go with the copy (split, duplicate, paste)
+        isReverse = o.isReverse
+        removeBackground = o.removeBackground
+        removeBackgroundFeather = o.removeBackgroundFeather
+        removeBackgroundShift = o.removeBackgroundShift
+        removeBackgroundSharpness = o.removeBackgroundSharpness
+        audioVolume = o.audioVolume
+        audioGainDb = o.audioGainDb
+        audioPan = o.audioPan
+        audioVolumeL = o.audioVolumeL
+        audioVolumeR = o.audioVolumeR
+        audioFadeIn = o.audioFadeIn
+        audioFadeOut = o.audioFadeOut
+        audioPitchSemitones = o.audioPitchSemitones
+        audioAdjustPitch = o.audioAdjustPitch
+        audioNormalize = o.audioNormalize
+        audioNormalizeDb = o.audioNormalizeDb
+        audioDuck = o.audioDuck
+        audioDuckDb = o.audioDuckDb
+        audioDenoise = o.audioDenoise
+        audioDenoiseDb = o.audioDenoiseDb
+        voiceCleanup = o.voiceCleanup
+        isLockedForTemplate = o.isLockedForTemplate
+        additionalFFmpegCommand = o.additionalFFmpegCommand
+        endTransition = o.endTransition
+        endTransitionEnabled = o.endTransitionEnabled
+        inAnimation = o.inAnimation
+        outAnimation = o.outAnimation
+        comboAnimation = o.comboAnimation
+        textAnimations = o.textAnimations
+        masks = o.masks
+        templateGroup = o.templateGroup
+        groupId = o.groupId   // callers that make a real copy (clone / paste) remap it with ClipGrouping.remapForCopy
+        blendMode = o.blendMode
+        chromaKeys = o.chromaKeys
+        opticalFlow = o.opticalFlow
+        motionBlur = o.motionBlur
+        reverseSource = o.reverseSource
+        reversedCopy = o.reversedCopy
+        clipEffect = o.clipEffect
+        textContent = o.textContent
+        fontSize = o.fontSize
+        textStyle = o.textStyle
+        effect = o.effect
+        sceneConfig = o.sceneConfig
+        textureClipName = o.textureClipName
     }
     
     // MARK: Time math (getLocalClipTime / getTrimmedLocalTime / getCutoutDuration)

@@ -50,6 +50,8 @@ private final class CancelFlag {
 }
 
 final class ClipMediaCache {
+    /// Media that was missing is there now (live editing); the object is its file name.
+    static let arrived = Notification.Name("ClipMediaCache.arrived")
     static let shared = ClipMediaCache()
     
     private let lock = NSLock()
@@ -84,7 +86,7 @@ final class ClipMediaCache {
         let raw = "\(url.lastPathComponent)|\(values?.fileSize ?? 0)|\(Int(values?.contentModificationDate?.timeIntervalSince1970 ?? 0))"
         let key = SHA256.hash(data: Data(raw.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
         
-        lock.lock(); fileKeys[url] = key; lock.unlock()
+        if values?.fileSize != nil { lock.lock(); fileKeys[url] = key; lock.unlock() }   // a file that is still to arrive gets its key then
         return key
     }
     
@@ -167,7 +169,9 @@ final class ClipMediaCache {
             generator.maximumSize = CGSize(width: 480, height: 480)
             generators[url] = generator
         }
-        return try? generator.copyCGImage(at: CMTime(seconds: seconds, preferredTimescale: 600), actualTime: nil)
+        let frame = try? generator.copyCGImage(at: CMTime(seconds: seconds, preferredTimescale: 600), actualTime: nil)
+        if frame == nil { generators[url] = nil }   // made while the file was still missing, it would fail forever
+        return frame
     }
     
     // MARK: Scrub PCM cache

@@ -8,6 +8,8 @@ struct AddProjectPopup: View {
     var onImportProject: () -> Void
     /// Called with the title when the user makes a package (creator) project.
     var onNewPackage: (String) -> Void = { _ in }
+    /// Join a project that somebody hosts on the local network.
+    var onJoinNetwork: () -> Void = {}
     
     @State private var projectTitle: String = ""
     @State private var showNewProjectForm: Bool = false
@@ -91,6 +93,16 @@ struct AddProjectPopup: View {
                     }) {
                         OptionCard(icon: "shippingbox", text: "Package", color: .orange)
                     }
+                }
+                .transition(.move(edge: .leading).combined(with: .opacity))
+                
+                Button(action: onJoinNetwork) {
+                    Label(LocalizedStringKey("Join on this network"), systemImage: "person.2.wave.2")
+                        .font(.mdTitleMedium)
+                        .foregroundColor(.mdOnSurface)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .overlay(RoundedRectangle(cornerRadius: Dimens.cornerBase).stroke(Color.mdOutline, lineWidth: 1))
                 }
                 .transition(.move(edge: .leading).combined(with: .opacity))
             }

@@ -152,17 +152,17 @@ extension EditingView {
         }
         
         /// Encode now, write in the background (kept alive briefly if the app is being suspended).
-        static func save(project: ProjectData, timeline: Timeline, settings: VideoSettings) throws {
+        static func save(project: ProjectData, timeline: Timeline, settings: VideoSettings, then: (() -> Void)? = nil) throws {
             let snapshot = try makeSnapshot(project: project, timeline: timeline, settings: settings)
             let task = UIApplication.shared.beginBackgroundTask(withName: "DoubleClips.SaveProject")
             queue.async {
-                write(snapshot)
+                write(snapshot, then)
                 if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
             }
         }
         
         /// Runs on `queue`.
-        private static func write(_ snapshot: TimelineSaveSnapshot) {
+        private static func write(_ snapshot: TimelineSaveSnapshot, _ then: (() -> Void)?) {
             let projectPath = snapshot.project.projectPath
             
             // 1. The timeline itself, atomically (temp file + rename): a crash mid-write
@@ -174,6 +174,7 @@ extension EditingView {
                 print("[Project] Saving timeline failed: \(error)")
                 return
             }
+            then?()
             
             // 2. project.settings — created only when missing, so keys this app doesn't know
             //    (written by a newer Android/desktop build) are never stripped by a re-save.

@@ -281,17 +281,32 @@ enum TemplateGrouping {
         return list
     }
     
-    /// The automatic grouping: clips that share one source (the same file, so the pieces of one split video, or one photo used
-    /// many times) get the same key. A clip whose source is used once is left out. Keys are only labels: `apply` makes the ids.
+    /// Two pieces of a video that start this close to each other in the file (about a frame) start at the same place.
+    static let sameStartSeconds = 0.04
+    
+    /// The automatic grouping, the same rule on every platform (Java: TemplateGrouping.automatic). An image: the same file = the same
+    /// group. A video: every piece is a slot of its own (the pieces of one cut video show different moments), except copies: the same
+    /// file that starts at the same place is one group. A clip that stands alone is left out. Keys are only labels: `apply` makes the ids.
     static func autoAssignment(for timeline: EditingView.Timeline) -> [UUID: String] {
-        func key(_ clip: EditingView.Clip) -> String {
-            (clip.type == .image ? "image|" : "video|") + clip.clipName
+        var starts: [String: [Double]] = [:]        // a video file -> the different places its pieces start at
+        var labels: [(id: UUID, label: String)] = []
+        for item in ordered(timeline) {
+            let clip = item.clip
+            if clip.type == .image {                // a video and a photo with the same name are different files
+                labels.append((clip.id, "image|" + clip.clipName))
+                continue
+            }
+            let start = Double(clip.startClipTrim)
+            var known = starts[clip.clipName] ?? []
+            let at = known.firstIndex { abs($0 - start) <= sameStartSeconds } ?? known.count
+            if at == known.count { known.append(start) }
+            starts[clip.clipName] = known
+            labels.append((clip.id, "video|\(at)|" + clip.clipName))
         }
-        let list = ordered(timeline)
         var counts: [String: Int] = [:]
-        for item in list { counts[key(item.clip), default: 0] += 1 }
+        for item in labels { counts[item.label, default: 0] += 1 }
         var result: [UUID: String] = [:]
-        for item in list where counts[key(item.clip), default: 0] > 1 { result[item.clip.id] = key(item.clip) }
+        for item in labels where counts[item.label, default: 0] > 1 { result[item.id] = item.label }
         return result
     }
     

@@ -148,6 +148,8 @@ struct ProjectData: Identifiable, Codable, Hashable {
         
         // Copy directory
         IOHelper.copyDir(from: projectPath, to: newPath)
+        // The copy is a project of its own: joining again opens the original.
+        try? FileManager.default.removeItem(atPath: IOHelper.combinePath(newPath, LiveRoom.fileName))
         
         // Update properties in the new project
         var clonedData = self

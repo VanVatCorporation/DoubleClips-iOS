@@ -119,6 +119,7 @@ struct ThumbnailTile: View {
     let width: CGFloat
     let height: CGFloat
     @State private var image: UIImage?
+    @State private var arrivals = 0
     
     /// 0.25 s grid: zooming or nudging a trim by a few pixels reuses the cached frame
     /// instead of extracting a new one.
@@ -135,7 +136,8 @@ struct ThumbnailTile: View {
         }
         .frame(width: width, height: height)
         .clipped()
-        .task(id: "\(url.lastPathComponent)|\(quantizedTime)") {
+        .onReceive(NotificationCenter.default.publisher(for: ClipMediaCache.arrived)) { if $0.object as? String == url.lastPathComponent { arrivals += 1 } }
+        .task(id: "\(url.lastPathComponent)|\(quantizedTime)|\(arrivals)") {
             image = await ClipMediaCache.shared.thumbnail(url: url, isVideo: isVideo, time: quantizedTime)
         }
     }
@@ -157,6 +159,7 @@ struct ClipWaveformView: View {
     /// The clip's volume (static or keyframed): each bar is drawn at the loudness you will HEAR, not the file's own. nil = as recorded.
     var volume: WaveformVolume? = nil
     @State private var envelope: WaveformEnvelope?
+    @State private var arrivals = 0
     
     // Android: thumbnailAudioBarWidth / thumbnailAudioBarGap. Edited live in the project settings
     // panel ("Thumbnail Preview"); the canvas redraws when they change.
@@ -215,7 +218,8 @@ struct ClipWaveformView: View {
         .frame(width: blockWidth, height: height, alignment: .topLeading)
         .background(isBand ? Color.black.opacity(0.45) : Color(hex: "#0D1B2A"))
         .clipped()
-        .task(id: url.lastPathComponent) {
+        .onReceive(NotificationCenter.default.publisher(for: ClipMediaCache.arrived)) { if $0.object as? String == url.lastPathComponent { arrivals += 1 } }
+        .task(id: "\(url.lastPathComponent)|\(arrivals)") {
             envelope = await ClipMediaCache.shared.waveform(for: url)
         }
     }

@@ -7,6 +7,16 @@ enum TextAiKind: String, Identifiable {
     var id: String { rawValue }
 }
 
+/// The clips the captions sheet was told to use, by id: a deleted one is left out until an undo brings it back.
+@MainActor
+final class CaptionPicks {
+    /// Whose sound is heard; none = the whole timeline.
+    var audio: [UUID] = []
+    /// The text clip the captions copy (look, place, keyframes, animations); none = the plain caption look.
+    var look: [UUID] = []
+    nonisolated init() {}
+}
+
 /// What the Captions and Translate sheets need from the editor. The closures that change the project are called on the main thread and
 /// each one is ONE undo step.
 struct TextAiHost {
@@ -16,6 +26,8 @@ struct TextAiHost {
     let videoHeight: Int
     /// The selected clips, whatever their track (one clip when a single clip is selected).
     let selectedClips: () -> [EditingView.Clip]
+    /// What the captions sheet was told to use, kept between two openings of it.
+    let captionPicks: CaptionPicks
     /// Puts the captions on ONE new track (or, replacing the previous captions, on the track they were on).
     let placeCaptions: (_ clips: [EditingView.Clip], _ replaceOld: Bool) -> Void
     /// Sets the text of these clips.

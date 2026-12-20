@@ -121,23 +121,44 @@ enum TransitionEditing {
 
 // MARK: - Knot
 
+/// Dark = a plain cut, white = the cut has a transition (the same look as on Android and desktop).
 struct TransitionKnotView: View {
     let style: String?
+    /// Below 1 between very short clips, so their knots don't cover each other.
+    var fit: CGFloat = 1
     var body: some View {
         let active = TransitionPlan.normalizedStyle(style) != "none"
         ZStack {
             RoundedRectangle(cornerRadius: 6)
-                .fill(active ? Color.mdPrimary : Color(hex: "#3A3A3C"))
+                .fill(active ? Color.white : Color(hex: "#2C2C32"))
             RoundedRectangle(cornerRadius: 6)
-                .stroke(Color.white.opacity(active ? 0.0 : 0.5), lineWidth: 1)
-            Image(systemName: "rectangle.2.swap")
-                .font(.system(size: 13, weight: .bold))
-                .foregroundColor(.white)
+                .strokeBorder(active ? Color.black.opacity(0.35) : Color.white.opacity(0.55), lineWidth: 1)
+            TransitionKnotGlyph()
+                .fill(active ? Color(hex: "#007AFF") : Color.white.opacity(0.8))
+                .frame(width: 12, height: 9)
         }
         .frame(width: Constants.TRANSITION_KNOT_SIZE, height: Constants.TRANSITION_KNOT_SIZE)
-        .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
-        .frame(width: Constants.TRANSITION_KNOT_HIT, height: Constants.TRANSITION_KNOT_HIT)
+        .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+        .scaleEffect(fit)
+        .frame(width: Constants.TRANSITION_KNOT_HIT * fit, height: Constants.TRANSITION_KNOT_HIT)
         .contentShape(Rectangle())
+    }
+}
+
+/// Two triangles that meet.
+private struct TransitionKnotGlyph: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let gap = r.width * 0.08
+        p.move(to: CGPoint(x: r.minX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.midX - gap, y: r.midY))
+        p.addLine(to: CGPoint(x: r.minX, y: r.maxY))
+        p.closeSubpath()
+        p.move(to: CGPoint(x: r.maxX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.midX + gap, y: r.midY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+        p.closeSubpath()
+        return p
     }
 }
 
@@ -420,10 +441,13 @@ extension EditingView {
 /// The knot: observes clip A so its colour follows the style chosen in the panel.
 struct TransitionKnotHost: View {
     @ObservedObject var clipA: EditingView.Clip
+    /// Points of the shorter of the two clips.
+    let room: CGFloat
     let onTap: () -> Void
     
     var body: some View {
-        TransitionKnotView(style: clipA.endTransitionEnabled ? clipA.endTransition?.effect.style : nil)
+        TransitionKnotView(style: clipA.endTransitionEnabled ? clipA.endTransition?.effect.style : nil,
+                           fit: max(0.45, min(1, room / (Constants.TRANSITION_KNOT_SIZE + 6))))
             .onTapGesture(perform: onTap)
     }
 }
