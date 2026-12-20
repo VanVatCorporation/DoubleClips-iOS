@@ -59,7 +59,7 @@ func describeServiceError(_ error: Error) -> String {
 /// What a refusal for lack of quota says: how much it needs and what is left.
 func quotaRefusalText(_ q: ServiceError) -> String {
     if !q.fitsOnAnotherDay {
-        return Lf("This needs about %@ credits, more than the %@ your plan allows in one day. Choose less, or get more resources.",
+        return Lf("This needs about %@ credits, more than the %@ your plan allows in one day. Choose less.",
                   creditsText(q.neededCredits), creditsText(q.dailyLimitCredits))
     }
     return Lf("This needs about %@ credits and you have %@ left today.", creditsText(q.neededCredits), creditsText(q.remainingCredits))
@@ -105,7 +105,6 @@ struct TextAiFooter: View {
                         .foregroundStyle(cost > remaining && creditsLimit > 0 ? Color.red : Color.secondary)
                 }
             }
-            Button("Get more resources") { openURL(Plans.url) }.font(.caption).buttonStyle(.borderless)
         }
     }
 }

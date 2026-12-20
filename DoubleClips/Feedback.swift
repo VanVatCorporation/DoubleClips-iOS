@@ -24,4 +24,37 @@ enum Feedback {
         ]
         return parts.url
     }
+
+    /// Opens the mail app. With no mail account set up the address is copied instead, and `fallback` gets a line that says so.
+    static func openMail(_ url: URL?, fallback: @escaping (String) -> Void) {
+        guard let url else { return }
+        UIApplication.shared.open(url) { opened in
+            guard !opened else { return }
+            UIPasteboard.general.string = emails.joined(separator: ", ")
+            fallback(L("No mail app is set up on this device. The addresses were copied."))
+        }
+    }
+
+    // MARK: - Reporting what somebody posted
+    //
+    // Assets have a report route on the server (ReportAssetSheet). Templates and comments have none yet, so those go by email with
+    // everything needed to find the post.
+
+    static func reportURL(template: TemplateData) -> URL? {
+        report(L("Report a template"), ["Template: \(template.templateTitle)", "ID: \(template.templateId)", "Author: @\(template.templateAuthor)"])
+    }
+
+    static func reportURL(comment: TemplateCommentItem, on template: TemplateData) -> URL? {
+        report(L("Report a comment"), ["Comment: \(comment.text.prefix(500))", "Comment ID: \(comment.id)", "Author: @\(comment.username)",
+                                       "Template ID: \(template.templateId)"])
+    }
+
+    private static func report(_ subject: String, _ lines: [String]) -> URL? {
+        var parts = URLComponents()
+        parts.scheme = "mailto"
+        parts.path = emails[0]
+        parts.queryItems = [URLQueryItem(name: "subject", value: subject),
+                            URLQueryItem(name: "body", value: L("What is wrong with it?") + "\n\n\n---\n" + lines.joined(separator: "\n") + "\n" + details)]
+        return parts.url
+    }
 }

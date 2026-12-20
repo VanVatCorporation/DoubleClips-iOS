@@ -65,7 +65,6 @@ struct StorageView: View {
             }
             .quotaWarning($model.warning)
             .alert("Storage", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil; model.errorIsQuota = false } })) {
-                if model.errorIsQuota { Button("Get more resources") { openURL(Plans.url) } }
                 Button("OK", role: .cancel) {}
             } message: { Text(L(model.errorMessage ?? "")) }
             .confirmationDialog("Delete “\(deleteTarget?.name ?? "")” for good?",
@@ -119,7 +118,6 @@ struct StorageView: View {
                             case .done: Text("Uploaded").font(.caption).foregroundStyle(.green)
                             case .failed(let message):
                                 Text(L(message)).font(.caption).foregroundStyle(.red)
-                                if row.quotaFailure { GetMoreResourcesButton().font(.caption) }
                             }
                         }
                     }

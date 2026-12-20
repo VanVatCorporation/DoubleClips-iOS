@@ -276,6 +276,8 @@ struct TranslateSheet: View {
                     TextAiFooter(status: line.text, statusIsError: line.isError, running: model.running,
                                  progress: model.progress, creditsUsed: model.me?.creditsUsed ?? 0,
                                  creditsLimit: model.me?.creditsLimit ?? 0, signedIn: model.signedIn, cost: snap.estimate)
+                } footer: {
+                    Text("This text is sent to Van Vat Corp's own server to be translated. It isn't stored and never goes to another AI company.")
                 }
                 Section {
                     if model.running {
@@ -298,7 +300,6 @@ struct TranslateSheet: View {
         .interactiveDismissDisabled(model.running)
         .onAppear { model.onAppear() }
         .alert("Compute quota", isPresented: Binding(get: { model.quotaMessage != nil }, set: { if !$0 { model.quotaMessage = nil } })) {
-            Button("Get more resources") { openURL(Plans.url) }
             Button("OK", role: .cancel) {}
         } message: { Text(model.quotaMessage ?? "") }
         .openEditzTerms()

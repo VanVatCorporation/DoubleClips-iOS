@@ -465,6 +465,8 @@ struct CaptionsSheet: View {
                     TextAiFooter(status: model.line.text, statusIsError: model.line.isError, running: model.running,
                                  progress: model.progress, creditsUsed: model.me?.creditsUsed ?? 0,
                                  creditsLimit: model.me?.creditsLimit ?? 0, signedIn: model.signedIn, cost: model.estimate)
+                } footer: {
+                    Text("The audio of these clips is sent to Van Vat Corp's own server to be turned into text. It is deleted afterwards and never goes to another AI company.")
                 }
                 Section {
                     if model.running {
@@ -487,7 +489,6 @@ struct CaptionsSheet: View {
         .interactiveDismissDisabled(model.running)       // a job keeps running only while the sheet is locked open (use Cancel)
         .onAppear { model.onAppear() }
         .alert("Compute quota", isPresented: Binding(get: { model.quotaMessage != nil }, set: { if !$0 { model.quotaMessage = nil } })) {
-            Button("Get more resources") { openURL(Plans.url) }
             Button("OK", role: .cancel) {}
         } message: { Text(model.quotaMessage ?? "") }
         .openEditzTerms()

@@ -430,6 +430,11 @@ final class HiddenContent: ObservableObject {
 
     func isHidden(templateId: String) -> Bool { templateIds.contains(templateId.lowercased()) }
 
+    /// Hidden itself, or posted by somebody the user hid.
+    func hides(_ template: TemplateData) -> Bool {
+        isHidden(templateId: template.templateId) || BlockedAuthors.contains(template.templateAuthor)
+    }
+
     func hide(_ template: TemplateData) {
         let id = template.templateId
         guard !id.isEmpty, !isHidden(templateId: id) else { return }

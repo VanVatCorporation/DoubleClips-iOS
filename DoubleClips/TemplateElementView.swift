@@ -148,4 +148,24 @@ extension View {
             Text("It will leave the Templates tab and the search. You can show it again in Settings > Hidden content.")
         }
     }
+
+    /// Asks before everything a person posted is hidden on this phone.
+    func hidePersonConfirmation(_ name: Binding<String?>, onConfirm: @escaping (String) -> Void) -> some View {
+        confirmationDialog(Lf("Hide @%@?", name.wrappedValue ?? ""),
+                           isPresented: Binding(get: { name.wrappedValue != nil }, set: { if !$0 { name.wrappedValue = nil } }),
+                           titleVisibility: .visible,
+                           presenting: name.wrappedValue) { asked in
+            Button("Hide this person", role: .destructive) { onConfirm(asked) }
+            Button("Cancel", role: .cancel) { }
+        } message: { _ in
+            Text("Their assets, templates and comments won't show on this phone. You can undo it in Settings > Hidden content.")
+        }
+    }
+
+    /// A report could not open the mail app: says that the address was copied.
+    func reportNote(_ note: Binding<String?>) -> some View {
+        alert("Report", isPresented: Binding(get: { note.wrappedValue != nil }, set: { if !$0 { note.wrappedValue = nil } })) {
+            Button("OK", role: .cancel) { }
+        } message: { Text(note.wrappedValue ?? "") }
+    }
 }

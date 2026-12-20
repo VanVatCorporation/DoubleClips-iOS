@@ -131,7 +131,7 @@ struct AssetDetailView: View {
                 onBlocked()
                 dismiss()
             }
-        } message: { Text("Their assets won't show in the Assets tab on this phone.") }
+        } message: { Text("Their assets, templates and comments won't show on this phone. You can undo it in Settings > Hidden content.") }
     }
 
     // MARK: the two parts of the page

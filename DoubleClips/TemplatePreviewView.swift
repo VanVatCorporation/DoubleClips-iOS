@@ -16,6 +16,10 @@ struct TemplatePreviewView: View {
     @State var initialScrollIndex: Int // Which item to start on
     /// The template the ... menu's "Hide this template" was chosen for: the popup asks before it is hidden.
     @State private var pendingHide: TemplateData?
+    /// The template whose author the ... menu's "Hide this person" was chosen for.
+    @State private var pendingHideAuthor: TemplateData?
+    /// What to say when there is no mail app to send a report with.
+    @State private var reportNote: String?
     /// Where the active page's ... stand-in is (see MoreButtonFrameKey): the menu is drawn exactly there.
     @State private var moreButtonFrame: CGRect?
     
@@ -31,12 +35,24 @@ struct TemplatePreviewView: View {
     /// being looked at keeps its place. Settings > Hidden content shows the template again.
     private func hideTemplate(_ template: TemplateData) {
         HiddenContent.shared.hide(template)
+        leave(template)
+    }
+
+    /// "Hide this person": the same, for everything they posted.
+    private func hideAuthor(of template: TemplateData) {
+        HiddenContent.shared.hideAuthor(template.templateAuthor)
+        leave(template)
+    }
+
+    /// Goes on to the nearest template that isn't hidden and takes the hidden ones out of the list.
+    private func leave(_ template: TemplateData) {
         guard let index = pager.items.firstIndex(where: { $0.id == template.id }) else {
             pager.dropHiddenFromList()
             presentationMode.wrappedValue.dismiss()
             return
         }
-        let target: Int? = index + 1 < pager.items.count ? index + 1 : (index > 0 ? index - 1 : nil)
+        let stays = { (i: Int) in !HiddenContent.shared.hides(pager.items[i]) }
+        let target: Int? = ((index + 1)..<pager.items.count).first(where: stays) ?? (0..<index).last(where: stays)
         guard let target else {
             pager.dropHiddenFromList()
             presentationMode.wrappedValue.dismiss()           // the only one: nothing to go on to
@@ -108,6 +124,14 @@ struct TemplatePreviewView: View {
                         ?? CGPoint(x: screen.size.width - 37.5 - 3,
                                    y: screen.size.height - (80 + Constants.TEMPLATE_STRIP_BLOCK_HEIGHT) - size.height / 2)
                     Menu {
+                        Button {
+                            Feedback.openMail(Feedback.reportURL(template: pager.items[initialScrollIndex])) { reportNote = $0 }
+                        } label: { Label("Report", systemImage: "flag") }
+                        if !pager.items[initialScrollIndex].templateAuthor.isEmpty {
+                            Button(role: .destructive) {
+                                pendingHideAuthor = pager.items[initialScrollIndex]
+                            } label: { Label("Hide this person", systemImage: "person.slash") }
+                        }
                         Button(role: .destructive) {
                             pendingHide = pager.items[initialScrollIndex]
                         } label: { Label("Hide this template", systemImage: "eye.slash") }
@@ -124,6 +148,10 @@ struct TemplatePreviewView: View {
             }
         }
         .hideTemplateConfirmation($pendingHide) { hideTemplate($0) }
+        .hidePersonConfirmation(Binding(get: { pendingHideAuthor?.templateAuthor }, set: { if $0 == nil { pendingHideAuthor = nil } })) { _ in
+            if let template = pendingHideAuthor { hideAuthor(of: template) }
+        }
+        .reportNote($reportNote)
         .overlay(
             // Back Button (Top Left)
             Button(action: {
@@ -410,7 +438,7 @@ struct TemplatePreviewItemView: View {
         .alert("This template is old", isPresented: $showOldTemplate) {
             Button("OK", role: .cancel) { }
         } message: {
-            Text("It was made with an older version of DoubleClips and can only be rendered with FFmpeg, which isn't available on iOS. Try another template.")
+            Text("It was made with an older version of DoubleClips and can't be used here. Try another template.")
         }
         .fullScreenCover(isPresented: $showTemplateExport) {
             TemplateExportView(template: template)

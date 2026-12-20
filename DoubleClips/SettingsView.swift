@@ -8,7 +8,6 @@ struct SettingsView: View {
     @AppStorage("theme_mode") private var themeMode: String = "system"
     @AppStorage(AppLanguage.storageKey) private var appLanguage: String = AppLanguage.system
     @AppStorage("ads_popup") private var adsPopup: Bool = true
-    @AppStorage("early_access_issues_notification") private var earlyAccessIssuesNotification: Bool = true
     /// Default for NEW projects: copy imported media into the project, or keep pointers to the originals (each project has its own switch).
     @AppStorage(MediaLinks.globalKey) private var importCopiesMedia: Bool = true
     /// Exports: from this speed on the nearest keyframe may stand in for the exact frame (FastFootage).
@@ -45,10 +44,7 @@ struct SettingsView: View {
                 .pickerStyle(.menu)
                 
                 // Ads Popup
-                Toggle("Ads popup", isOn: $adsPopup)
-                
-                // Early Access Notification
-                Toggle("Early access & Issues Notification Popup", isOn: $earlyAccessIssuesNotification)
+                if AdsConsentPopup.isAvailable { Toggle("Ads popup", isOn: $adsPopup) }
                 
                 // Copy imported media (new projects)
                 Toggle("Copy imported media into new projects", isOn: $importCopiesMedia)
@@ -106,7 +102,7 @@ struct SettingsView: View {
                     }
                 }
             } footer: {
-                Text("Asset authors and templates you hid. They stay hidden on this phone only; show them again here.")
+                Text("People and templates you hid. They stay hidden on this phone only; show them again here.")
             }
 
             // About / Info Section (Optional, but good for completeness)
@@ -155,13 +151,13 @@ struct HiddenContentView: View {
         List {
             Section {
                 if hidden.authors.isEmpty {
-                    Text("No hidden asset authors.").foregroundColor(.secondary)
+                    Text("No hidden people.").foregroundColor(.secondary)
                 }
                 ForEach(hidden.authors, id: \.self) { name in
                     row(title: "@" + name, subtitle: nil) { hidden.showAuthor(name) }
                 }
             } header: {
-                header("Asset authors", showAll: hidden.authors.isEmpty ? nil : { hidden.showAllAuthors() })
+                header("People", showAll: hidden.authors.isEmpty ? nil : { hidden.showAllAuthors() })
             }
 
             Section {
