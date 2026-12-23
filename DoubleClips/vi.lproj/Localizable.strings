@@ -137,7 +137,10 @@
 "Blend" = "Hòa trộn";
 "Keyframe" = "Khung hình chính";
 "Multi" = "Chọn nhiều";
-"AllKey" = "Key tất cả";
+"Copy keys" = "Chép key";
+"Paste keys" = "Dán key";
+"Paste keyframes" = "Dán khung hình chính";
+"Copy a clip's keyframes first." = "Hãy sao chép khung hình chính của một clip trước.";
 "Restate" = "Đặt lại";
 "Add media" = "Thêm phương tiện";
 "Select All" = "Chọn tất cả";

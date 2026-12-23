@@ -205,6 +205,11 @@ struct ClipCurveOverlay: View {
             .filter { band($0).bottom - band($0).top >= 8 }
     }
 
+    /// The curve's points inside the clip: one past its end (trimmed, or pasted from a longer clip) would sit on the next clip.
+    private func visiblePoints(_ ch: Channel) -> [Int] {
+        EditingView.ClipCurve.pointIndices(clip, ch).filter { KeyframeCut.inside(clip.keyframes.keyframes[$0].time, clip) }
+    }
+
     /// The curve as a path across the block: the two ends, every point, and steps between (an eased stretch is not a straight one).
     private func path(_ ch: Channel) -> Path {
         var xs: [CGFloat] = [0, blockWidth]
@@ -241,7 +246,7 @@ struct ClipCurveOverlay: View {
                                    style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
                     // The points of a clip nobody is editing are only dots (the editable ones are views, below).
                     if !editable {
-                        for i in EditingView.ClipCurve.pointIndices(clip, ch) {
+                        for i in visiblePoints(ch) {
                             let k = clip.keyframes.keyframes[i]
                             let c = CGPoint(x: x(k.time), y: y(ch, k.value.value(ch.type)))
                             let dot = Path(ellipseIn: CGRect(x: c.x - 2.8, y: c.y - 2.8, width: 5.6, height: 5.6))
@@ -257,7 +262,7 @@ struct ClipCurveOverlay: View {
             if editable {
                 ForEach(shown, id: \.self) { ch in
                     lineHitArea(ch)
-                    ForEach(EditingView.ClipCurve.pointIndices(clip, ch), id: \.self) { index in
+                    ForEach(visiblePoints(ch), id: \.self) { index in
                         pointView(ch, index)
                     }
                 }

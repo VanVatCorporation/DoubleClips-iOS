@@ -102,6 +102,7 @@ struct EditingView: View {
     /// Join (ClipCombiner): a join waiting for the person to pick a look, and the reason a join was refused.
     @State private var pendingJoin: ClipCombiner.Request?
     @State private var joinNotice: String?
+    @State private var keyframeNotice: String?
     /// Android: keepPlayingWhenClipSelected. Off = playing with a clip selected plays only that clip.
     @AppStorage(Constants.PREF_KEEP_PLAYING_SELECTION_KEY) private var keepPlayingWithSelection = false
     
@@ -697,7 +698,9 @@ struct EditingView: View {
                                         onRotate: { rotateSelectedClip() },
                                         onMultiToggle: { toggleMultiSelect() },
                                         onKeyframe: { addKeyframeToSelectedClip() },
-                                        onAllKeyframe: { applyKeyframesToAllClips(selectedOnly: false) },
+                                        canCopyKeys: !(selectedClip?.keyframes.keyframes.isEmpty ?? true),
+                                        onCopyKeys: { copyKeyframes() },
+                                        onPasteKeys: { pasteKeyframes() },
                                         onRestate: { restateSelectedClip() },
                                         onCaptions: { openTextAi(.captions) },
                                         onTranslate: { openTextAi(.translate) },
@@ -733,7 +736,7 @@ struct EditingView: View {
                                         onPaste: { pasteFromClipboard() },
                                         onMultiToggle: { toggleMultiSelect() },
                                         onProperties: { if selectedClipIDs.count >= 1 { withAnimation { activeOverlay = .multiProperties } } },
-                                        onAllKeyframe: { applyKeyframesToAllClips(selectedOnly: true) },
+                                        onPasteKeys: { pasteKeyframes() },
                                         onRestate: { restateSelectedClips() },
                                         onCaptions: { openTextAi(.captions) },
                                         onTranslate: { openTextAi(.translate) },
@@ -920,6 +923,9 @@ struct EditingView: View {
                                   onChanged: { engine.refreshFrame() }, onClose: { showMotionTracking = false; rebuildPreview() })
             }
         }
+        .alert(L("Paste keyframes"), isPresented: Binding(get: { keyframeNotice != nil }, set: { if !$0 { keyframeNotice = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(keyframeNotice ?? "") }
         .alert(L("Motion tracking"), isPresented: Binding(get: { motionTrackingNote != nil }, set: { if !$0 { motionTrackingNote = nil } })) {
             Button(L("OK"), role: .cancel) { }
         } message: { Text(L(motionTrackingNote ?? "")) }
@@ -2040,30 +2046,32 @@ struct EditingView: View {
         rebuildPreview()
     }
     
-    /// applyKeyframeToAllClip — copy the current clip's keyframes onto every other clip
-    /// (single-select) or onto the rest of the multi-selection (multi-select).
-    private func applyKeyframesToAllClips(selectedOnly: Bool) {
-        let source: EditingView.Clip?
-        let targets: [EditingView.Clip]
-        if selectedOnly {
-            let picked = allClips().filter { selectedClipIDs.contains($0.id) }
-            source = picked.first
-            targets = Array(picked.dropFirst())
-        } else {
-            source = selectedClip
-            targets = allClips().filter { $0.id != source?.id && ($0.type == .video || $0.type == .image || $0.type == .text) }
+    /// "Copy keys": the selected clip's keyframes go on the pasteboard (KeyframeClipboard.swift).
+    private func copyKeyframes() {
+        guard let clip = selectedClip, !clip.keyframes.keyframes.isEmpty else { return }
+        cancelPendingCut()                      // the pasteboard no longer holds the cut
+        _ = writePasteboard(clip.keyframes)
+    }
+    
+    /// "Paste keys": every selected clip gets the copied keyframes in place of its own, as one undo step.
+    private func pasteKeyframes() {
+        guard let text = UIPasteboard.general.string, let keys = KeyframeClipboard.parse(text) else {
+            keyframeNotice = L("Copy a clip's keyframes first.")
+            return
         }
-        guard let source, !targets.isEmpty else { return }
-        let sourceKeys = source.keyframes
-        let batch = BatchCommand("Apply keyframes to all")
-        for t in targets {
-            let old = t.keyframes
-            var new = sourceKeys
-            // Keyframes are in local clip time; drop those beyond a shorter target clip.
-            new.keyframes.removeAll { $0.time > t.duration }
-            batch.add(GenericCommand(description: "Keyframes: \(t.clipName)", undo: { t.keyframes = old }, redo: { t.keyframes = new }))
+        let clips = orderedSelectionClips()
+        guard !clips.isEmpty else { return }
+        let new = KeyframeClipboard.pasted(keys, frameRate: projectFrameRate)
+        let batch = BatchCommand("Paste keyframes")
+        for c in clips {
+            let old = c.keyframes, oldTracking = c.motionTracking, oldDuration = c.duration
+            let speedMoves = old.isAnimated(.speed) || new.isAnimated(.speed)      // the clip's length follows its speed
+            batch.add(GenericCommand(description: "Keyframes: \(c.clipName)",
+                                     undo: { c.keyframes = old; c.motionTracking = oldTracking; c.duration = oldDuration },
+                                     redo: { c.keyframes = new; c.motionTracking = nil; if speedMoves { c.refitDuration() } }))
         }
         commandManager.execute(batch)
+        timeline.recalculateDuration()
         rebuildPreview()
     }
     
@@ -3120,7 +3128,8 @@ private struct ClipBlockView: View {
             // inside the block (visual only; the tap still goes to the exact time).
             if isSelected && !isMultiSelected && !isGhostSource {
                 ForEach(Array(clip.keyframes.keyframes.enumerated()), id: \.offset) { _, key in
-                  if !EditingView.ClipCurve.drawnAsCurvePoint(clip, key) {   // a point on a curve is shown there, not as a diamond
+                  // A point on a curve is shown there, not as a diamond; one past the clip's end (trimmed, or pasted from a longer clip) isn't shown.
+                  if !EditingView.ClipCurve.drawnAsCurvePoint(clip, key), KeyframeCut.inside(key.time, clip) {
                     let exact = CGFloat(key.time) * pps
                     let x = min(max(exact, 8), max(8, blockWidth - 8))
                     let active = abs(key.time + clip.startTime - currentTime) <= Constants.KEYFRAME_KNOT_ACTIVE_SECONDS
@@ -3139,7 +3148,7 @@ private struct ClipBlockView: View {
             
             // Mask keyframes: a teal diamond along the bottom edge, tap = jump to it.
             if isSelected && !isMultiSelected && !isGhostSource {
-                ForEach(Array(Set(clip.masks.flatMap { $0.keys.map { $0.time } })).sorted(), id: \.self) { keyTime in
+                ForEach(Array(Set(clip.masks.flatMap { $0.keys.map { $0.time } })).filter { KeyframeCut.inside($0, clip) }.sorted(), id: \.self) { keyTime in
                     let exact = CGFloat(keyTime) * pps
                     let x = min(max(exact, 8), max(8, blockWidth - 8))
                     let active = abs(keyTime + clip.startTime - currentTime) <= Constants.KEYFRAME_KNOT_ACTIVE_SECONDS
@@ -3282,7 +3291,7 @@ private struct DefaultToolbarView: View {
 }
 
 /// Clip toolbar — view_toolbar_clip.xml
-/// Buttons: Delete, Split, Clone, Edit, Keyframe, SelectMultiple, AllKeyframe, Restate, Export (the clip as a JSON file).
+/// Buttons: Delete, Split, Clone, Edit, Keyframe, SelectMultiple, Copy keys, Paste keys, Restate, Export (the clip as a JSON file).
 private struct ClipToolbarView: View {
     var onDelete: () -> Void = {}
     var onSplit: () -> Void = {}
@@ -3312,7 +3321,10 @@ private struct ClipToolbarView: View {
     var onRotate: () -> Void = {}
     var onMultiToggle: () -> Void = {}
     var onKeyframe: () -> Void = {}
-    var onAllKeyframe: () -> Void = {}
+    /// The clip has keyframes to copy.
+    var canCopyKeys = false
+    var onCopyKeys: () -> Void = {}
+    var onPasteKeys: () -> Void = {}
     var onRestate: () -> Void = {}
     var onCaptions: () -> Void = {}
     var onTranslate: () -> Void = {}
@@ -3345,7 +3357,8 @@ private struct ClipToolbarView: View {
                 ToolbarButton(icon: "rotate.right", label: "Rotate") { onRotate() }
                 ToolbarButton(icon: "diamond", label: "Keyframe") { onKeyframe() }
                 ToolbarButton(icon: "list.bullet", label: "Multi") { onMultiToggle() }
-                ToolbarButton(icon: "arrow.triangle.merge", label: "AllKey") { onAllKeyframe() }
+                ToolbarButton(icon: "diamond.fill", label: "Copy keys", enabled: canCopyKeys) { onCopyKeys() }
+                ToolbarButton(icon: "diamond.inset.filled", label: "Paste keys") { onPasteKeys() }
                 ToolbarButton(icon: "arrow.counterclockwise", label: "Restate") { onRestate() }
                 ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }
                 ToolbarButton(icon: "character.bubble", label: "Translate") { onTranslate() }
@@ -3396,7 +3409,7 @@ private struct TrackToolbarView: View {
 
 /// Clips (multi-select) toolbar — view_toolbar_clips.xml
 /// Android buttons: deleteMediaButton, cloneMediaButton, editMediaButton, selectMultipleButton,
-/// applyKeyframeToAllClip, restateButton. Edit/AllKeyframe/Restate for a multi-selection stay
+/// restateButton. Edit/Paste keys/Restate for a multi-selection stay
 /// no-ops here (batch keyframe UI is separate work); "Done" exits multi-select mode.
 private struct ClipsToolbarView: View {
     var canGroup = false
@@ -3413,7 +3426,7 @@ private struct ClipsToolbarView: View {
     var onPaste: () -> Void = {}
     var onMultiToggle: () -> Void = {}
     var onProperties: () -> Void = {}
-    var onAllKeyframe: () -> Void = {}
+    var onPasteKeys: () -> Void = {}
     var onRestate: () -> Void = {}
     var onCaptions: () -> Void = {}
     var onTranslate: () -> Void = {}
@@ -3430,7 +3443,7 @@ private struct ClipsToolbarView: View {
                 ToolbarButton(icon: "link", label: "Ungroup", slashed: true, enabled: canUngroup) { onUngroup() }
                 ToolbarButton(icon: "arrow.triangle.merge", label: "Join", enabled: canJoin) { onJoin() }
                 ToolbarButton(icon: "slider.horizontal.3", label: "Properties") { onProperties() }
-                ToolbarButton(icon: "arrow.triangle.merge", label: "AllKey") { onAllKeyframe() }
+                ToolbarButton(icon: "diamond.inset.filled", label: "Paste keys") { onPasteKeys() }
                 ToolbarButton(icon: "arrow.counterclockwise", label: "Restate") { onRestate() }
                 ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }
                 ToolbarButton(icon: "character.bubble", label: "Translate") { onTranslate() }

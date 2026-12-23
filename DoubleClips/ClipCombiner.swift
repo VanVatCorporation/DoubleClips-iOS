@@ -327,9 +327,14 @@ enum ClipCombiner {
         m.endTransitionEnabled = right.endTransitionEnabled
 
         // Keyframes.
-        var fromLeftKeys: [Keyframe] = policy == .second ? [] : left.keyframes.keyframes
+        // The halves of a split clip as it left them: the first one's keyframes are the whole animation. Otherwise what the first clip keeps
+        // past its end must not run into the second.
+        let halves = policy == .same && KeyframeCut.untouchedHalf(left, right, tolerance: tol, frameRate: frameRate)
+        var first = left.keyframes
+        if !halves && policy != .first { KeyframeCut.foldEnd(&first, left.videoProperties, end: dL, frameRate: frameRate) }
+        var fromLeftKeys: [Keyframe] = policy == .second ? [] : first.keyframes
         var fromRightKeys: [Keyframe] = []
-        if policy != .first {
+        if policy != .first && !halves {
             fromRightKeys = right.keyframes.keyframes.map { key in
                 var k = key
                 k.time += dL

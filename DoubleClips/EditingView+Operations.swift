@@ -266,13 +266,14 @@ extension EditingView.Clip {
         
         // Keyframe (and mask keyframe) times are local to the clip's start. The right half starts `local`
         // seconds later, so its keys move back by `local`: the animation carries on across the cut instead
-        // of starting over. Keys that land before 0 are kept on purpose — they still define the value at
-        // the start of the half (the left half likewise keeps the keys past its new end).
+        // of starting over. The clip's own keys that land before 0 are folded into the start (KeyframeCut); the
+        // left half keeps the keys past its new end, where they do nothing and come back with an undo or a join.
         secondary.keyframes.keyframes = secondary.keyframes.keyframes.map { key in
             var k = key
             k.time -= local
             return k
         }
+        KeyframeCut.foldStart(&secondary.keyframes, &secondary.videoProperties, frameRate: frameRate)
         secondary.keyframes.reassignKeyframes(frameRate: frameRate)
         if var m = secondary.motionTracking {   // its own movement moves along
             for i in m.baseKeys.indices { m.baseKeys[i].time -= local }
