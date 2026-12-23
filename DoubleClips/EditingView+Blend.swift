@@ -132,19 +132,22 @@ extension EditingView {
         }
     }
     
-    struct BlendPanel: View {
+    struct BlendPanel: View, PeerPanel {
         @ObservedObject var clip: Clip
+        var peers: [Clip] = []
         let commandManager: CommandManager
+        var playhead: Float = 0
         let onChanged: () -> Void
         
         private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
         
         var body: some View {
+            let differ = mixed { $0.clip.blendMode }
             VStack(spacing: 12) {
                 LazyVGrid(columns: columns, spacing: 12) {
                     ForEach(ClipBlendMode.allCases, id: \.self) { mode in
-                        Button { set(mode) } label: {
-                            BlendTile(mode: mode, selected: clip.blendMode == mode)
+                        Button { each("Blend") { $0.set(mode) } } label: {
+                            BlendTile(mode: mode, selected: !differ && clip.blendMode == mode)
                         }
                         .buttonStyle(.plain)
                     }

@@ -9,13 +9,15 @@ import SwiftUI
 
 extension EditingView {
 
-    struct AudioPanel: View {
+    struct AudioPanel: View, DragPanel {
         @ObservedObject var clip: Clip
+        var peers: [Clip] = []
         let commandManager: CommandManager
         let playhead: Float
         let frameRate: Int
         let onChanged: () -> Void
         @State private var dragBefore: Snap?
+        @State var moved: ((AudioPanel) -> Void)?
         @State private var confirmPitchKey = false
         @State private var measuring = false
         @State private var nothingToMeasure = false
@@ -83,7 +85,7 @@ extension EditingView {
                 fadeRow("Fade in", \.audioFadeIn)
                 fadeRow("Fade out", \.audioFadeOut)
                 keyedRow("Pitch (Experimental)", .audioPitch, -12...12, scale: 1, unitsPerTick: 0.5, decimals: 1)
-                if AudioFx.holders(clip, .audioPitch) == 1 {
+                if everyone.contains(where: { AudioFx.holders($0.clip, .audioPitch) == 1 }) {
                     Text(L("One keyframe is just a value. Add a second keyframe to make a pitch curve."))
                         .font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -91,19 +93,19 @@ extension EditingView {
                 HStack {
                     Text(L("Adjust pitch with speed")).font(.system(size: 13)).foregroundColor(.white.opacity(0.85))
                     Spacer()
-                    Toggle("", isOn: Binding(get: { clip.audioAdjustPitch },
-                                             set: { on in let before = Snap(clip); var after = before; after.adjust = on; commit(before: before, after: after) }))
+                    Toggle("", isOn: Binding(get: { everyone.allSatisfy(\.clip.audioAdjustPitch) },
+                                             set: { on in each("Adjust pitch with speed") { $0.set { $0.adjust = on } } }))
                         .labelsHidden().tint(Color.mdPrimary)
                 }
                 Text(L("Off: speed does not change the pitch. On: faster is higher, slower is lower."))
                     .font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 normalizeBlock
-                if clip.type == .audio { voiceCleanupBlock }
+                if let voice = everyone.first(where: { $0.clip.type == .audio }) { voiceCleanupBlock(voice.clip) }
                 denoiseBlock
                 duckBlock
-                Button(L("Reset audio effects")) { resetAll() }
-                    .disabled(isDefault)
+                Button(L("Reset audio effects")) { each("Reset audio effects") { $0.resetAll() } }
+                    .disabled(everyone.allSatisfy(\.isDefault))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                     .background(Color.white.opacity(0.08)).cornerRadius(8)
@@ -111,9 +113,9 @@ extension EditingView {
                     .font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .onDisappear { endDrag() }
+            .onDisappear { release("Audio") }
             .alert(L("Pitch keyframes (Experimental)"), isPresented: $confirmPitchKey) {
-                Button(L("Continue")) { toggleKey(.audioPitch) }
+                Button(L("Continue")) { toggleKeys("Pitch (Experimental)", { $0.keyMode(.audioPitch) }) { $0.toggleKey(.audioPitch) } }
                 Button(L("Cancel"), role: .cancel) {}
             } message: {
                 Text(L("With two or more pitch keyframes the pitch follows a curve. The preview and the export may sound slightly different, and fast changes can make the sound a little rough. With a single keyframe the pitch stays one value. Continue?"))
@@ -128,11 +130,11 @@ extension EditingView {
                     Text(L("Normalize (peak)")).font(.system(size: 13)).foregroundColor(.white.opacity(0.85))
                     Spacer()
                     if measuring { ProgressView().scaleEffect(0.7) }
-                    Toggle("", isOn: Binding(get: { clip.audioNormalize }, set: { setNormalize($0) }))
+                    Toggle("", isOn: Binding(get: { everyone.allSatisfy(\.clip.audioNormalize) }, set: { setNormalize($0) }))
                         .labelsHidden().tint(Color.mdPrimary).disabled(measuring)
                 }
                 if clip.audioNormalize {
-                    Text(String(format: "%+.1f dB", clip.audioNormalizeDb))
+                    Text(mixed { $0.clip.audioNormalize ? $0.clip.audioNormalizeDb : nil } ? "-" : String(format: "%+.1f dB", clip.audioNormalizeDb))
                         .font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
                 }
                 if nothingToMeasure {
@@ -144,47 +146,47 @@ extension EditingView {
 
         private func setNormalize(_ on: Bool) {
             nothingToMeasure = false
-            let before = Snap(clip)
-            guard on != before.normalize else { return }
+            let panels = everyone.filter { $0.clip.audioNormalize != on }
+            guard !panels.isEmpty else { return }
             if !on {
-                var after = before
-                after.normalize = false
-                after.normalizeDb = 0
-                commit(before: before, after: after)
+                each("Normalize (peak)", of: panels) { $0.set { $0.normalize = false; $0.normalizeDb = 0 } }
                 return
             }
             measuring = true
-            let url = clip.mediaURL(projectPath: projectPath)
-            let from = Double(clip.startClipTrim)
-            let seconds = clip.timeMap.sourceOffset(atLocal: Double(clip.duration))
+            let sounds = panels.map { p in
+                (url: p.clip.mediaURL(projectPath: projectPath), from: Double(p.clip.startClipTrim),
+                 seconds: p.clip.timeMap.sourceOffset(atLocal: Double(p.clip.duration)))
+            }
             DispatchQueue.global(qos: .userInitiated).async {
-                let db = AudioNormalize.measureGainDb(url: url, from: from, seconds: seconds)
+                // each clip gets the gain its own sound needs
+                let gains = sounds.map { AudioNormalize.measureGainDb(url: $0.url, from: $0.from, seconds: $0.seconds) }
                 DispatchQueue.main.async {
                     measuring = false
-                    guard let db else { nothingToMeasure = true; return }
-                    var after = before
-                    after.normalize = true
-                    after.normalizeDb = db
-                    commit(before: before, after: after)
+                    let measured = zip(panels, gains).filter { $0.1 != nil }
+                    guard !measured.isEmpty else { nothingToMeasure = true; return }
+                    each("Normalize (peak)", of: measured.map(\.0)) { p in
+                        guard let db = measured.first(where: { $0.0.clip === p.clip })?.1 else { return }
+                        p.set { $0.normalize = true; $0.normalizeDb = db }
+                    }
                 }
             }
         }
 
         /// Voice clean-up (VoiceCleanup.swift): Off / Echo reduction / Enhance voice, one undo step; non-destructive.
-        private var voiceCleanupBlock: some View {
+        private func voiceCleanupBlock(_ voice: Clip) -> some View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(L("Voice clean-up")).font(.system(size: 13)).foregroundColor(.white.opacity(0.85))
-                Picker("", selection: Binding(get: { clip.voiceCleanupMode ?? "" }, set: { value in
-                    let before = Snap(clip); var after = before
-                    after.voiceCleanup = value.isEmpty ? nil : value
-                    commit(before: before, after: after)
+                Picker("", selection: Binding(get: { mixed { $0.clip.type == .audio ? $0.clip.voiceCleanupMode ?? "" : nil } ? "-" : voice.voiceCleanupMode ?? "" }, set: { value in
+                    each("Voice clean-up") { p in
+                        if p.clip.type == .audio { p.set { $0.voiceCleanup = value.isEmpty ? nil : value } }
+                    }
                 })) {
                     Text(L("Off")).tag("")
                     Text(L("Echo reduction")).tag(VoiceCleanupMedia.echo)
                     Text(L("Enhance voice")).tag(VoiceCleanupMedia.enhance)
                 }
                 .pickerStyle(.segmented)
-                Text(L(clip.voiceCleanupMode == nil
+                Text(L(voice.voiceCleanupMode == nil
                        ? "Removes the project's sound picked up while recording a voiceover, or background noise; Enhance voice does it more strongly and evens out the level."
                        : "The cleaned copy is made in the background; until it is ready the original plays. Off plays the original again."))
                     .font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
@@ -196,12 +198,16 @@ extension EditingView {
                 HStack {
                     Text(L("Noise reduction")).font(.system(size: 13)).foregroundColor(.white.opacity(0.85))
                     Spacer()
-                    Toggle("", isOn: Binding(get: { clip.audioDenoise }, set: { on in
-                        let before = Snap(clip); var after = before; after.denoise = on
-                        if on && after.denoiseDb <= 0 { after.denoiseDb = 12 }
-                        commit(before: before, after: after)
+                    Toggle("", isOn: Binding(get: { everyone.allSatisfy(\.clip.audioDenoise) }, set: { on in
+                        each("Noise reduction") { p in
+                            if on, several, p.clip.voiceCleanupMode != nil { return }
+                            p.set {
+                                $0.denoise = on
+                                if on && $0.denoiseDb <= 0 { $0.denoiseDb = 12 }
+                            }
+                        }
                     })).labelsHidden().tint(Color.mdPrimary)
-                    .disabled(clip.voiceCleanupMode != nil && !clip.audioDenoise)   // the clean-up already removes the noise
+                    .disabled(everyone.allSatisfy { $0.clip.voiceCleanupMode != nil && !$0.clip.audioDenoise })   // the clean-up already removes the noise
                 }
                 if clip.audioDenoise {
                     HStack(spacing: 6) {
@@ -209,13 +215,13 @@ extension EditingView {
                             .font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
                             .frame(width: 70, alignment: .leading)
                         RulerSlider(value: Binding(get: { clip.audioDenoiseStrength },
-                                                   set: { beginDrag(); clip.audioDenoiseDb = min(max(($0.isNaN ? 12 : $0).rounded(), 6), 30) }),
+                                                   set: { v in move { $0.setDenoise(v) } }),
                                     range: 6...30, unitsPerTick: 1,
-                                    onEditingBegan: beginDrag, onEditingEnded: endDrag)
+                                    onEditingBegan: beginDrag, onEditingEnded: { release("Noise reduction") })
                         NumberField(label: "", value: Binding(
                             get: { clip.audioDenoiseStrength },
-                            set: { v in beginDrag(); clip.audioDenoiseDb = min(max((v.isNaN ? 12 : v).rounded(), 6), 30); endDrag() }
-                        )) {}
+                            set: { v in typed("Noise reduction") { $0.setDenoise(v) } }
+                        ), mixed: moved == nil && mixed { $0.clip.audioDenoise ? $0.clip.audioDenoiseStrength : nil }) {}
                         .frame(width: 64)
                         Color.clear.frame(width: 30, height: 30)
                     }
@@ -227,13 +233,23 @@ extension EditingView {
             }
         }
 
+        private func setDenoise(_ v: Float) {
+            beginDrag()
+            if clip.audioDenoise { clip.audioDenoiseDb = min(max((v.isNaN ? 12 : v).rounded(), 6), 30) }
+        }
+        
+        private func setDuck(_ v: Float) {
+            beginDrag()
+            if clip.audioDuck { clip.audioDuckDb = min(max(v.isNaN ? 0 : v, AudioDuck.depthRange.lowerBound), AudioDuck.depthRange.upperBound) }
+        }
+        
         private var duckBlock: some View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text(L("Duck other audio while this plays")).font(.system(size: 13)).foregroundColor(.white.opacity(0.85))
                     Spacer()
-                    Toggle("", isOn: Binding(get: { clip.audioDuck }, set: { on in
-                        let before = Snap(clip); var after = before; after.duck = on; commit(before: before, after: after)
+                    Toggle("", isOn: Binding(get: { everyone.allSatisfy(\.clip.audioDuck) }, set: { on in
+                        each("Duck other audio while this plays") { $0.set { $0.duck = on } }
                     })).labelsHidden().tint(Color.mdPrimary)
                 }
                 if clip.audioDuck {
@@ -242,13 +258,13 @@ extension EditingView {
                             .font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
                             .frame(width: 70, alignment: .leading)
                         RulerSlider(value: Binding(get: { clip.audioDuckDb },
-                                                   set: { beginDrag(); clip.audioDuckDb = min(max((($0.isNaN ? 0 : $0) * 2).rounded() / 2, AudioDuck.depthRange.lowerBound), AudioDuck.depthRange.upperBound) }),
+                                                   set: { v in move { $0.setDuck((v * 2).rounded() / 2) } }),
                                     range: AudioDuck.depthRange, unitsPerTick: 0.5,
-                                    onEditingBegan: beginDrag, onEditingEnded: endDrag)
+                                    onEditingBegan: beginDrag, onEditingEnded: { release("Duck depth (dB)") })
                         NumberField(label: "", value: Binding(
                             get: { clip.audioDuckDb },
-                            set: { v in beginDrag(); clip.audioDuckDb = min(max(v.isNaN ? 0 : v, AudioDuck.depthRange.lowerBound), AudioDuck.depthRange.upperBound); endDrag() }
-                        )) {}
+                            set: { v in typed("Duck depth (dB)") { $0.setDuck(v) } }
+                        ), mixed: moved == nil && mixed { $0.clip.audioDuck ? $0.clip.audioDuckDb : nil }) {}
                         .frame(width: 64)
                         Color.clear.frame(width: 30, height: 30)
                     }
@@ -280,34 +296,35 @@ extension EditingView {
                     .font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
                     .frame(width: 70, alignment: .leading)
                 RulerSlider(value: Binding(get: { shown(type, scale) },
-                                           set: { setLive(type, $0, range, scale, decimals) }),
+                                           set: { v in move { $0.setLive(type, v, range, scale, decimals) } }),
                             range: range, unitsPerTick: unitsPerTick,
-                            onEditingBegan: beginDrag, onEditingEnded: endDrag)
+                            onEditingBegan: beginDrag, onEditingEnded: { release(title) })
                 NumberField(label: "", value: Binding(
                     get: { shown(type, scale) },
-                    set: { newValue in beginDrag(); setLive(type, newValue, range, scale, decimals); endDrag() }
-                )) {}
+                    set: { newValue in typed(title) { $0.setLive(type, newValue, range, scale, decimals) } }
+                ), mixed: moved == nil && mixed { $0.shown(type, scale) }) {}
                 .frame(width: 64)
-                KeyDiamond(mode: keyMode(type), enabled: playheadInsideClip) {
-                    if type == .audioPitch, !clip.keyframes.isAnimated(type) { confirmPitchKey = true } else { toggleKey(type) }
+                let mode = keyMode { $0.keyMode(type) }
+                KeyDiamond(mode: mode, enabled: anyInside) {
+                    if type == .audioPitch, mode == .off { confirmPitchKey = true } else { toggleKeys(title, { $0.keyMode(type) }) { $0.toggleKey(type) } }
                 }
             }
         }
 
         private func fadeRow(_ title: String, _ key: ReferenceWritableKeyPath<Clip, Float>) -> some View {
-            let range: ClosedRange<Float> = 0...max(0.1, clip.duration)
+            let range: ClosedRange<Float> = 0...max(0.1, everyone.map(\.clip.duration).max() ?? 0)
             return HStack(spacing: 6) {
                 Text(L(title))
                     .font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
                     .frame(width: 70, alignment: .leading)
                 RulerSlider(value: Binding(get: { clip[keyPath: key] },
-                                           set: { beginDrag(); clip[keyPath: key] = min(max((($0.isNaN ? 0 : $0) * 100).rounded() / 100, range.lowerBound), range.upperBound) }),
+                                           set: { v in move { $0.setFade(key, (v * 100).rounded() / 100) } }),
                             range: range, unitsPerTick: 0.05,
-                            onEditingBegan: beginDrag, onEditingEnded: endDrag)
+                            onEditingBegan: beginDrag, onEditingEnded: { release(title) })
                 NumberField(label: "", value: Binding(
                     get: { clip[keyPath: key] },
-                    set: { newValue in beginDrag(); clip[keyPath: key] = min(max(newValue.isNaN ? 0 : newValue, range.lowerBound), range.upperBound); endDrag() }
-                )) {}
+                    set: { newValue in typed(title) { $0.setFade(key, newValue) } }
+                ), mixed: moved == nil && mixed { $0.clip[keyPath: key] }) {}
                 .frame(width: 64)
                 Color.clear.frame(width: 30, height: 30)   // where the others have their diamond
             }
@@ -315,7 +332,21 @@ extension EditingView {
 
         // MARK: editing
 
-        private func beginDrag() {
+        /// A fade is never longer than its own clip.
+        private func setFade(_ key: ReferenceWritableKeyPath<Clip, Float>, _ v: Float) {
+            beginDrag()
+            clip[keyPath: key] = min(max(v.isNaN ? 0 : v, 0), max(0.1, clip.duration))
+        }
+        
+        /// One undo step for one clip.
+        private func set(_ change: (inout Snap) -> Void) {
+            let before = Snap(clip)
+            var after = before
+            change(&after)
+            commit(before: before, after: after)
+        }
+
+        func beginDrag() {
             if dragBefore == nil { dragBefore = Snap(clip) }
         }
 
@@ -335,7 +366,7 @@ extension EditingView {
             }
         }
 
-        private func endDrag() {
+        func endDrag() {
             guard let before = dragBefore else { return }
             dragBefore = nil
             commit(before: before, after: Snap(clip))

@@ -82,6 +82,8 @@ final class FreezeFrameCommand: EditCommand {
         for entry in moved { entry.clip.startTime += hold }
         let frozen = EditingView.Clip(clipName: stillName, startTime: time, duration: hold, trackIndex: clip.trackIndex,
                                       type: .image, isClipHasAudio: false, width: clip.width, height: clip.height)
+        frozen.mediaWidth = clip.mediaWidth
+        frozen.mediaHeight = clip.mediaHeight
         frozen.videoProperties = look
         frozen.videoProperties.valueSpeed = 1
         frozen.blendMode = blend

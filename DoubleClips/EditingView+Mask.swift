@@ -667,8 +667,9 @@ extension EditingView {
     
     // MARK: Panel
     
-    struct MaskPanel: View {
+    struct MaskPanel: View, DragPanel {
         @ObservedObject var clip: Clip
+        var peers: [Clip] = []
         let commandManager: CommandManager
         let playhead: Float
         let frameRate: Int
@@ -679,6 +680,7 @@ extension EditingView {
         
         @State private var tab: Tab = .position
         @State private var before: [ClipMask]?
+        @State var moved: ((MaskPanel) -> Void)?
         @State private var dragging = false
         
         /// Seconds into the clip the playhead is at, kept inside the clip.
@@ -700,8 +702,10 @@ extension EditingView {
             return LiveOverrides.shared.state(for: clip.id)?.masks ?? clip.masks
         }
         
-        /// The mask being edited (the canvas edits the same one).
+        /// The mask being edited (the canvas edits the same one). For several clips it is the mask at the same place in each clip's list; a
+        /// clip without one there is left alone.
         private var selectedIndex: Int {
+            if isRunning { return max(state.selected, 0) }
             let n = clip.masks.count
             return n == 0 ? 0 : min(max(state.selected, 0), n - 1)
         }
@@ -709,32 +713,26 @@ extension EditingView {
         var body: some View {
             let masks = current
             let index = selectedIndex
+            let shapesDiffer = mixed { $0.clip.masks[safe: index]?.shape.rawValue ?? "" }
             VStack(spacing: 12) {
                 masksRow(masks, index)
+                if shapesDiffer { SeveralDifferNote() }
                 if masks.indices.contains(index) {
                     let mask = masks[index]
                     if index > 0 { modePicker(mask) }
-                    shapeRow(mask)
+                    shapeRow(shapesDiffer ? nil : mask)
                     tabBar(mask)
                     ForEach(rows(mask), id: \.self) { param in row(param, mask) }
                     HStack {
-                        Button {
-                            var fresh = ClipMask(shape: mask.shape)
-                            fresh.mode = mask.mode
-                            replaceSelected(fresh)
-                        } label: {
+                        Button { all("Reset mask") { $0.resetSelected() } } label: {
                             Label("Reset", systemImage: "arrow.counterclockwise")
                                 .font(.system(size: 13)).foregroundColor(.white.opacity(0.85))
                         }
                         .buttonStyle(.plain)
                         Spacer()
                         Toggle("Invert", isOn: Binding(
-                            get: { clip.masks[safe: index]?.invert ?? false },
-                            set: { newValue in
-                                guard var m = clip.masks[safe: index] else { return }
-                                m.invert = newValue
-                                replaceSelected(m, keepKeys: true)
-                            }
+                            get: { clip.masks[safe: index]?.invert ?? false && !mixed { $0.clip.masks[safe: index]?.invert } },
+                            set: { newValue in all("Invert mask") { $0.alter { $0.invert = newValue } } }
                         ))
                         .toggleStyle(.switch)
                         .tint(Color.mdPrimary)
@@ -748,8 +746,20 @@ extension EditingView {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .onAppear { state.isEditing = true }
-            .onDisappear { state.isEditing = false }
+            .onAppear { state.isEditing = !several }      // the handles on the preview move one clip's mask
+            .onDisappear { release("Mask"); state.isEditing = false }
+        }
+        
+        /// The edit on every selected clip, always on the mask at the same place in the clip's list.
+        private func all(_ name: String, _ edit: (MaskPanel) -> Void) {
+            let index = selectedIndex, shown = clip
+            var now = index
+            each(name) { p in
+                state.selected = index
+                edit(p)
+                if p.clip === shown { now = state.selected }
+            }
+            state.selected = now
         }
         
         // MARK: Masks list
@@ -777,7 +787,7 @@ extension EditingView {
                         .buttonStyle(.plain)
                     }
                     if masks.count < ClipMask.maxCount {
-                        Button { addMask() } label: {
+                        Button { all("Add mask") { $0.addMask() } } label: {
                             Label("Add mask", systemImage: "plus")
                                 .font(.system(size: 12, weight: .semibold)).foregroundColor(.white)
                                 .padding(.horizontal, 10).padding(.vertical, 7)
@@ -787,7 +797,7 @@ extension EditingView {
                         .buttonStyle(.plain)
                     }
                     if !masks.isEmpty {
-                        Button { deleteSelected() } label: {
+                        Button { all("Delete mask") { $0.deleteSelected() } } label: {
                             Image(systemName: "trash")
                                 .font(.system(size: 13)).foregroundColor(.white.opacity(0.85))
                                 .padding(8)
@@ -805,11 +815,7 @@ extension EditingView {
         private func modePicker(_ mask: ClipMask) -> some View {
             Picker("Combine", selection: Binding(
                 get: { clip.masks[safe: selectedIndex]?.mode ?? .add },
-                set: { newMode in
-                    guard var m = clip.masks[safe: selectedIndex] else { return }
-                    m.mode = newMode
-                    replaceSelected(m, keepKeys: true)
-                }
+                set: { newMode in all("Combine masks") { $0.alter { $0.mode = newMode } } }
             )) {
                 ForEach(ClipMask.Mode.allCases, id: \.self) { Text(L($0.title)).tag($0) }
             }
@@ -822,14 +828,7 @@ extension EditingView {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(ClipMask.Shape.allCases, id: \.self) { shape in
-                        Button {
-                            if let existing = clip.masks[safe: selectedIndex] {
-                                replaceSelected(existing.withShape(shape), keepKeys: true)
-                            } else {
-                                setMasks([ClipMask(shape: shape)])
-                                state.selected = 0
-                            }
-                        } label: {
+                        Button { all("Mask") { $0.pick(shape) } } label: {
                             tile(title: shape.title, selected: mask?.shape == shape) {
                                 MaskIconShape(shape: shape).fill(Color.white.opacity(0.9)).padding(9).clipped()
                             }
@@ -903,27 +902,47 @@ extension EditingView {
         }
         
         private func row(_ param: MaskParam, _ mask: ClipMask) -> some View {
-            HStack(spacing: 6) {
+            let index = selectedIndex
+            return HStack(spacing: 6) {
                 Text(L(param.title(for: mask.shape)))
                     .font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
                     .frame(width: 64, alignment: .leading)
                 RulerSlider(
-                    value: Binding(get: { param.get(mask) }, set: { setLive(param, $0) }),
+                    value: Binding(get: { param.get(mask) }, set: { v in move { $0.setLive(param, v) } }),
                     range: param.range, unitsPerTick: param.unitsPerTick,
-                    onEditingBegan: beginDrag, onEditingEnded: endDrag)
+                    onEditingBegan: beginDrag, onEditingEnded: { release("Mask") })
                 NumberField(label: "", value: Binding(
                     get: { param.get(mask) },
-                    set: { newValue in beginDrag(); setLive(param, newValue); endDrag() }
-                )) {}
+                    set: { newValue in state.selected = selectedIndex; typed("Mask") { $0.setLive(param, newValue) } }
+                ), mixed: moved == nil && mixed { $0.value(param, at: index) }) {}
                 .frame(width: 60)
-                KeyDiamond(mode: keyMode(param), enabled: playheadInsideClip) { toggleKey(param) }
+                KeyDiamond(mode: keyMode { $0.keyMode(param, at: index) }, enabled: anyInside) {
+                    state.selected = index
+                    toggleKeys("Mask keyframe", { $0.keyMode(param, at: index) }) { $0.toggleKey(param) }
+                }
             }
         }
         
         // MARK: Keyframes
         
-        private func keyMode(_ param: MaskParam) -> KeyDiamond.Mode {
-            guard let m = liveMasks[safe: selectedIndex], m.keys.isAnimated(param) else { return .off }
+        /// Does a mask of this shape have the value?
+        private static func fits(_ param: MaskParam, _ mask: ClipMask) -> Bool {
+            switch param {
+            case .width: return mask.shape.hasWidth
+            case .height: return mask.shape.hasHeight
+            case .roundness: return mask.shape == .rectangle
+            default: return true
+            }
+        }
+        
+        /// The value at the playhead; nil when the clip has no such mask.
+        private func value(_ param: MaskParam, at index: Int) -> Float? {
+            current[safe: index].flatMap { Self.fits(param, $0) ? param.get($0) : nil }
+        }
+        
+        private func keyMode(_ param: MaskParam, at index: Int) -> KeyDiamond.Mode? {
+            guard let m = liveMasks[safe: index], Self.fits(param, m) else { return nil }
+            guard m.keys.isAnimated(param) else { return .off }
             return m.keys.keyIndex(atLocal: localTime, animating: param) != nil ? .onKey : .animated
         }
         
@@ -951,9 +970,10 @@ extension EditingView {
         /// A ruler drag or a typed value: the preview follows live (through LiveOverrides, no player rebuild),
         /// and the whole edit becomes ONE undo step when it ends. A value the mask animates gets a keyframe at the
         /// playhead (or the one there changes); any other is its static value.
-        private func beginDrag() {
+        func beginDrag() {
             guard !dragging else { return }
             dragging = true
+            if !isRunning { state.selected = selectedIndex }
             before = clip.masks
         }
         
@@ -962,6 +982,7 @@ extension EditingView {
             var list = LiveOverrides.shared.state(for: clip.id)?.masks ?? clip.masks
             guard list.indices.contains(i) else { return }
             var m = list[i]
+            guard Self.fits(param, m), !isRunning || isInside || !m.keys.isAnimated(param) else { return }
             if m.keys.isAnimated(param) {
                 m.keys.setKey(param, atLocal: localTime, value: value, frameRate: frameRate)
             } else {
@@ -974,7 +995,7 @@ extension EditingView {
             state.refresh?()
         }
         
-        private func endDrag() {
+        func endDrag() {
             guard dragging else { return }
             dragging = false
             let live = LiveOverrides.shared.state(for: clip.id)
@@ -1003,6 +1024,29 @@ extension EditingView {
             setMasks(list)
         }
         
+        private func resetSelected() {
+            guard let mask = clip.masks[safe: selectedIndex] else { return }
+            var fresh = ClipMask(shape: mask.shape)
+            fresh.mode = mask.mode
+            replaceSelected(fresh)
+        }
+        
+        /// Changes the selected mask; its keyframes stay.
+        private func alter(_ change: (inout ClipMask) -> Void) {
+            guard var m = clip.masks[safe: selectedIndex] else { return }
+            change(&m)
+            replaceSelected(m, keepKeys: true)
+        }
+        
+        private func pick(_ shape: ClipMask.Shape) {
+            if let existing = clip.masks[safe: selectedIndex] {
+                replaceSelected(existing.withShape(shape), keepKeys: true)
+            } else {
+                setMasks(clip.masks + [ClipMask(shape: shape)])        // (one of several clips may have fewer masks: it gets one more)
+                state.selected = clip.masks.count - 1
+            }
+        }
+        
         private func addMask() {
             guard clip.masks.count < ClipMask.maxCount else { return }
             var list = clip.masks
@@ -1020,7 +1064,7 @@ extension EditingView {
             list.remove(at: i)
             setMasks(list)
             state.selected = max(0, min(i, list.count - 1))
-            if list.isEmpty { state.isEditing = true }
+            if list.isEmpty { state.isEditing = !several }
         }
         
         private func commit(before old: [ClipMask], after new: [ClipMask]) {

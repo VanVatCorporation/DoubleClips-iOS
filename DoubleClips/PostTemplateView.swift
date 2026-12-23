@@ -24,6 +24,10 @@ struct PostTemplateView: View {
     @State private var allowComments = true
     /// "Let viewers edit this template": on by default; off = it can only be used (exported), not opened in the editor.
     @State private var allowEdit = true
+    /// "Edit with my resources", the child of allowEdit: the project itself goes up too, so viewers can open it from the preview.
+    /// Off by default, because it shares the author's media.
+    @State private var shareProject = false
+    @State private var projectContents: TemplateProjectZip.Contents?
     @State private var showLoginAlert = false
     @State private var templateId = ""
     /// "Group the same clip": on by default, like CapCut's template maker.
@@ -158,6 +162,8 @@ struct PostTemplateView: View {
                         Text("Let viewers edit this template").font(.system(size: 16, weight: .semibold))
                     }
                     .tint(Color.mdPrimary)
+                    .onChange(of: allowEdit) { on in if !on { shareProject = false } }
+                    shareProjectSwitch
                     Divider()
                     contentsSummary
                 }
@@ -170,6 +176,35 @@ struct PostTemplateView: View {
                 bigButton("Upload template", filled: true) { startUpload() }
             }
             .padding(16)
+        }
+    }
+    
+    /// Greyed out and off while editing isn't allowed.
+    private var shareProjectSwitch: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: $shareProject) {
+                Text("Edit with my resources").font(.system(size: 15, weight: .semibold))
+            }
+            .tint(Color.mdPrimary)
+            Group {
+                if let contents = projectContents {
+                    Text(Lf("People can open a copy of this project from the preview, with its photos, videos and sounds. Adds about %@ to the upload.",
+                            TimelineExporter.formatBytes(contents.bytes))
+                         + (contents.missing.isEmpty ? "" : " " + Lf("Missing files that will be left out: %@", contents.missing.joined(separator: ", "))))
+                } else {
+                    Text("People can open a copy of this project from the preview, with its photos, videos and sounds.")
+                }
+            }
+            .font(.system(size: 12))
+            .foregroundColor(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.leading, 24)
+        .disabled(!allowEdit)
+        .opacity(allowEdit ? 1 : 0.4)
+        .task {
+            let path = draft.projectPath, json = draft.projectTimelineJSON
+            projectContents = await Task.detached { try? TemplateProjectZip.collect(projectPath: path, timelineJSON: json) }.value
         }
     }
     
@@ -311,6 +346,7 @@ struct PostTemplateView: View {
     
     private var statusText: String {
         if let message = uploadFailed { return Lf("Failed to upload: %@", message) }
+        if uploader.isPacking { return L("Packing your project...") }
         return Lf("Uploading... %lld%%", Int(uploader.progress * 100))
     }
     
@@ -358,14 +394,19 @@ struct PostTemplateView: View {
             ("templateTimelineJson", groupSameClips && grouping.groupCount > 0 ? grouping.json : draft.timelineJSON),
             ("templateTotalClips", String(draft.replaceableCount)),
             ("commentsEnabled", allowComments ? "true" : "false"),
-            ("editable", allowEdit ? "true" : "false")
+            ("editable", allowEdit ? "true" : "false"),
+            ("editWithResources", allowEdit && shareProject ? "true" : "false")
         ]
         var files: [(field: String, file: PostFile)] = draft.contentFiles.map { ("videoFiles", $0) }
         if let image = draft.previewImage { files.append(("previewFiles", PostFile(url: image, name: "preview.png"))) }
         files.append(("previewFiles", PostFile(url: draft.previewVideo, name: Constants.DEFAULT_PREVIEW_CLIP_FILENAME)))
         
         go(to: 2)
-        uploader.upload(to: URL(string: Constants.TEMPLATE_POST_URL)!, fields: fields, files: files)
+        uploader.upload(to: URL(string: Constants.TEMPLATE_POST_URL)!, fields: fields, files: files,
+                        projectZip: allowEdit && shareProject ? { [draft] progress, isCancelled in
+            let contents = try TemplateProjectZip.collect(projectPath: draft.projectPath, timelineJSON: draft.projectTimelineJSON)
+            return try TemplateProjectZip.write(contents, title: finalTitle, progress: progress, isCancelled: isCancelled)
+        } : nil)
     }
     
     // MARK: Pieces

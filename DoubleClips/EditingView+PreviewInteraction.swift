@@ -482,7 +482,15 @@ extension EditingView {
                   let quad = clip.previewQuad(at: playhead, canvas: canvas, stretchToFull: settings.isStretchToFull,
                                               live: LiveOverrides.shared.state(for: clip.id)) else { return }
             let canvasPoint = CGPoint(x: (point.x - origin.x) / fit, y: (point.y - origin.y) / fit)
-            if let uv = ChromaSampler.boxPoint(of: canvasPoint, in: quad) { chromaEdit.onSample?(uv) }
+            guard var uv = ChromaSampler.boxPoint(of: canvasPoint, in: quad) else { return }
+            // From the clip's frame to its picture: mirrored, cropped, cut to a template's frame.
+            let p = clip.keyframes.resolved(clip: clip, at: playhead)
+            if clip.videoProperties.flipH { uv.x = 1 - uv.x }
+            if clip.videoProperties.flipV { uv.y = 1 - uv.y }
+            let shown = (settings.isStretchToFull ? FrameFill() : clip.frameFill)
+                .window(zoom: CGFloat(p.valueCropZoom), panX: CGFloat(p.valueCropPanX), panY: CGFloat(p.valueCropPanY))
+            uv = CGPoint(x: (uv.x - 0.5) / shown.x + 0.5 + shown.shiftX, y: (uv.y - 0.5) / shown.y + 0.5 + shown.shiftY)
+            chromaEdit.onSample?(uv)
         }
         
         /// The selected clip when it can carry a mask and is on screen at the playhead: a picture clip or an effect clip.

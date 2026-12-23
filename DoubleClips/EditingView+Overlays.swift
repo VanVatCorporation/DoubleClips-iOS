@@ -16,6 +16,9 @@ extension EditingView {
         case speed
         case adjust
         case audio
+        /// Several clips only: the single-clip panel has these inside "Clip Properties".
+        case animation
+        case clipEffect
         case projectFiles
         case transition
     }
@@ -25,14 +28,31 @@ extension EditingView {
     struct SpecificEditOverlay: View {
         let type: OverlayType
         let clip: EditingView.Clip?
-        /// The selected clips, for `.multiProperties`; every clip, for `.adjust`.
+        /// Every clip of the project, for `.adjust`.
         var clips: [EditingView.Clip] = []
+        /// The selected clips while several can be selected: the panel edits all it suits (see ClipPeers.swift).
+        var selected: [EditingView.Clip] = []
         let commandManager: CommandManager
         let projectPath: String
         let playhead: Float
         let frameRate: Int
         let onChanged: () -> Void
         let onClose: () -> Void
+        
+        /// The clip a panel shows for several: the same one for as long as it stays selected.
+        @State private var keptID: UUID?
+        
+        private var suited: [EditingView.Clip] { selected.filter(type.suits) }
+        
+        private var shown: EditingView.Clip? {
+            guard !selected.isEmpty else { return clip }
+            return suited.first { $0.id == keptID } ?? suited.first(where: type.uses) ?? suited.first
+        }
+        
+        private var scope: String {
+            suited.count == selected.count ? Lf("Changes apply to all %d selected clips. A \"-\" means they differ.", Int32(selected.count))
+                : Lf("Changes apply to %d of the %d selected clips; this panel does not suit the others. A \"-\" means they differ.", Int32(suited.count), Int32(selected.count))
+        }
         
         var body: some View {
             VStack(spacing: 0) {
@@ -53,43 +73,56 @@ extension EditingView {
                 ScrollView {
                     VStack {
                         if type == .multiProperties {
-                            MultiClipPropertiesEditor(clips: clips, commandManager: commandManager,
+                            MultiClipPropertiesEditor(clips: selected, commandManager: commandManager,
                                                       playhead: playhead, frameRate: frameRate, onChanged: onChanged)
-                        } else if let clip = clip {
-                            switch type {
+                        } else if let clip = shown {
+                            let peers = suited.filter { $0 !== clip }
+                            if selected.count > 1 {
+                                Text(scope).font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            Group { switch type {
                             case .videoProperties:
                                 ClipPropertiesEditor(clip: clip, commandManager: commandManager,
                                                      playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                             case .textEdit:
-                                TextClipEditor(clip: clip, commandManager: commandManager, projectPath: projectPath,
+                                TextClipEditor(clip: clip, peers: peers, commandManager: commandManager, projectPath: projectPath,
                                                playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                             case .mask:
-                                MaskPanel(clip: clip, commandManager: commandManager, playhead: playhead, frameRate: frameRate, onChanged: onChanged)
+                                MaskPanel(clip: clip, peers: peers, commandManager: commandManager, playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                             case .crop:
                                 CropPanel(clip: clip, commandManager: commandManager, onChanged: onChanged)
                             case .blend:
-                                BlendPanel(clip: clip, commandManager: commandManager, onChanged: onChanged)
+                                BlendPanel(clip: clip, peers: peers, commandManager: commandManager, onChanged: onChanged)
                             case .background:
-                                BackgroundPanel(clip: clip, commandManager: commandManager, projectPath: projectPath,
+                                BackgroundPanel(clip: clip, peers: peers, commandManager: commandManager, projectPath: projectPath,
                                                 playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                             case .motion:
-                                MotionPanel(clip: clip, commandManager: commandManager, playhead: playhead, frameRate: frameRate, onChanged: onChanged)
+                                MotionPanel(clip: clip, peers: peers, commandManager: commandManager, playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                             case .speed:
-                                SpeedPanel(clip: clip, commandManager: commandManager, playhead: playhead, frameRate: frameRate, onChanged: onChanged)
+                                SpeedPanel(clip: clip, peers: peers, commandManager: commandManager, playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                             case .adjust:
-                                ColorPanel(clip: clip, clips: clips, commandManager: commandManager, projectPath: projectPath,
+                                ColorPanel(clip: clip, peers: peers, clips: clips, commandManager: commandManager, projectPath: projectPath,
                                            playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                                     .id(clip.id)
                             case .audio:
-                                AudioPanel(clip: clip, commandManager: commandManager, playhead: playhead, frameRate: frameRate, onChanged: onChanged, projectPath: projectPath)
+                                AudioPanel(clip: clip, peers: peers, commandManager: commandManager, playhead: playhead, frameRate: frameRate, onChanged: onChanged, projectPath: projectPath)
                             case .effectEdit:
                                 EffectClipEditor(clip: clip, commandManager: commandManager,
                                                  playhead: playhead, frameRate: frameRate, onChanged: onChanged)
+                            case .animation:
+                                AnimationPanel(clip: clip, peers: peers, commandManager: commandManager,
+                                               playhead: playhead, frameRate: frameRate, onChanged: onChanged)
+                            case .clipEffect:
+                                ClipEffectSection(clip: clip, peers: peers, commandManager: commandManager,
+                                                  playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                             case .multiProperties, .projectFiles, .transition:
                                 EmptyView()     // have their own panels (ProjectFilesPanel / TransitionPanel)
-                            }
+                            } }
+                            .id(selected.isEmpty ? nil : clip.id)        // another clip to show: start afresh
                         } else {
-                            Text("No clip selected").foregroundColor(.white)
+                            Text(L(selected.isEmpty ? "No clip selected" : type.suitsNone)).foregroundColor(.white)
+                                .font(.system(size: 13)).multilineTextAlignment(.center)
                         }
                     }
                     .padding()
@@ -98,6 +131,8 @@ extension EditingView {
                 .scrollDismissesKeyboard(.interactively)
             }
             .frame(height: 300) // matches editingZone height
+            .onChange(of: type) { keptID = nil }
+            .onChange(of: shown?.id, initial: true) { keptID = shown?.id }
             .transition(.move(edge: .bottom))
             .animation(.easeInOut, value: type)
         }
@@ -116,6 +151,8 @@ extension EditingView {
             case .speed: return "Speed curve"
             case .adjust: return "Adjust"
             case .audio: return "Audio"
+            case .animation: return "Animation"
+            case .clipEffect: return "Effect"
             case .projectFiles: return "Project Files"
             case .transition: return "Transition"
             }

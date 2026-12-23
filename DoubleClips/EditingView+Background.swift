@@ -125,8 +125,9 @@ extension EditingView {
         var pendingCommit: DispatchWorkItem?
     }
     
-    struct BackgroundPanel: View {
+    struct BackgroundPanel: View, DragPanel {
         @ObservedObject var clip: Clip
+        var peers: [Clip] = []
         let commandManager: CommandManager
         let projectPath: String
         let playhead: Float
@@ -134,6 +135,7 @@ extension EditingView {
         let onChanged: () -> Void
         @ObservedObject private var state = ChromaEditState.shared
         @State private var drag = ChromaDragState()
+        @State var moved: ((BackgroundPanel) -> Void)?
         @State private var showBrush = false
         @State private var strokesBefore: Data?
         @State private var removeBefore = false
@@ -158,7 +160,7 @@ extension EditingView {
                     Text("\(keys.count) / \(ChromaKey.maxKeys)")
                         .font(.system(size: 11)).foregroundColor(.white.opacity(0.5))
                     Spacer()
-                    Button { addKey() } label: {
+                    Button { each("Add key") { $0.addKey() } } label: {
                         Label(L("Add key"), systemImage: "plus")
                             .font(.system(size: 12, weight: .semibold))
                             .padding(.horizontal, 10).padding(.vertical, 6)
@@ -204,6 +206,8 @@ extension EditingView {
             FileManager.default.fileExists(atPath: CutoutStrokes.url(projectPath: projectPath, clipName: clip.clipName).path)
         }
         
+        private var isAuto: Bool { clip.removeBackground && !hasStrokes }
+        
         private var removeBackgroundRow: some View {
             VStack(alignment: .leading, spacing: 10) {
                 // Auto: Apple's subject lifting. Exclusive with the brush below: turning it on drops the strokes.
@@ -211,7 +215,8 @@ extension EditingView {
                     HStack {
                         Text(L("Auto Remove Background")).font(.system(size: 14, weight: .semibold)).foregroundColor(.white)
                         Spacer()
-                        Toggle("", isOn: Binding(get: { clip.removeBackground && !hasStrokes }, set: { setAutoRemoveBackground($0) }))
+                        Toggle("", isOn: Binding(get: { everyone.allSatisfy(\.isAuto) },
+                                                 set: { on in each("Auto Remove Background") { $0.setAutoRemoveBackground(on) } }))
                             .labelsHidden()
                             .tint(Color.mdPrimary)
                     }
@@ -234,15 +239,15 @@ extension EditingView {
                                 .padding(.horizontal, 12).padding(.vertical, 8)
                                 .background(Color.white.opacity(0.1)).cornerRadius(8)
                         }
-                        .buttonStyle(.plain).foregroundColor(.white)
+                        .buttonStyle(.plain).foregroundColor(.white.opacity(several ? 0.3 : 1)).disabled(several)
                     }
-                    note(L("Paint red where the picture must go and green where it must stay. For a video the strokes hold for every frame. Using the brush replaces Auto Remove Background, and the other way round."))
+                    note(several ? L("The brush paints on one clip: select a single clip to use it.") : L("Paint red where the picture must go and green where it must stay. For a video the strokes hold for every frame. Using the brush replaces Auto Remove Background, and the other way round."))
                 }
                 
-                if clip.removeBackground {
-                    edgeSlider(L("Feather"), range: 0...100, value: clip.removeBackgroundFeather) { clip.removeBackgroundFeather = $0 }
-                    edgeSlider(L("Edge"), range: -100...100, value: clip.removeBackgroundShift) { clip.removeBackgroundShift = $0 }
-                    edgeSlider(L("Sharpness"), range: 0...100, value: clip.removeBackgroundSharpness) { clip.removeBackgroundSharpness = $0 }
+                if everyone.contains(where: \.clip.removeBackground) {
+                    edgeSlider("Feather", range: 0...100, \.removeBackgroundFeather)
+                    edgeSlider("Edge", range: -100...100, \.removeBackgroundShift)
+                    edgeSlider("Sharpness", range: 0...100, \.removeBackgroundSharpness)
                 }
             }
             .sheet(isPresented: $showBrush) {
@@ -292,15 +297,22 @@ extension EditingView {
         }
         
         /// One Edge slider: dragging only moves the number, letting go is ONE undo step (and rebuilds the preview).
-        private func edgeSlider(_ title: String, range: ClosedRange<Float>, value: Float, set: @escaping (Float) -> Void) -> some View {
-            EdgeSliderRow(title: title, range: range, value: value) { old, new in
-                let target = clip
-                commandManager.execute(GenericCommand(
-                    description: "Remove Background \(title): \(clip.clipName)",
-                    undo: { set(old); target.objectWillChange.send(); onChanged() },
-                    redo: { set(new); target.objectWillChange.send(); onChanged() }
-                ))
+        private func edgeSlider(_ title: String, range: ClosedRange<Float>, _ edge: ReferenceWritableKeyPath<Clip, Float>) -> some View {
+            let shown = clip.removeBackground ? clip : peers.first(where: \.removeBackground) ?? clip
+            return EdgeSliderRow(title: L(title), range: range, value: shown[keyPath: edge],
+                                 mixed: mixed { $0.clip.removeBackground ? $0.clip[keyPath: edge] : nil }) { new in
+                each("Remove Background \(title)") { $0.setEdge(title, edge, new) }
             }
+        }
+        
+        private func setEdge(_ title: String, _ edge: ReferenceWritableKeyPath<Clip, Float>, _ new: Float) {
+            let target = clip, old = clip[keyPath: edge]
+            guard clip.removeBackground, abs(old - new) >= 0.5 else { return }
+            commandManager.execute(GenericCommand(
+                description: "Remove Background \(title): \(clip.clipName)",
+                undo: { target[keyPath: edge] = old; target.objectWillChange.send(); onChanged() },
+                redo: { target[keyPath: edge] = new; target.objectWillChange.send(); onChanged() }
+            ))
         }
         
         // MARK: One key
@@ -310,14 +322,14 @@ extension EditingView {
             if let key = keys[safe: index] {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
-                        Toggle("", isOn: Binding(get: { key.enabled }, set: { setEnabled(index, $0) }))
+                        Toggle("", isOn: Binding(get: { key.enabled && !mixed { $0.clip.chromaKeys[safe: index]?.enabled } }, set: { on in each("Chroma key") { $0.setEnabled(index, on) } }))
                             .labelsHidden()
                             .tint(Color.mdPrimary)
                         Text(Lf("Key %d", Int32(index + 1))).font(.system(size: 13, weight: .semibold)).foregroundColor(.white)
                         Spacer()
-                        Button(L("Reset")) { resetKey(index) }
+                        Button(L("Reset")) { each("Reset") { $0.resetKey(index) } }
                             .font(.system(size: 12)).foregroundColor(.white.opacity(0.7))
-                        Button { removeKey(index) } label: {
+                        Button { each("Chroma key") { $0.removeKey(index) } } label: {
                             Image(systemName: "trash").font(.system(size: 13)).foregroundColor(.white.opacity(0.7))
                                 .frame(width: 30, height: 30)
                         }
@@ -330,7 +342,7 @@ extension EditingView {
                         ColorPicker("", selection: Binding(get: { swatch(key) }, set: { colorChanged(index, $0) }),
                                     supportsOpacity: false)
                             .labelsHidden()
-                        Text(key.color.uppercased()).font(.system(size: 12, design: .monospaced)).foregroundColor(.white.opacity(0.6))
+                        Text(drag.before == nil && mixed { $0.clip.chromaKeys[safe: index]?.color.uppercased() } ? "-" : key.color.uppercased()).font(.system(size: 12, design: .monospaced)).foregroundColor(.white.opacity(0.6))
                         Spacer()
                         Button { startPicking(index) } label: {
                             Label(L("Pick"), systemImage: "eyedropper")
@@ -360,15 +372,17 @@ extension EditingView {
                     .frame(width: 64, alignment: .leading)
                     .lineLimit(2).minimumScaleFactor(0.8)
                 RulerSlider(
-                    value: Binding(get: { valueNow(index, param) }, set: { setLive(index, param, $0) }),
+                    value: Binding(get: { valueNow(index, param) }, set: { v in move { $0.setLive(index, param, v) } }),
                     range: 0...ChromaKey.scaleMax, unitsPerTick: 1,
-                    onEditingBegan: beginDrag, onEditingEnded: endDrag)
+                    onEditingBegan: beginDrag, onEditingEnded: { release("Chroma key") })
                 NumberField(label: "", value: Binding(
                     get: { valueNow(index, param).rounded() },
-                    set: { newValue in beginDrag(); setLive(index, param, newValue); endDrag() }
-                )) {}
+                    set: { newValue in typed("Chroma key") { $0.setLive(index, param, newValue) } }
+                ), mixed: moved == nil && mixed { $0.keys.indices.contains(index) ? $0.valueNow(index, param).rounded() : nil }) {}
                 .frame(width: 60)
-                KeyDiamond(mode: keyMode(index, param), enabled: playheadInsideClip) { toggleKey(index, param) }
+                KeyDiamond(mode: keyMode { $0.keyMode(index, param) }, enabled: anyInside) {
+                    toggleKeys("Chroma key", { $0.keyMode(index, param) }) { $0.toggleKey(index, param) }
+                }
             }
         }
         
@@ -399,8 +413,9 @@ extension EditingView {
             return list[index].get(param)
         }
         
-        private func keyMode(_ index: Int, _ param: ChromaParam) -> KeyDiamond.Mode {
+        private func keyMode(_ index: Int, _ param: ChromaParam) -> KeyDiamond.Mode? {
             _ = state.tick
+            guard keys.indices.contains(index) else { return nil }
             guard let type = VideoProperties.ValueType.chroma(index, param) else { return .off }
             let frames = LiveOverrides.shared.state(for: clip.id)?.keyframes ?? clip.keyframes
             guard frames.isAnimated(type) else { return .off }
@@ -428,7 +443,7 @@ extension EditingView {
         
         // MARK: Live editing (rulers, typed numbers, colour)
         
-        private func beginDrag() {
+        func beginDrag() {
             if drag.before == nil { drag.before = (clip.chromaKeys, clip.keyframes) }
         }
         
@@ -441,6 +456,7 @@ extension EditingView {
             var frames = live?.keyframes ?? clip.keyframes
             guard list.indices.contains(index), let type = VideoProperties.ValueType.chroma(index, param) else { return }
             let v = min(max(value.isNaN ? 0 : value.rounded(), 0), ChromaKey.scaleMax)
+            if isRunning, !isInside, frames.isAnimated(type) { return }
             if frames.isAnimated(type) {
                 frames.setKey(type, atLocal: localTime, value: v, base: clip.videoProperties,
                               clipStartTime: clip.startTime, frameRate: frameRate)
@@ -456,7 +472,7 @@ extension EditingView {
             MaskEditState.shared.refresh?()
         }
         
-        private func endDrag() {
+        func endDrag() {
             guard let start = drag.before else { return }
             drag.before = nil
             let live = LiveOverrides.shared.state(for: clip.id)
@@ -473,7 +489,7 @@ extension EditingView {
         private func finishDrag() {
             drag.pendingCommit?.cancel()
             drag.pendingCommit = nil
-            endDrag()
+            release("Chroma key")
         }
         
         /// The system picker's colour: shown live, committed once it has been still for a moment.
@@ -481,19 +497,24 @@ extension EditingView {
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
             guard UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a) else { return }
             let hex = ChromaKey.toHex(r: Float(r), g: Float(g), b: Float(b))
-            let live = LiveOverrides.shared.state(for: clip.id)
-            var list = live?.chromaKeys ?? clip.chromaKeys
-            guard list.indices.contains(index), list[index].color.uppercased() != hex else { return }
+            guard keys.indices.contains(index), keys[index].color.uppercased() != hex else { return }
             beginDrag()
-            list[index].color = hex
-            pushLive(list, live?.keyframes ?? clip.keyframes)
+            move { $0.showColor(index, hex) }
             drag.pendingCommit?.cancel()
             let work = DispatchWorkItem { [drag] in
                 drag.pendingCommit = nil
-                endDrag()
+                release("Chroma key")
             }
             drag.pendingCommit = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+        }
+        
+        private func showColor(_ index: Int, _ hex: String) {
+            let live = LiveOverrides.shared.state(for: clip.id)
+            var list = live?.chromaKeys ?? clip.chromaKeys
+            guard list.indices.contains(index) else { return }
+            list[index].color = hex
+            pushLive(list, live?.keyframes ?? clip.keyframes)
         }
         
         // MARK: The eyedropper
@@ -508,16 +529,11 @@ extension EditingView {
                     ChromaEditState.shared.stopPicking()
                     guard let rgb else { return }
                     let hex = ChromaKey.toHex(r: rgb.r, g: rgb.g, b: rgb.b)
-                    guard target.chromaKeys.indices.contains(index), target.chromaKeys[index].color.uppercased() != hex else { return }
-                    let before = (keys: target.chromaKeys, keyframes: target.keyframes)
-                    var list = before.keys
-                    list[index].color = hex
-                    let manager = commandManager
-                    let changed = onChanged
-                    manager.execute(GenericCommand(
-                        description: "Pick Chroma Key Color: \(target.clipName)",
-                        undo: { target.chromaKeys = before.keys; changed() },
-                        redo: { target.chromaKeys = list; changed() }))
+                    each("Chroma key") { p in
+                        p.edit("Pick Chroma Key Color") { keys, _ in
+                            if keys.indices.contains(index) { keys[index].color = hex }
+                        }
+                    }
                     ChromaEditState.shared.tick += 1
                 }
             }
@@ -583,26 +599,28 @@ extension EditingView {
 }
 
 extension EditingView {
-    /// A labelled slider that reports (old, new) once, when it is let go.
+    /// A labelled slider that reports its value once, when it is let go.
     struct EdgeSliderRow: View {
         let title: String
         let range: ClosedRange<Float>
         let value: Float
-        let onCommit: (Float, Float) -> Void
+        var mixed = false
+        let onCommit: (Float) -> Void
         @State private var shown: Float = 0
         @State private var started: Float?
+        @State private var changed = false
         
         var body: some View {
             HStack(spacing: 8) {
                 Text(title).font(.system(size: 12)).foregroundColor(.white.opacity(0.6)).frame(width: 64, alignment: .leading)
-                Slider(value: Binding(get: { shown }, set: { shown = $0.rounded() }), in: range) { editing in
-                    if editing { started = value }
+                Slider(value: Binding(get: { shown }, set: { shown = $0.rounded(); changed = true }), in: range) { editing in
+                    if editing { started = value; changed = false }
                     else if let old = started {
                         started = nil
-                        if abs(shown - old) >= 0.5 { onCommit(old, shown) }
+                        if mixed && changed || abs(shown - old) >= 0.5 { onCommit(shown) }
                     }
                 }
-                Text("\(Int(shown))").font(.system(size: 12)).foregroundColor(.white.opacity(0.8)).frame(width: 34, alignment: .trailing)
+                Text(mixed && started == nil ? "-" : "\(Int(shown))").font(.system(size: 12)).foregroundColor(.white.opacity(0.8)).frame(width: 34, alignment: .trailing)
             }
             .onAppear { shown = value }
             .onChange(of: value) { newValue in if started == nil { shown = newValue } }

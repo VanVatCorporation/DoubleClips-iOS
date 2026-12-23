@@ -195,14 +195,9 @@ enum MotionTrackApply {
     
     static func pictureToCanvas(_ target: Clip, _ t: Float, _ s: Stage) -> Map {
         let q = quad(target, t, s)
-        var zoom = value(target, t, .cropZoom), slideX = 0.0, slideY = 0.0
-        if zoom > 1.0001 {
-            zoom = min(zoom, 20)
-            let room = 0.5 * (1 - 1 / zoom)
-            slideX = max(-1, min(1, value(target, t, .cropPanX))) * room
-            slideY = max(-1, min(1, value(target, t, .cropPanY))) * room
-        } else { zoom = 1 }
-        var ax = zoom, bx = 0.5 - (0.5 + slideX) * zoom, ay = zoom, by = 0.5 - (0.5 + slideY) * zoom
+        let w = (s.stretch ? FrameFill() : target.frameFill)
+            .window(zoom: value(target, t, .cropZoom), panX: value(target, t, .cropPanX), panY: value(target, t, .cropPanY))
+        var ax = Double(w.x), bx = 0.5 - (0.5 + w.shiftX) * w.x, ay = Double(w.y), by = 0.5 - (0.5 + w.shiftY) * w.y
         if target.videoProperties.flipH { ax = -ax; bx = 1 - bx }
         if target.videoProperties.flipV { ay = -ay; by = 1 - by }
         let rx = Double(q[1].x - q[0].x), ry = Double(q[1].y - q[0].y), dx = Double(q[3].x - q[0].x), dy = Double(q[3].y - q[0].y)

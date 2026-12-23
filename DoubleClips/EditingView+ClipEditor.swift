@@ -13,6 +13,8 @@ extension EditingView {
     struct NumberField: View {
         let label: String
         @Binding var value: Float
+        /// Several clips with different values: shows "-", and any typed number counts.
+        var mixed = false
         var onCommit: () -> Void = {}
         @State private var text: String = ""
         @FocusState private var focused: Bool
@@ -38,16 +40,18 @@ extension EditingView {
                     .onSubmit(commit)
                     .onChange(of: focused) { isFocused in if !isFocused { commit() } }
             }
-            .onAppear { text = Self.format(value) }
-            .onChange(of: value) { newValue in if !focused { text = Self.format(newValue) } }
+            .onAppear { text = shown }
+            .onChange(of: shown) { newValue in if !focused { text = newValue } }
         }
         
+        private var shown: String { mixed ? "-" : Self.format(value) }
+        
         private func commit() {
-            if let parsed = Float(text.trimmingCharacters(in: .whitespaces)), parsed != value {
+            if let parsed = Float(text.trimmingCharacters(in: .whitespaces)), parsed != value || mixed, text != shown {
                 value = parsed
                 onCommit()
             }
-            text = Self.format(value)
+            text = shown
         }
         
         static func format(_ v: Float) -> String {
@@ -63,8 +67,11 @@ extension EditingView {
         @Binding var value: Float
         let range: ClosedRange<Float>
         var resetTo: Float? = nil
+        /// Several clips with different values: reads "-" until it is dragged.
+        var mixed = false
         var onEditingBegan: () -> Void = {}
         var onEditingEnded: () -> Void = {}
+        @State private var editing = false
         
         var body: some View {
             HStack {
@@ -76,11 +83,11 @@ extension EditingView {
                 Slider(
                     value: Binding(get: { Double(value) }, set: { value = Float($0) }),
                     in: Double(range.lowerBound)...Double(range.upperBound),
-                    onEditingChanged: { editing in editing ? onEditingBegan() : onEditingEnded() }
+                    onEditingChanged: { now in editing = now; now ? onEditingBegan() : onEditingEnded() }
                 )
                 .accentColor(Color.mdPrimary)
                 
-                Text(String(format: "%.2f", value))
+                Text(mixed && !editing ? "-" : String(format: "%.2f", value))
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundColor(.white)
                     .frame(width: 48, alignment: .trailing)

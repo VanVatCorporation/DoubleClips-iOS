@@ -892,8 +892,13 @@ extension EditingView {
                 clip.endClipTrim = max(0, source - clip.startClipTrim - clip.duration)
             }
             if info.kind != .audio {
-                clip.width = info.width
-                clip.height = info.height
+                if clip.mediaWidth > 0, clip.mediaHeight > 0 {       // a template's frame: it stays, the new picture is cut to it
+                    clip.mediaWidth = info.width
+                    clip.mediaHeight = info.height
+                } else {
+                    clip.width = info.width
+                    clip.height = info.height
+                }
             }
             if info.kind == .video { clip.isClipHasAudio = info.hasAudio }
             return shortened

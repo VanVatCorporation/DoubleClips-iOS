@@ -21,10 +21,10 @@ extension EditingView {
                     range: 1...8, text: String(format: "%.2fx", clip.videoProperties.valueCropZoom))
                 row("Pan X", value: Binding(get: { clip.videoProperties.valueCropPanX }, set: { clip.videoProperties.valueCropPanX = $0 }),
                     range: -1...1, text: String(format: "%.0f%%", clip.videoProperties.valueCropPanX * 100))
-                    .disabled(!clip.videoProperties.hasCrop)
+                    .disabled(clip.frameFill.roomX(CGFloat(clip.videoProperties.valueCropZoom)) <= 0)
                 row("Pan Y", value: Binding(get: { clip.videoProperties.valueCropPanY }, set: { clip.videoProperties.valueCropPanY = $0 }),
                     range: -1...1, text: String(format: "%.0f%%", clip.videoProperties.valueCropPanY * 100))
-                    .disabled(!clip.videoProperties.hasCrop)
+                    .disabled(clip.frameFill.roomY(CGFloat(clip.videoProperties.valueCropZoom)) <= 0)
                 HStack {
                     Button(L("Reset")) { reset() }
                         .foregroundColor(Color.mdPrimary)

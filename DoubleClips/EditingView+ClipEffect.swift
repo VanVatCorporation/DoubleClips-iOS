@@ -201,14 +201,16 @@ extension EditingView {
     
     /// "EFFECT" block of the clip editor: the style (opens the grid), its strength with a keyframe diamond, and the window
     /// inside the clip where it shows. Edits go through the CommandManager, one undo step each.
-    struct ClipEffectSection: View {
+    struct ClipEffectSection: View, DragPanel {
         @ObservedObject var clip: EditingView.Clip
+        var peers: [EditingView.Clip] = []
         let commandManager: CommandManager
         let playhead: Float
         let frameRate: Int
         let onChanged: () -> Void
         
         @State private var showPicker = false
+        @State var moved: ((ClipEffectSection) -> Void)?
         /// Snapshot at the start of a strength drag (one undo step for the whole drag).
         @State private var dragStart: (effect: EffectTemplate?, keys: AnimatedProperty)?
         /// The value the slider shows while it is being dragged.
@@ -230,7 +232,7 @@ extension EditingView {
                         .frame(width: 80, alignment: .leading)
                     Button { showPicker = true } label: {
                         HStack {
-                            Text(currentName).font(.system(size: 13)).foregroundColor(.white).lineLimit(1)
+                            Text(stylesDiffer ? "-" : currentName).font(.system(size: 13)).foregroundColor(.white).lineLimit(1)
                             Spacer(minLength: 4)
                             Image(systemName: "square.grid.2x2").font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
                         }
@@ -245,16 +247,21 @@ extension EditingView {
                         HStack(spacing: 4) {
                             PropertySlider(
                                 label: label,
-                                value: Binding(get: { dragValue ?? strengthNow }, set: { liveStrength($0) }),
+                                value: Binding(get: { dragValue ?? strengthNow }, set: { v in move { $0.liveStrength(v) } }),
                                 range: catalogStyle?.intensityRange ?? 0.2...3,
                                 resetTo: 1,
-                                onEditingBegan: beginStrength,
-                                onEditingEnded: endStrength)
-                            KeyDiamond(mode: strengthKeyMode, enabled: playheadInsideClip) { toggleStrengthKey() }
+                                mixed: mixed { $0.hasStrength ? $0.strengthNow : nil },
+                                onEditingBegan: beginDrag,
+                                onEditingEnded: { release("Effect strength") })
+                            KeyDiamond(mode: keyMode { $0.strengthKeyMode }, enabled: anyInside) {
+                                toggleKeys("Effect strength", { $0.strengthKeyMode }) { $0.toggleStrengthKey() }
+                            }
                         }
                     }
-                    NumberField(label: "Start", value: Binding(get: { Float(effect.offset) }, set: { setWindow(start: $0) })) { onChanged() }
-                    NumberField(label: "Length", value: Binding(get: { Float(windowLength) }, set: { setWindow(length: $0) })) { onChanged() }
+                    NumberField(label: "Start", value: Binding(get: { Float(effect.offset) }, set: { v in each("Effect time") { $0.setWindow(start: v) } }),
+                                mixed: mixed { p in p.effect.map { Float($0.offset) } }) { onChanged() }
+                    NumberField(label: "Length", value: Binding(get: { Float(windowLength) }, set: { v in each("Effect time") { $0.setWindow(length: v) } }),
+                                mixed: mixed { p in p.effect.map { _ in Float(p.windowLength) } }) { onChanged() }
                     if catalogStyle == nil {
                         Text("This effect (\"\(effect.style)\") isn't known to this version. It is kept in the project and drawn by the platform that made it.")
                             .font(.system(size: 11)).foregroundColor(.orange.opacity(0.9))
@@ -266,10 +273,13 @@ extension EditingView {
                 }
             }
             .sheet(isPresented: $showPicker) {
-                ClipEffectPickerSheet(current: styleKey, onPick: { setStyle($0) })
+                ClipEffectPickerSheet(current: stylesDiffer ? "-" : styleKey, onPick: { key in each("Clip effect") { $0.setStyle(key) } })
                     .presentationDetents([.medium, .large])
             }
         }
+        
+        private var stylesDiffer: Bool { mixed { $0.styleKey ?? "" } }
+        private var hasStrength: Bool { catalogStyle?.intensityLabel != nil }
         
         private var currentName: String {
             guard let effect else { return L("None") }
@@ -361,20 +371,25 @@ extension EditingView {
                 : staticStrength
         }
         
-        private var strengthKeyMode: KeyDiamond.Mode {
+        private var strengthKeyMode: KeyDiamond.Mode? {
+            if several, !hasStrength { return nil }
             guard strengthAnimated else { return .off }
             return clip.keyframes.keyframeIndex(atLocal: localTime, animating: .strength) != nil ? .onKey : .animated
         }
         
-        private func beginStrength() {
+        func beginDrag() {
             if dragStart == nil { dragStart = (clip.clipEffect, clip.keyframes) }
         }
         
         /// The slider moves: the preview follows through LiveOverrides (no player rebuild). Once the strength is animated the
         /// slider edits the value at the playhead (adding a key there when there is none), like every other property.
-        private func liveStrength(_ value: Float) {
-            beginStrength()
-            dragValue = value
+        private func liveStrength(_ wanted: Float) {
+            beginDrag()
+            if isRunning, !hasStrength || (strengthAnimated && !isInside) { return }
+            // each style has its own reach
+            let range = catalogStyle?.intensityRange ?? 0.2...3
+            let value = isRunning ? min(max(wanted, range.lowerBound), range.upperBound) : wanted
+            if !isRunning { dragValue = value }
             let live = LiveOverrides.shared.state(for: clip.id)
             var keys = live?.keyframes ?? clip.keyframes
             guard var own = live?.ownEffect ?? clip.ownEffect else { return }
@@ -388,7 +403,7 @@ extension EditingView {
             MaskEditState.shared.refresh?()
         }
         
-        private func endStrength() {
+        func endDrag() {
             defer { dragValue = nil }
             guard let start = dragStart else { return }
             dragStart = nil

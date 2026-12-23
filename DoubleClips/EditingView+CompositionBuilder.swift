@@ -89,7 +89,7 @@ extension EditingView {
                     let velocity = VelocityEffect(rawValue: clip.velocityEffect ?? "")
                     func snapshot(_ kind: RenderLayer.Kind) -> RenderLayer {
                         RenderLayer(kind: kind, clipID: clip.id, startTime: clip.startTime,
-                                    width: CGFloat(clip.width), height: CGFloat(clip.height),
+                                    width: CGFloat(clip.width), height: CGFloat(clip.height), fill: clip.frameFill,
                                     baseProperties: clip.videoProperties, keyframes: clip.keyframes,
                                     inAnimation: clip.inAnimation, outAnimation: clip.outAnimation,
                                     textAnimations: clip.textAnimations,

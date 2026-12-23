@@ -276,6 +276,8 @@ extension EditingView.Clip {
         isClipHasAudio = o.isClipHasAudio
         width = o.width
         height = o.height
+        mediaWidth = o.mediaWidth
+        mediaHeight = o.mediaHeight
         startClipTrim = o.startClipTrim
         endClipTrim = o.endClipTrim
         originalDuration = o.originalDuration
