@@ -94,7 +94,6 @@ enum TemplateRenderer {
                                      clipsDirectory: clipsDirectory, fontsDirectory: fontsDirectory, log: log)
             
             // 3. The user's media into the replaceable clips.
-            let canvas = CGSize(width: settings.videoWidth, height: settings.videoHeight)
             for (i, slotInfo) in info.slots.enumerated() {
                 let slot = slots[i]
                 guard slot.isFilled, let clip = clips.first(where: { $0.id == slotInfo.id }) else {
@@ -111,8 +110,7 @@ enum TemplateRenderer {
                 let isVideo = slot.kind == .video
                 clip.type = isVideo ? .video : .image
                 clip.clipName = name
-                retarget(clip, mediaWidth: media.width, mediaHeight: media.height,
-                         canvas: canvas, stretchToFull: settings.isStretchToFull)
+                retarget(clip, mediaWidth: media.width, mediaHeight: media.height, stretchToFull: settings.isStretchToFull)
                 
                 let target = Float(slotInfo.duration)
                 if isVideo {
@@ -314,42 +312,18 @@ enum TemplateRenderer {
     
     // MARK: Fitting the new media into the template clip's box
     
-    /// Gives the clip the new media's shape: scaled to COVER the old box, centred on it. Everything else about
-    /// the clip (scale, rotation, pivot, keyframes) is kept; PosX / PosY, in the clip and in each of its
-    /// keyframes, move by however much the box's centre moved, so the new picture sits where the old one did.
-    private static func retarget(_ clip: EditingView.Clip, mediaWidth: Int, mediaHeight: Int,
-                                 canvas: CGSize, stretchToFull: Bool) {
+    /// Puts media of this size in the clip's frame. The frame, and with it the place, the keyframes, the masks and the animations, stays
+    /// exactly the template's; the picture is cut to fill it, centred (FrameFill.swift). With stretch-to-fit (or a frame of unknown
+    /// size) the clip simply takes the media's size.
+    static func retarget(_ clip: EditingView.Clip, mediaWidth: Int, mediaHeight: Int, stretchToFull: Bool) {
         guard mediaWidth > 0, mediaHeight > 0 else { return }
-        let oldW = clip.width, oldH = clip.height
-        // Stretch-to-fit draws every clip across the canvas: only the size changes.
-        guard !stretchToFull, oldW > 0, oldH > 0 else {
+        let framed = !stretchToFull && clip.width > 0 && clip.height > 0
+        if !framed {
             clip.width = mediaWidth
             clip.height = mediaHeight
-            return
         }
-        let cover = max(CGFloat(oldW) / CGFloat(mediaWidth), CGFloat(oldH) / CGFloat(mediaHeight))
-        let newW = max(1, Int((CGFloat(mediaWidth) * cover).rounded()))
-        let newH = max(1, Int((CGFloat(mediaHeight) * cover).rounded()))
-        
-        func centre(_ properties: EditingView.VideoProperties) -> CGPoint? {
-            guard let q = clip.quad(for: properties, canvas: canvas, stretchToFull: stretchToFull), q.count == 4 else { return nil }
-            return CGPoint(x: (q[0].x + q[2].x) / 2, y: (q[0].y + q[2].y) / 2)
-        }
-        let staticBefore = centre(clip.videoProperties)
-        let keysBefore = clip.keyframes.keyframes.map { centre($0.value) }
-        
-        clip.width = newW
-        clip.height = newH
-        
-        if let before = staticBefore, let after = centre(clip.videoProperties) {
-            clip.videoProperties.valuePosX += Float(before.x - after.x)
-            clip.videoProperties.valuePosY += Float(before.y - after.y)
-        }
-        for i in clip.keyframes.keyframes.indices {
-            guard let before = keysBefore[i], let after = centre(clip.keyframes.keyframes[i].value) else { continue }
-            clip.keyframes.keyframes[i].value.valuePosX += Float(before.x - after.x)
-            clip.keyframes.keyframes[i].value.valuePosY += Float(before.y - after.y)
-        }
+        clip.mediaWidth = framed ? mediaWidth : 0
+        clip.mediaHeight = framed ? mediaHeight : 0
     }
 }
 

@@ -216,6 +216,8 @@ struct TemplatePreviewItemView: View {
     @State private var showTemplateExport: Bool = false
     /// The comments sheet of this template.
     @State private var showComments: Bool = false
+    /// "Edit template": downloads the project the author shared and opens it in the editor.
+    @StateObject private var projectOpener = TemplateProjectOpener()
     
     // Like / bookmark: the heart answers at once, the request carries the wanted state, the server's numbers replace ours,
     // and a failure puts everything back (all in TemplateAPI).
@@ -299,6 +301,21 @@ struct TemplatePreviewItemView: View {
                 // Left Zone (Bottom Info)
                 VStack(alignment: .leading, spacing: 10) {
                     Spacer()
+                    
+                    // "Edit template": only when the author shared the project; it opens as it is, nothing to fill in first
+                    if !template.projectLink.isEmpty {
+                        Button {
+                            preview.pause()
+                            projectOpener.open(template)
+                        } label: {
+                            Label("Edit template", systemImage: "square.and.pencil")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundColor(.white)
+                                .shadow(radius: 1)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                    }
                     
                     // Username
                     Text("@" + template.templateAuthor)
@@ -417,6 +434,8 @@ struct TemplatePreviewItemView: View {
                 .padding(.horizontal, 10)
                 .padding(.bottom, 20) // Safe area
             }
+            
+            TemplateProjectOpenerOverlay(opener: projectOpener)
         }
         
         .onAppear {
@@ -457,6 +476,11 @@ struct TemplatePreviewItemView: View {
             }
         } message: {
             Text(L(loginMessage))
+        }
+        .alert("The project couldn't be opened", isPresented: Binding(get: { projectOpener.error != nil }, set: { if !$0 { projectOpener.error = nil } })) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(projectOpener.error ?? "")
         }
         .alert("Couldn't update", isPresented: Binding(get: { actionError != nil }, set: { if !$0 { actionError = nil } })) {
             Button("OK", role: .cancel) { }

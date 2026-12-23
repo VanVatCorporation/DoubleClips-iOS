@@ -34,6 +34,14 @@ struct TemplateData: Identifiable, Codable, Hashable {
     var commentsEnabled: Bool = true
     /// The author lets viewers open the filled template in the editor. (Older servers send nothing = yes.)
     var editable: Bool = true
+    /// Address of the author's project as a ZIP ("Edit with my resources"). Empty = the author didn't share it.
+    var templateProjectLink: String = ""
+    /// The author's whole project to open in the editor, or "" when there is none (or editing is off).
+    var projectLink: String {
+        let link = templateProjectLink.trimmingCharacters(in: .whitespacesAndNewlines)
+        let web = link.lowercased().hasPrefix("https://") || link.lowercased().hasPrefix("http://")
+        return editable && web ? link : ""
+    }
 }
 
 // MARK: - Tolerant decoding
@@ -53,7 +61,7 @@ extension TemplateData {
         case templateSnapshotLink, templateVideoLink, templateTimestamp, templateDuration
         case templateTotalClip, additionalResourceName, viewCount, useCount, heartCount
         case templateTimelineLink, templateContentLink
-        case bookmarkCount, commentCount, isLiked, isBookmarked, commentsEnabled, editable
+        case bookmarkCount, commentCount, isLiked, isBookmarked, commentsEnabled, editable, templateProjectLink
     }
 
     init(from decoder: Decoder) throws {
@@ -86,7 +94,8 @@ extension TemplateData {
                   isLiked: c.lenientBool(.isLiked),
                   isBookmarked: c.lenientBool(.isBookmarked),
                   commentsEnabled: c.lenientBool(.commentsEnabled) ?? true,
-                  editable: c.lenientBool(.editable) ?? true)
+                  editable: c.lenientBool(.editable) ?? true,
+                  templateProjectLink: c.lenientString(.templateProjectLink))
     }
 
     /// Decodes the server's template list, dropping entries that are unusable instead of failing

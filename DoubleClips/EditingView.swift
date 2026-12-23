@@ -735,7 +735,8 @@ struct EditingView: View {
                                         onCut: { cutSelection() },
                                         onPaste: { pasteFromClipboard() },
                                         onMultiToggle: { toggleMultiSelect() },
-                                        onProperties: { if selectedClipIDs.count >= 1 { withAnimation { activeOverlay = .multiProperties } } },
+                                        onProperties: { openForSeveral(.multiProperties) },
+                                        onPanel: { openForSeveral($0) },
                                         onPasteKeys: { pasteKeyframes() },
                                         onRestate: { restateSelectedClips() },
                                         onCaptions: { openTextAi(.captions) },
@@ -781,12 +782,13 @@ struct EditingView: View {
                         SpecificEditOverlay(
                             type: overlayType,
                             clip: selectedClip,
-                            clips: overlayType == .adjust ? allClips() : allClips().filter { selectedClipIDs.contains($0.id) },
+                            clips: overlayType == .adjust ? allClips() : [],
+                            selected: isMultiSelectMode ? allClips().filter { selectedClipIDs.contains($0.id) } : [],
                             commandManager: commandManager,
                             projectPath: project.projectPath,
                             playhead: Float(engine.currentTime),
                             frameRate: projectFrameRate,
-                            onChanged: { rebuildPreview() }
+                            onChanged: { commandManager.refresh { rebuildPreview() } }      // once for a step of many clips
                         ) {
                             withAnimation { activeOverlay = nil }
                         }
@@ -1874,6 +1876,15 @@ struct EditingView: View {
         engine.pause()
         MaskEditState.shared.refresh = { [weak engine] in engine?.refreshFrame() }
         withAnimation { activeOverlay = .mask }
+    }
+    
+    /// The several-clips toolbar: a panel for all selected clips it suits (ClipPeers.swift).
+    private func openForSeveral(_ panel: OverlayType) {
+        guard !selectedClipIDs.isEmpty else { return }
+        engine.pause()
+        MaskEditState.shared.refresh = { [weak engine] in engine?.refreshFrame() }
+        MaskEditState.shared.selected = 0
+        withAnimation { activeOverlay = panel }
     }
     
     /// Toolbar "Blend": how the selected picture clip mixes with what is below it (EditingView+Blend.swift).
@@ -3426,6 +3437,7 @@ private struct ClipsToolbarView: View {
     var onPaste: () -> Void = {}
     var onMultiToggle: () -> Void = {}
     var onProperties: () -> Void = {}
+    var onPanel: (EditingView.OverlayType) -> Void = { _ in }
     var onPasteKeys: () -> Void = {}
     var onRestate: () -> Void = {}
     var onCaptions: () -> Void = {}
@@ -3443,6 +3455,16 @@ private struct ClipsToolbarView: View {
                 ToolbarButton(icon: "link", label: "Ungroup", slashed: true, enabled: canUngroup) { onUngroup() }
                 ToolbarButton(icon: "arrow.triangle.merge", label: "Join", enabled: canJoin) { onJoin() }
                 ToolbarButton(icon: "slider.horizontal.3", label: "Properties") { onProperties() }
+                ToolbarButton(icon: "sparkles", label: "Animation") { onPanel(.animation) }
+                ToolbarButton(icon: "wand.and.stars", label: "Effect") { onPanel(.clipEffect) }
+                ToolbarButton(icon: "textformat", label: "Text style") { onPanel(.textEdit) }
+                ToolbarButton(icon: "theatermasks", label: "Mask") { onPanel(.mask) }
+                ToolbarButton(icon: "person.and.background.dotted", label: "Background") { onPanel(.background) }
+                ToolbarButton(icon: "square.stack.3d.up", label: "Blend") { onPanel(.blend) }
+                ToolbarButton(icon: "speaker.wave.2", label: "Audio") { onPanel(.audio) }
+                ToolbarButton(icon: "camera.filters", label: "Adjust") { onPanel(.adjust) }
+                ToolbarButton(icon: "speedometer", label: "Speed") { onPanel(.speed) }
+                ToolbarButton(icon: "wind", label: "Motion") { onPanel(.motion) }
                 ToolbarButton(icon: "diamond.inset.filled", label: "Paste keys") { onPasteKeys() }
                 ToolbarButton(icon: "arrow.counterclockwise", label: "Restate") { onRestate() }
                 ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }

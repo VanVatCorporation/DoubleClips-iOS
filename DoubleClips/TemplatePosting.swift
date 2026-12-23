@@ -70,6 +70,9 @@ struct PostTemplateDraft: Identifiable {
     var duration: Double
     /// Things the author should know (a missing file that was skipped, a file that had to be renamed).
     var warnings: [String]
+    /// The project the template comes from and its own timeline (not the posted one), for "Edit with my resources".
+    var projectPath: String = ""
+    var projectTimelineJSON = Data()
     
     var contentBytes: Int64 {
         contentFiles.reduce(0) { $0 + (ExportSheetView.fileSize($1.url) ?? 0) }
@@ -244,7 +247,9 @@ enum TemplatePackager {
             replaceableCount: info.slots.count,
             lockedCount: lockedCount,
             duration: Double(timeline.duration),
-            warnings: warnings)
+            warnings: warnings,
+            projectPath: project.projectPath,
+            projectTimelineJSON: try JSONEncoder().encode(timeline))
     }
 }
 
@@ -264,6 +269,10 @@ final class TemplateUploader: NSObject, ObservableObject, URLSessionDataDelegate
     
     @Published private(set) var state: State = .idle
     @Published private(set) var progress: Double = 0
+    /// The author's project is being packed (before the upload itself).
+    @Published private(set) var isPacking = false
+    /// Which upload is running: a cancelled one that is still packing must not start sending.
+    private var current: ProjectImporter.Cancellation?
     
     private var session: URLSession!
     private var task: URLSessionUploadTask?
@@ -285,13 +294,21 @@ final class TemplateUploader: NSObject, ObservableObject, URLSessionDataDelegate
     }
     
     func cancel() {
+        current?.cancel()
+        current = nil
+        isPacking = false
         task?.cancel()
         task = nil
         removeBody()
     }
     
-    func upload(to url: URL, fields: [(String, String)], files: [(field: String, file: PostFile)]) {
+    /// `projectZip` packs the author's project (blocking, with progress and a cancel check) when it goes up too; the file is deleted here.
+    func upload(to url: URL, fields: [(String, String)], files: [(field: String, file: PostFile)],
+                projectZip: ((_ progress: @escaping (Double) -> Void, _ isCancelled: @escaping () -> Bool) throws -> URL)? = nil) {
         cancel()
+        let run = ProjectImporter.Cancellation()
+        current = run
+        isPacking = projectZip != nil
         state = .uploading
         progress = 0
         received = Data()
@@ -299,9 +316,24 @@ final class TemplateUploader: NSObject, ObservableObject, URLSessionDataDelegate
         let boundary = "DoubleClips-\(UUID().uuidString)"
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             do {
-                let body = try Self.writeBody(boundary: boundary, fields: fields, files: files)
+                var all = files
+                var packed: URL?
+                defer { if let packed { try? FileManager.default.removeItem(at: packed) } }
+                if let projectZip {
+                    var shown = -1
+                    let zip = try projectZip({ fraction in
+                        let percent = Int(fraction * 100)
+                        guard percent != shown else { return }
+                        shown = percent
+                        DispatchQueue.main.async { if self?.current === run, self?.isPacking == true { self?.progress = fraction } }
+                    }, { run.isCancelled })
+                    packed = zip
+                    all.append((TemplateProjectZip.partName, PostFile(url: zip, name: TemplateProjectZip.postedName)))
+                }
+                let body = try Self.writeBody(boundary: boundary, fields: fields, files: all)
                 DispatchQueue.main.async {
-                    guard let self, self.state == .uploading else { try? FileManager.default.removeItem(at: body); return }
+                    if self?.current === run { self?.isPacking = false; self?.progress = 0 }
+                    guard let self, self.current === run, self.state == .uploading else { try? FileManager.default.removeItem(at: body); return }
                     self.bodyURL = body
                     var request = URLRequest(url: url)
                     request.addAccountToken()
@@ -312,7 +344,11 @@ final class TemplateUploader: NSObject, ObservableObject, URLSessionDataDelegate
                     task.resume()
                 }
             } catch {
-                DispatchQueue.main.async { self?.state = .failed(error.localizedDescription) }
+                DispatchQueue.main.async {
+                    guard self?.current === run else { return }     // cancelled: nothing to report
+                    self?.isPacking = false
+                    self?.state = .failed(error.localizedDescription)
+                }
             }
         }
     }

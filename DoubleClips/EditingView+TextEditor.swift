@@ -13,8 +13,10 @@ import UniformTypeIdentifiers
 
 extension EditingView {
     
-    struct TextClipEditor: View {
+    struct TextClipEditor: View, PeerPanel {
         @ObservedObject var clip: EditingView.Clip
+        /// The other selected text clips: every change is set on them too. The words stay each clip's own.
+        var peers: [EditingView.Clip] = []
         let commandManager: CommandManager
         let projectPath: String
         var playhead: Float = 0
@@ -28,6 +30,8 @@ extension EditingView {
         @State private var committedIn = EditingView.AnimationClip()
         @State private var committedOut = EditingView.AnimationClip()
         @State private var commitTask: Task<Void, Never>?
+        /// What was changed since the last commit, to do again on the other clips.
+        @State private var pending: [(EditingView.Clip) -> Void] = []
         @State private var showAllFonts = false
         // Style presets / imported fonts (EditingView+TextStyles.swift)
         @State private var showStyles = false
@@ -42,21 +46,25 @@ extension EditingView {
         
         var body: some View {
             VStack(alignment: .leading, spacing: 16) {
-                section("TEXT")
-                TextField("Text", text: $draft, axis: .vertical)
-                    .lineLimit(1...4)
-                    .foregroundColor(.white)
-                    .padding(8)
-                    .background(Color.white.opacity(0.08))
-                    .cornerRadius(8)
-                    .onChange(of: draft) { _ in
-                        clip.textContent = draft
-                        scheduleCommit()
-                    }
+                if several {
+                    if differ({ $0 }) { SeveralDifferNote() }
+                } else {
+                    section("TEXT")
+                    TextField("Text", text: $draft, axis: .vertical)
+                        .lineLimit(1...4)
+                        .foregroundColor(.white)
+                        .padding(8)
+                        .background(Color.white.opacity(0.08))
+                        .cornerRadius(8)
+                        .onChange(of: draft) { _ in
+                            clip.textContent = draft
+                            scheduleCommit()
+                        }
+                }
                 
                 section("STYLE")
                 HStack {
-                    Text(L(currentStyleName))
+                    Text(differ { $0 } ? "-" : L(currentStyleName))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.white)
                         .lineLimit(1)
@@ -73,10 +81,10 @@ extension EditingView {
                 section("FONT")
                 fontChips
                 HStack(spacing: 10) {
-                    toggleButton("bold", isOn: style.bold) { mutate { $0.bold.toggle() }; commitNow() }
-                    toggleButton("italic", isOn: style.italic) { mutate { $0.italic.toggle() }; commitNow() }
+                    toggleButton("bold", isOn: style.bold && !differ(\.bold)) { let on = !(style.bold && !differ(\.bold)); mutate { $0.bold = on }; commitNow() }
+                    toggleButton("italic", isOn: style.italic && !differ(\.italic)) { let on = !(style.italic && !differ(\.italic)); mutate { $0.italic = on }; commitNow() }
                     Spacer()
-                    Picker("Alignment", selection: Binding(get: { style.alignment },
+                    Picker("Alignment", selection: Binding(get: { differ(\.alignment) ? "-" : style.alignment },
                                                            set: { value in mutate { $0.alignment = value }; commitNow() })) {
                         Image(systemName: "text.alignleft").tag("left")
                         Image(systemName: "text.aligncenter").tag("center")
@@ -85,53 +93,53 @@ extension EditingView {
                     .pickerStyle(.segmented)
                     .frame(width: 150)
                 }
-                slider("Size", get: { clip.fontSize ?? 30 }, set: { clip.fontSize = $0; scheduleCommit() },
-                       range: 8...200, resetTo: 30)
+                slider("Size", get: { clip.fontSize ?? 30 }, set: { v in change { $0.fontSize = v }; scheduleCommit() },
+                       range: 8...200, resetTo: 30, mixed: mixed { $0.clip.fontSize ?? 30 })
                 
                 section("COLOUR")
                 colorRow("Text", get: { style.colorHex }, set: { value in mutate { $0.colorHex = value } })
                 
                 section("SPACING")
                 slider("Letters", get: { style.letterSpacing }, set: { v in mutate { $0.letterSpacing = v } },
-                       range: -5...30, resetTo: 0)
+                       range: -5...30, resetTo: 0, mixed: differ(\.letterSpacing))
                 slider("Lines", get: { style.lineSpacing }, set: { v in mutate { $0.lineSpacing = v } },
-                       range: -10...60, resetTo: 0)
+                       range: -10...60, resetTo: 0, mixed: differ(\.lineSpacing))
                 slider("Wrap at", get: { style.wrapWidth }, set: { v in mutate { $0.wrapWidth = v } },
-                       range: 0...1, resetTo: 0)
+                       range: 0...1, resetTo: 0, mixed: differ(\.wrapWidth))
                 Text("Wrap at is a fraction of the video width; 0 keeps each line as typed.")
                     .font(.system(size: 10)).foregroundColor(.white.opacity(0.45))
                 
                 section("OUTLINE")
                 slider("Width", get: { style.outlineWidth }, set: { v in mutate { $0.outlineWidth = v } },
-                       range: 0...24, resetTo: 0)
+                       range: 0...24, resetTo: 0, mixed: differ(\.outlineWidth))
                 colorRow("Colour", get: { style.outlineColorHex }, set: { value in mutate { $0.outlineColorHex = value } })
                 
                 section("SHADOW")
                 slider("Blur", get: { style.shadowBlur }, set: { v in mutate { $0.shadowBlur = v } },
-                       range: 0...40, resetTo: 0)
+                       range: 0...40, resetTo: 0, mixed: differ(\.shadowBlur))
                 slider("Offset X", get: { style.shadowOffsetX }, set: { v in mutate { $0.shadowOffsetX = v } },
-                       range: -40...40, resetTo: 0)
+                       range: -40...40, resetTo: 0, mixed: differ(\.shadowOffsetX))
                 slider("Offset Y", get: { style.shadowOffsetY }, set: { v in mutate { $0.shadowOffsetY = v } },
-                       range: -40...40, resetTo: 0)
+                       range: -40...40, resetTo: 0, mixed: differ(\.shadowOffsetY))
                 colorRow("Colour", get: { style.shadowColorHex }, set: { value in mutate { $0.shadowColorHex = value } })
                 
                 section("BACKGROUND BOX")
                 colorRow("Colour", get: { style.backgroundColorHex }, set: { value in mutate { $0.backgroundColorHex = value } })
                 slider("Padding", get: { style.backgroundPadding }, set: { v in mutate { $0.backgroundPadding = v } },
-                       range: 0...80, resetTo: 0)
+                       range: 0...80, resetTo: 0, mixed: differ(\.backgroundPadding))
                 slider("Corners", get: { style.backgroundRadius }, set: { v in mutate { $0.backgroundRadius = v } },
-                       range: 0...80, resetTo: 0)
+                       range: 0...80, resetTo: 0, mixed: differ(\.backgroundRadius))
                 Text("The box shows once its colour has some opacity.")
                     .font(.system(size: 10)).foregroundColor(.white.opacity(0.45))
                 
                 section("EFFECT")
-                EditingView.ClipEffectSection(clip: clip, commandManager: commandManager,
+                EditingView.ClipEffectSection(clip: clip, peers: peers, commandManager: commandManager,
                                               playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                 
                 section("CLIP ANIMATION")
                 animationMenu("In", \.inAnimation, .in)
                 animationMenu("Out", \.outAnimation, .out)
-                Picker("Animate by", selection: Binding(get: { style.unitMode }, set: { setUnitMode($0) })) {
+                Picker("Animate by", selection: Binding(get: { differ(\.unitMode) ? "-" : style.unitMode }, set: { setUnitMode($0) })) {
                     Text("Whole").tag("none")
                     Text("Letters").tag("character")
                     Text("Words").tag("word")
@@ -140,11 +148,11 @@ extension EditingView {
                 .pickerStyle(.segmented)
                 if style.animatesPerUnit {
                     slider("Stagger", get: { style.stagger }, set: { v in mutate { $0.stagger = min(max(v, 0), 0.95) } },
-                           range: 0...0.95, resetTo: 0.6)
+                           range: 0...0.95, resetTo: 0.6, mixed: differ(\.stagger))
                     HStack {
                         Text("Order").font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
                             .frame(width: 80, alignment: .leading)
-                        Picker("Order", selection: Binding(get: { style.order },
+                        Picker("Order", selection: Binding(get: { differ(\.order) ? "-" : style.order },
                                                            set: { value in mutate { $0.order = value }; commitNow() })) {
                             Text("Forward").tag("forward")
                             Text("Reverse").tag("reverse")
@@ -157,7 +165,7 @@ extension EditingView {
                 Text("Letters, words or lines enter and leave one after another using the In / Out animation. A background box stays still. Very long text (over \(Constants.TEXT_UNIT_MAX_COUNT) pieces) animates as a whole.")
                     .font(.system(size: 10)).foregroundColor(.white.opacity(0.45))
                 
-                EditingView.TextAnimationSection(clip: clip, commandManager: commandManager, onChanged: onChanged)
+                EditingView.TextAnimationSection(clip: clip, peers: peers, commandManager: commandManager, playhead: playhead, onChanged: onChanged)
                 
                 Button {
                     mutate { $0 = TextStyle() }
@@ -190,7 +198,7 @@ extension EditingView {
             .background(Color.clear.sheet(isPresented: $showStyles) {
                 TextStyleBrowser(
                     saved: savedStyles,
-                    selectedID: currentStyleID,
+                    selectedID: differ { $0 } ? nil : currentStyleID,
                     onPickBuiltIn: { applyBuiltIn($0) },
                     onPickSaved: { applySaved($0) },
                     onSave: { name in
@@ -233,7 +241,7 @@ extension EditingView {
                             .background(Capsule().stroke(Color.white.opacity(0.4), lineWidth: 1))
                     }
                     ForEach(projectFonts) { entry in
-                        let selected = style.fontName == entry.name
+                        let selected = !differ(\.fontName) && style.fontName == entry.name
                         Button {
                             mutate { $0.fontName = entry.name; $0.fontFile = entry.file }
                             commitNow()
@@ -246,7 +254,7 @@ extension EditingView {
                         }
                     }
                     ForEach(TextFonts.curated) { entry in
-                        let selected = style.fontName == entry.name
+                        let selected = !differ(\.fontName) && style.fontName == entry.name
                         Button {
                             mutate { $0.fontName = entry.name; $0.fontFile = "" }
                             commitNow()
@@ -280,10 +288,10 @@ extension EditingView {
         }
         
         private func slider(_ label: String, get: @escaping () -> Float, set: @escaping (Float) -> Void,
-                            range: ClosedRange<Float>, resetTo: Float) -> some View {
+                            range: ClosedRange<Float>, resetTo: Float, mixed: Bool = false) -> some View {
             PropertySlider(label: label,
                            value: Binding(get: get, set: set),
-                           range: range, resetTo: resetTo,
+                           range: range, resetTo: resetTo, mixed: mixed,
                            onEditingBegan: { beginEditing() },
                            onEditingEnded: { commitNow() })
         }
@@ -318,21 +326,19 @@ extension EditingView {
         /// A built-in keeps the clip's own font, bold / italic, alignment, spacing, shadow and box.
         private func applyBuiltIn(_ preset: TextStylePreset) {
             ClipAnimationStore.loadAll()
-            var s = style
-            preset.merge(into: &s)
-            clip.textStyle = s == TextStyle() ? nil : s
+            mutate { preset.merge(into: &$0) }
             commitNow()
         }
         
         /// A saved style is the whole look: every style setting comes from it (text and size stay).
         private func applySaved(_ saved: SavedTextStyle) {
             ClipAnimationStore.loadAll()
-            clip.textStyle = saved.style == TextStyle() ? nil : saved.style
+            mutate { $0 = saved.style }
             if let id = saved.inAnimationId, ClipAnimationLoader.get(id, direction: .in) != nil {
-                clip.inAnimation = EditingView.AnimationClip(type: id, duration: clip.inAnimation.duration)
+                change { $0.inAnimation = EditingView.AnimationClip(type: id, duration: $0.inAnimation.duration) }
             }
             if let id = saved.outAnimationId, ClipAnimationLoader.get(id, direction: .out) != nil {
-                clip.outAnimation = EditingView.AnimationClip(type: id, duration: clip.outAnimation.duration)
+                change { $0.outAnimation = EditingView.AnimationClip(type: id, duration: $0.outAnimation.duration) }
             }
             commitNow()
         }
@@ -380,7 +386,7 @@ extension EditingView {
                     }
                 } label: {
                     HStack {
-                        Text(L(currentName)).font(.system(size: 13)).foregroundColor(.white).lineLimit(1)
+                        Text(mixed { $0.clip[keyPath: kp].type } ? "-" : L(currentName)).font(.system(size: 13)).foregroundColor(.white).lineLimit(1)
                         Spacer(minLength: 4)
                         Image(systemName: "chevron.up.chevron.down").font(.system(size: 10)).foregroundColor(.white.opacity(0.6))
                     }
@@ -391,16 +397,16 @@ extension EditingView {
             }
             if !isNone {
                 slider("\(label) length", get: { clip[keyPath: kp].duration },
-                       set: { v in clip[keyPath: kp].duration = max(0, v); scheduleCommit() },
-                       range: 0.05...4, resetTo: 0.5)
+                       set: { v in change { $0[keyPath: kp].duration = max(0, v) }; scheduleCommit() },
+                       range: 0.05...4, resetTo: 0.5, mixed: mixed { $0.clip[keyPath: kp].duration })
             }
         }
         
         private func setAnimation(_ kp: ReferenceWritableKeyPath<EditingView.Clip, EditingView.AnimationClip>, id: String) {
-            guard clip[keyPath: kp].type != id else { return }
-            clip[keyPath: kp].type = id
-            if let animation = ClipAnimationLoader.get(id) {
-                clip[keyPath: kp].duration = animation.defaultDuration
+            change {
+                guard $0[keyPath: kp].type != id else { return }
+                $0[keyPath: kp].type = id
+                if let animation = ClipAnimationLoader.get(id) { $0[keyPath: kp].duration = animation.defaultDuration }
             }
             commitNow()
         }
@@ -410,10 +416,12 @@ extension EditingView {
         private func setUnitMode(_ mode: String) {
             mutate { $0.unitMode = mode }
             let hasNone = { (a: EditingView.AnimationClip) in a.type.isEmpty || a.type == "none" }
-            if mode != "none", hasNone(clip.inAnimation), hasNone(clip.outAnimation),
-               ClipAnimationLoader.get(Constants.TEXT_UNIT_DEFAULT_ANIMATION_ID, direction: .in) != nil {
-                clip.inAnimation = EditingView.AnimationClip(type: Constants.TEXT_UNIT_DEFAULT_ANIMATION_ID,
-                                                             duration: Constants.TEXT_UNIT_DEFAULT_WINDOW_SECONDS)
+            if mode != "none", ClipAnimationLoader.get(Constants.TEXT_UNIT_DEFAULT_ANIMATION_ID, direction: .in) != nil {
+                change {
+                    guard hasNone($0.inAnimation), hasNone($0.outAnimation) else { return }
+                    $0.inAnimation = EditingView.AnimationClip(type: Constants.TEXT_UNIT_DEFAULT_ANIMATION_ID,
+                                                                 duration: Constants.TEXT_UNIT_DEFAULT_WINDOW_SECONDS)
+                }
             }
             commitNow()
         }
@@ -426,11 +434,21 @@ extension EditingView {
         }
         
         /// Changes the style live, without a rebuild.
-        private func mutate(_ change: (inout TextStyle) -> Void) {
-            var s = style
-            change(&s)
-            clip.textStyle = s == TextStyle() ? nil : s
+        private func mutate(_ change: @escaping (inout TextStyle) -> Void) {
+            self.change { c in
+                var s = c.textStyle ?? TextStyle()
+                change(&s)
+                c.textStyle = s == TextStyle() ? nil : s
+            }
         }
+        
+        private func change(_ edit: @escaping (EditingView.Clip) -> Void) {
+            edit(clip)
+            if several { pending.append(edit) }
+        }
+        
+        /// Do the texts' looks differ in this?
+        private func differ<V: Equatable>(_ value: (TextStyle) -> V) -> Bool { mixed { value($0.style) } }
         
         private func scheduleCommit() {
             commitTask?.cancel()
@@ -443,6 +461,32 @@ extension EditingView {
         /// One undo step for everything changed since the last commit, then refresh the preview.
         private func commitNow() {
             commitTask?.cancel()
+            guard several else { commitShown(); return }
+            let edits = pending
+            pending = []
+            guard !edits.isEmpty else { return }
+            each("Text style") { p in
+                if p.clip === clip { commitShown() } else { p.commitPeer(edits) }
+            }
+        }
+        
+        /// The same changes on another selected text, from what it was itself.
+        private func commitPeer(_ edits: [(EditingView.Clip) -> Void]) {
+            let target = clip, changed = onChanged
+            let look = { (target.fontSize, target.textStyle, target.inAnimation, target.outAnimation) }
+            let put = { (l: (Float?, TextStyle?, EditingView.AnimationClip, EditingView.AnimationClip)) in
+                (target.fontSize, target.textStyle, target.inAnimation, target.outAnimation) = l
+                changed()
+            }
+            let before = look()
+            edits.forEach { $0(target) }
+            let after = look()
+            guard before != after else { return }
+            commandManager.execute(GenericCommand(description: "Edit text", undo: { put(before) }, redo: { put(after) }))
+            changed()
+        }
+        
+        private func commitShown() {
             let target = clip
             
             let oldText = committedText, newText = clip.textContent ?? ""

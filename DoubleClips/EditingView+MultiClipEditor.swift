@@ -172,7 +172,7 @@ extension EditingView {
                 guard let first = values.first else { return nil }
                 return values.allSatisfy({ abs($0 - first) <= 1e-4 }) ? first : nil
             }()
-            return Group {
+            return HStack(spacing: 4) {
                 if advanced {
                     MixedNumberField(label: label, shown: shown) { newValue in apply(label, kp, newValue, to: targets) }
                 } else {
@@ -180,15 +180,73 @@ extension EditingView {
                         apply(label, kp, newValue, to: targets)
                     }
                 }
+                if let type {
+                    KeyDiamond(mode: keyMode(type, targets), enabled: targets.contains(where: inside)) { toggleKeys(label, type, targets) }
+                }
             }
+        }
+        
+        // MARK: Keyframes
+        
+        private func hasKey(_ c: EditingView.Clip, _ type: EditingView.VideoProperties.ValueType) -> Bool {
+            c.keyframes.keyframeIndex(atLocal: local(c), animating: type) != nil
+        }
+        
+        /// A key on every clip under the playhead, keyed somewhere, or not at all.
+        private func keyMode(_ type: EditingView.VideoProperties.ValueType, _ targets: [EditingView.Clip]) -> KeyDiamond.Mode {
+            let under = targets.filter(inside)
+            if !under.isEmpty, under.allSatisfy({ hasKey($0, type) }) { return .onKey }
+            return targets.contains { $0.keyframes.isAnimated(type) } ? .animated : .off
+        }
+        
+        /// The clips under the playhead all lose their key there, or those without get one (X / Y pairs together, like the single-clip panel).
+        private func toggleKeys(_ label: String, _ type: EditingView.VideoProperties.ValueType, _ targets: [EditingView.Clip]) {
+            let under = targets.filter(inside), remove = under.allSatisfy { hasKey($0, type) }
+            let changing = under.filter { hasKey($0, type) == remove }
+            let before = changing.map(Snap.init)
+            for c in changing {
+                if remove {
+                    if let removed = c.keyframes.removeKey(type, atLocal: local(c)), !c.keyframes.isAnimated(type) { c.videoProperties.setValue(removed, type) }
+                } else {
+                    let partner = ClipPropertiesEditor.linkedPartner(type).flatMap { c.keyframes.isAnimated($0) ? nil : $0 }
+                    let values = [type] + (partner.map { [$0] } ?? [])
+                    let now = values.map { v in
+                        c.keyframes.isAnimated(v) ? c.keyframes.value(for: v, base: c.videoProperties, clipStartTime: c.startTime, at: c.startTime + local(c))
+                            : c.videoProperties.value(v)
+                    }
+                    for (v, value) in zip(values, now) {
+                        c.keyframes.setKey(v, atLocal: local(c), value: value, base: c.videoProperties, clipStartTime: c.startTime, frameRate: frameRate)
+                    }
+                }
+                if type == .speed { c.refitDuration() }
+            }
+            commit("Keyframe \(label)", before)
+        }
+        
+        private struct Snap {
+            let clip: EditingView.Clip, props: EditingView.VideoProperties, keys: EditingView.AnimatedProperty, duration: Float
+            init(_ c: EditingView.Clip) { clip = c; props = c.videoProperties; keys = c.keyframes; duration = c.duration }
+            func restore() { clip.videoProperties = props; clip.keyframes = keys; clip.duration = duration }
+        }
+        
+        /// The clips already hold the new values: one undo step from `before` to them.
+        private func commit(_ name: String, _ before: [Snap]) {
+            let after = before.map { Snap($0.clip) }
+            guard zip(before, after).contains(where: { $0.props != $1.props || $0.keys != $1.keys }) else { return }
+            commandManager.execute(GenericCommand(
+                description: "\(name): \(before.count) clips",
+                undo: { before.forEach { $0.restore() }; onChanged() },
+                redo: { after.forEach { $0.restore() }; onChanged() }
+            ))
+            revision += 1
+            onChanged()
         }
         
         /// Sets the property on every target as one undo step (a key at the playhead for the ones with keyframes).
         private func apply(_ label: String, _ kp: KP, _ newValue: Float, to targets: [EditingView.Clip]) {
             guard !targets.isEmpty else { return }
             let type = EditingView.VideoProperties.channel(for: kp)
-            struct Snap { let clip: EditingView.Clip; let props: EditingView.VideoProperties; let keys: EditingView.AnimatedProperty; let duration: Float }
-            let before = targets.map { Snap(clip: $0, props: $0.videoProperties, keys: $0.keyframes, duration: $0.duration) }
+            let before = targets.map(Snap.init)
             for c in targets {
                 // Uniform scale: the other axis follows by the same factor, clip by clip (equal when the old value was 0).
                 if uniformScale, type == .scaleX || type == .scaleY {
@@ -200,15 +258,7 @@ extension EditingView {
                 write(c, type, kp, newValue)
                 if type == .speed, c.type == .video || c.type == .audio { c.refitDuration() }
             }
-            let after = targets.map { Snap(clip: $0, props: $0.videoProperties, keys: $0.keyframes, duration: $0.duration) }
-            guard zip(before, after).contains(where: { $0.props != $1.props || $0.keys != $1.keys }) else { return }
-            commandManager.execute(GenericCommand(
-                description: "\(label): \(targets.count) clips",
-                undo: { for s in before { s.clip.videoProperties = s.props; s.clip.keyframes = s.keys; s.clip.duration = s.duration }; onChanged() },
-                redo: { for s in after { s.clip.videoProperties = s.props; s.clip.keyframes = s.keys; s.clip.duration = s.duration }; onChanged() }
-            ))
-            revision += 1
-            onChanged()
+            commit(label, before)
         }
         
         /// One property of one clip: a key at the playhead when it has keyframes (skipped when the playhead is outside the clip), else static.

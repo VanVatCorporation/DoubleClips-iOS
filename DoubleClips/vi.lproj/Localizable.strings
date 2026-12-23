@@ -1066,6 +1066,18 @@
 "That file is too large (images 5 MB, video 50 MB, audio 10 MB)" = "Tệp quá lớn (ảnh 5 MB, video 50 MB, âm thanh 10 MB)";
 "You can attach up to %d files" = "Bạn chỉ có thể đính kèm tối đa %d tệp";
 "Let viewers edit this template" = "Cho phép mọi người chỉnh sửa mẫu này";
+"Edit with my resources" = "Chỉnh sửa với tài nguyên của tôi";
+"People can open a copy of this project from the preview, with its photos, videos and sounds." = "Mọi người có thể mở một bản sao của dự án này từ trang xem trước, kèm ảnh, video và âm thanh trong đó.";
+"People can open a copy of this project from the preview, with its photos, videos and sounds. Adds about %@ to the upload." = "Mọi người có thể mở một bản sao của dự án này từ trang xem trước, kèm ảnh, video và âm thanh trong đó. Tải lên thêm khoảng %@.";
+"Missing files that will be left out: %@" = "Tệp bị thiếu sẽ được bỏ qua: %@";
+"Packing your project..." = "Đang đóng gói dự án...";
+"Edit template" = "Chỉnh sửa mẫu";
+"The project couldn't be opened" = "Không thể mở dự án";
+"Opening the project…" = "Đang mở dự án…";
+"Downloading the project…" = "Đang tải dự án…";
+"There is no project in the template's file." = "Tệp của mẫu không chứa dự án nào.";
+"The project couldn't be downloaded (error %lld)." = "Không tải được dự án (lỗi %lld).";
+"The timeline couldn't be read." = "Không đọc được dòng thời gian.";
 "Clip %lld is shorter than the template's clip" = "Clip %d ngắn hơn clip của mẫu";
 "Your video is %.1fs and the template keeps this clip for %.1fs. What should happen for the rest?" = "Video của bạn dài %.1fs còn mẫu giữ clip này %.1fs. Phần còn lại nên thế nào?";
 "Repeat it" = "Lặp lại";
@@ -1400,3 +1412,17 @@
 "Color grading" = "Chỉnh màu";
 "Tap to add a point, double-tap one to delete it." = "Chạm để thêm điểm, chạm hai lần vào điểm để xóa.";
 "Tap a color in the preview" = "Chạm vào một màu trong bản xem trước";
+
+/* Several clips at once */
+"This is the curve of one of the clips. Changing it gives every selected clip the same curve." = "Đây là đường cong của một trong các clip. Khi bạn thay đổi, mọi clip đã chọn sẽ có cùng đường cong này.";
+"The selected clips differ here, so this shows one of them. What you change is set on all of them." = "Các clip đã chọn khác nhau ở đây nên chỉ hiển thị một clip. Thay đổi của bạn áp dụng cho tất cả.";
+"Changes apply to all %d selected clips. A \"-\" means they differ." = "Thay đổi áp dụng cho cả %d clip đã chọn. Dấu \"-\" nghĩa là chúng khác nhau.";
+"Changes apply to %d of the %d selected clips; this panel does not suit the others. A \"-\" means they differ." = "Thay đổi áp dụng cho %d trong %d clip đã chọn; bảng này không dùng được cho các clip còn lại. Dấu \"-\" nghĩa là chúng khác nhau.";
+"None of the selected clips has sound, so there is nothing to change here." = "Không clip nào đã chọn có âm thanh nên không có gì để chỉnh ở đây.";
+"Speed curves are for video and audio clips. None is selected." = "Đường cong tốc độ dành cho clip video và âm thanh. Bạn chưa chọn clip nào như vậy.";
+"Smooth slow-mo and motion blur follow the movement inside a video. No video clip is selected." = "Quay chậm mượt và nhòe chuyển động dựa theo chuyển động trong video. Bạn chưa chọn clip video nào.";
+"This works on video and picture clips. None is selected." = "Mục này dùng cho clip video và ảnh. Bạn chưa chọn clip nào như vậy.";
+"This works on video, picture and text clips. None is selected." = "Mục này dùng cho clip video, ảnh và chữ. Bạn chưa chọn clip nào như vậy.";
+"The brush paints on one clip: select a single clip to use it." = "Cọ chỉ tô trên một clip: hãy chọn một clip để dùng.";
+"Select at least one text clip to change its style" = "Hãy chọn ít nhất một clip văn bản để đổi kiểu";
+"Text style" = "Kiểu chữ";

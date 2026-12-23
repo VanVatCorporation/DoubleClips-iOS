@@ -137,6 +137,10 @@ extension EditingView {
         @Published var trackIndex: Int
         @Published var width: Int
         @Published var height: Int
+        /// The size of the picture when the clip's frame (width x height) has another shape and the picture is cut to fill it; 0 = the
+        /// frame is the picture's own (FrameFill.swift).
+        @Published var mediaWidth: Int = 0
+        @Published var mediaHeight: Int = 0
         
         @Published var videoProperties: VideoProperties
         @Published var keyframes: AnimatedProperty
@@ -245,6 +249,8 @@ extension EditingView {
             case trackIndex
             case width
             case height
+            case mediaWidth
+            case mediaHeight
             case videoProperties
             case keyframes
             case effect
@@ -322,6 +328,8 @@ extension EditingView {
             self.trackIndex = try container.decodeIfPresent(Int.self, forKey: .trackIndex) ?? 0
             self.width = try container.decodeIfPresent(Int.self, forKey: .width) ?? 0
             self.height = try container.decodeIfPresent(Int.self, forKey: .height) ?? 0
+            self.mediaWidth = try container.decodeIfPresent(Int.self, forKey: .mediaWidth) ?? 0
+            self.mediaHeight = try container.decodeIfPresent(Int.self, forKey: .mediaHeight) ?? 0
             self.videoProperties = try container.decodeIfPresent(VideoProperties.self, forKey: .videoProperties) ?? VideoProperties()
             self.keyframes = try container.decodeIfPresent(AnimatedProperty.self, forKey: .keyframes) ?? AnimatedProperty()
             self.effect = try container.decodeIfPresent(EffectTemplate.self, forKey: .effect)
@@ -404,6 +412,8 @@ extension EditingView {
             try container.encode(trackIndex, forKey: .trackIndex)
             try container.encode(width, forKey: .width)
             try container.encode(height, forKey: .height)
+            try container.encode(mediaWidth, forKey: .mediaWidth)
+            try container.encode(mediaHeight, forKey: .mediaHeight)
             try container.encode(videoProperties, forKey: .videoProperties)
             try container.encode(keyframes, forKey: .keyframes)
             try container.encodeIfPresent(effect, forKey: .effect)

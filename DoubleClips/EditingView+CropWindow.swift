@@ -42,14 +42,15 @@ extension EditingView {
                 : clip.videoProperties.value(type)
         }
         private var zoom: Float { min(max(value(.cropZoom), 1), 8) }
+        /// The picture is cut to a template's frame: it can be moved inside the frame even without a zoom.
+        private var fill: FrameFill { clip.frameFill }
         private var panX: Float { min(max(value(.cropPanX), -1), 1) }
         private var panY: Float { min(max(value(.cropPanY), -1), 1) }
         
         /// Writes the three values at the scrubbed time (a key there when the crop is animated, else the static values).
         private func write(zoom z: Float, panX px: Float, panY py: Float) {
             let zoomV = min(max(z, 1), 8)
-            let room = 0.5 * (1 - 1 / zoomV)
-            let x = room <= 0 ? 0 : min(max(px, -1), 1), y = room <= 0 ? 0 : min(max(py, -1), 1)
+            let x = fill.roomX(CGFloat(zoomV)) <= 0 ? 0 : min(max(px, -1), 1), y = fill.roomY(CGFloat(zoomV)) <= 0 ? 0 : min(max(py, -1), 1)
             if animated {
                 var keys = clip.keyframes
                 let base = clip.videoProperties
@@ -132,9 +133,9 @@ extension EditingView {
                 VStack(spacing: 6) {
                     row("Zoom", Binding(get: { zoom }, set: { write(zoom: $0, panX: panX, panY: panY) }), 1...8, String(format: "%.2fx", zoom))
                     row("Position X", Binding(get: { panX }, set: { write(zoom: zoom, panX: $0, panY: panY) }), -1...1, String(format: "%.0f%%", panX * 100))
-                        .disabled(zoom <= 1.0001)
+                        .disabled(fill.roomX(CGFloat(zoom)) <= 0)
                     row("Position Y", Binding(get: { panY }, set: { write(zoom: zoom, panX: panX, panY: $0) }), -1...1, String(format: "%.0f%%", panY * 100))
-                        .disabled(zoom <= 1.0001)
+                        .disabled(fill.roomY(CGFloat(zoom)) <= 0)
                     HStack {
                         Button(L("Reset")) { write(zoom: 1, panX: 0, panY: 0) }.foregroundColor(Color.mdPrimary)
                         Spacer()
@@ -184,7 +185,7 @@ extension EditingView {
             GeometryReader { geo in
                 let fit = fitted(in: geo.size)
                 let z = CGFloat(zoom)
-                let bw = fit.width / z, bh = fit.height / z
+                let bw = fit.width / (z * fill.x), bh = fit.height / (z * fill.y)
                 let roomX = (fit.width - bw) / 2, roomY = (fit.height - bh) / 2
                 let cx = fit.width / 2 + CGFloat(panX) * roomX, cy = fit.height / 2 + CGFloat(panY) * roomY
                 ZStack {
@@ -222,7 +223,7 @@ extension EditingView {
                     DragGesture(minimumDistance: 0)
                         .onChanged { g in
                             if dragBase == nil { dragBase = (panX, panY) }
-                            guard let base = dragBase, zoom > 1.0001 else { return }
+                            guard let base = dragBase, roomX > 0.5 || roomY > 0.5 else { return }
                             let nx = base.x + Float(g.translation.width / max(roomX, 1))
                             let ny = base.y + Float(g.translation.height / max(roomY, 1))
                             write(zoom: zoom, panX: nx, panY: ny)

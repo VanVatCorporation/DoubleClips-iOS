@@ -66,9 +66,10 @@ extension EditingView {
     }
     
     /// One animation row of the clip editor: the picker button, the duration, and (once an animation is chosen) the strength.
-    struct AnimationRow: View {
+    struct AnimationRow: View, DragPanel {
         let label: String
         @ObservedObject var clip: EditingView.Clip
+        var peers: [EditingView.Clip] = []
         let kp: ReferenceWritableKeyPath<EditingView.Clip, EditingView.AnimationClip>
         let direction: ClipAnimation.Direction
         let commandManager: CommandManager
@@ -77,6 +78,7 @@ extension EditingView {
         let onChanged: () -> Void
         
         @State private var showPicker = false
+        @State var moved: ((AnimationRow) -> Void)?
         /// Snapshot at the start of a strength drag (one undo step for the whole drag).
         @State private var dragStart: (animation: EditingView.AnimationClip, keys: AnimatedProperty)?
         
@@ -92,7 +94,7 @@ extension EditingView {
                         .frame(width: 80, alignment: .leading)
                     Button { showPicker = true } label: {
                         HStack {
-                            Text(L(currentName)).font(.system(size: 13)).foregroundColor(.white).lineLimit(1)
+                            Text(typesDiffer ? "-" : L(currentName)).font(.system(size: 13)).foregroundColor(.white).lineLimit(1)
                             Spacer(minLength: 4)
                             Image(systemName: "square.grid.2x2").font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
                         }
@@ -102,28 +104,33 @@ extension EditingView {
                     .buttonStyle(.plain)
                     NumberField(label: "", value: Binding(
                         get: { clip[keyPath: kp].duration },
-                        set: { clip[keyPath: kp].duration = max(0, $0) }
-                    )) { onChanged() }
+                        set: { v in each("Animation length") { $0.setDuration(max(0, v)) } }
+                    ), mixed: mixed { $0.isNone ? nil : $0.animation.duration }) {}
                     .frame(width: 64)
                 }
-                if !isNone {
+                if !everyone.allSatisfy(\.isNone) {
                     HStack(spacing: 4) {
                         PropertySlider(
                             label: isIn ? "In strength" : "Out strength",
-                            value: Binding(get: { strengthNow }, set: { liveStrength($0) }),
+                            value: Binding(get: { strengthNow }, set: { v in move { $0.liveStrength(v) } }),
                             range: 0...2,
                             resetTo: 1,
-                            onEditingBegan: beginStrength,
-                            onEditingEnded: endStrength)
-                        KeyDiamond(mode: keyMode, enabled: playheadInsideClip) { toggleKey() }
+                            mixed: mixed { $0.isNone ? nil : $0.strengthNow },
+                            onEditingBegan: beginDrag,
+                            onEditingEnded: { release("Animation strength") })
+                        KeyDiamond(mode: keyMode { $0.keyMode }, enabled: anyInside) {
+                            toggleKeys("Animation strength", { $0.keyMode }) { $0.toggleKey() }
+                        }
                     }
                 }
             }
             .sheet(isPresented: $showPicker) {
-                AnimationPickerSheet(direction: direction, current: animation.type, onPick: { setAnimation($0) })
+                AnimationPickerSheet(direction: direction, current: typesDiffer ? "-" : animation.type, onPick: { id in each("Animation") { $0.setAnimation(id) } })
                     .presentationDetents([.medium, .large])
             }
         }
+        
+        private var typesDiffer: Bool { mixed { $0.isNone ? "none" : $0.animation.type } }
         
         private var currentName: String {
             if isNone { return "None" }
@@ -132,12 +139,18 @@ extension EditingView {
         }
         
         private func setAnimation(_ id: String) {
-            guard clip[keyPath: kp].type != id else { return }
-            clip[keyPath: kp].type = id
-            if let found = ClipAnimationLoader.get(id) {
-                clip[keyPath: kp].duration = found.defaultDuration
-            }
-            onChanged()
+            var next = animation
+            guard next.type != id, !(isNone && id == "none") else { return }
+            next.type = id
+            if let found = ClipAnimationLoader.get(id) { next.duration = found.defaultDuration }
+            record(from: (animation, clip.keyframes), to: (next, clip.keyframes), name: "Animation")
+        }
+        
+        private func setDuration(_ seconds: Float) {
+            var next = animation
+            guard next.duration != seconds, !(several && isNone) else { return }
+            next.duration = seconds
+            record(from: (animation, clip.keyframes), to: (next, clip.keyframes), name: "Animation length")
         }
         
         // MARK: Strength and its keyframes
@@ -160,18 +173,20 @@ extension EditingView {
                 : animation.strength
         }
         
-        private var keyMode: KeyDiamond.Mode {
+        private var keyMode: KeyDiamond.Mode? {
+            if isNone { return nil }
             guard animated else { return .off }
             return clip.keyframes.keyframeIndex(atLocal: localTime, animating: keyType) != nil ? .onKey : .animated
         }
         
-        private func beginStrength() {
+        func beginDrag() {
             if dragStart == nil { dragStart = (clip[keyPath: kp], clip.keyframes) }
         }
         
         /// The slider moves: the clip is edited live (the preview follows); animated, it edits the value at the playhead.
         private func liveStrength(_ value: Float) {
-            beginStrength()
+            beginDrag()
+            if isNone { return }
             if animated {
                 guard playheadInsideClip else { return }
                 var keys = clip.keyframes
@@ -184,7 +199,7 @@ extension EditingView {
             onChanged()
         }
         
-        private func endStrength() {
+        func endDrag() {
             guard let start = dragStart else { return }
             dragStart = nil
             let after = (clip[keyPath: kp], clip.keyframes)

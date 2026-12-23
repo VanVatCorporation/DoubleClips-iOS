@@ -42,6 +42,8 @@ extension EditingView {
         var startTime: Float
         var width: CGFloat
         var height: CGFloat
+        /// The picture is cut to the frame of a template's clip (FrameFill.swift).
+        var fill = FrameFill()
         var baseProperties: VideoProperties
         var keyframes: AnimatedProperty
         /// Clip in / out animation slots (ids looked up in ClipAnimationLoader at render time) and the
@@ -533,7 +535,8 @@ extension EditingView {
             guard scaledW > 0, scaledH > 0 else { return nil }
             
             // Chroma keys act on the clip's own picture, before its colour grade, masks and transform (EditingView+ChromaKey.swift).
-            var framed = props.hasCrop ? Self.internallyCropped(source, props) : source
+            let fill = stretchToFull ? FrameFill() : layer.fill
+            var framed = props.hasCrop || fill != FrameFill() ? Self.internallyCropped(source, props, fill) : source
             // Mirror (flipH / flipV): the clip's own picture, about the middle of its extent.
             if props.flipH || props.flipV {
                 let e = framed.extent
@@ -591,17 +594,15 @@ extension EditingView {
         /// saturation / opacity multiply, contrast stands alone (the clip has none). Brightness is in
         /// Android's -10..10 units for both the clip and the animation; the shader scales the sum by 0.1.
         /// The clip's own picture magnified by the crop zoom and slid by the pan, back at the full extent (the clip's frame is unchanged).
-        static func internallyCropped(_ image: CIImage, _ p: VideoProperties) -> CIImage {
+        static func internallyCropped(_ image: CIImage, _ p: VideoProperties, _ fill: FrameFill = FrameFill()) -> CIImage {
             let e = image.extent
             guard e.width > 0, e.height > 0, !e.isInfinite else { return image }
-            let z = CGFloat(min(p.valueCropZoom, 20))
-            let w = e.width / z, h = e.height / z
-            let roomX = (e.width - w) / 2, roomY = (e.height - h) / 2
-            let px = CGFloat(max(-1, min(1, p.valueCropPanX))), py = CGFloat(max(-1, min(1, p.valueCropPanY)))
-            let rect = CGRect(x: e.midX + px * roomX - w / 2, y: e.midY - py * roomY - h / 2, width: w, height: h)   // CI is y-up: pan down = lower y
+            let shown = fill.window(zoom: CGFloat(p.valueCropZoom), panX: CGFloat(p.valueCropPanX), panY: CGFloat(p.valueCropPanY))
+            let w = e.width / shown.x, h = e.height / shown.y
+            let rect = CGRect(x: e.midX + shown.shiftX * e.width - w / 2, y: e.midY - shown.shiftY * e.height - h / 2, width: w, height: h)   // CI is y-up: pan down = lower y
             return image.cropped(to: rect)
                 .transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
-                .transformed(by: CGAffineTransform(scaleX: z, y: z))
+                .transformed(by: CGAffineTransform(scaleX: shown.x, y: shown.y))
                 .transformed(by: CGAffineTransform(translationX: e.minX, y: e.minY))
         }
         
@@ -743,12 +744,15 @@ extension EditingView {
             let height = CGFloat(max(anim.warpHeight, 0.1))
             
             if let kernel = warpKernel,
-               let result = kernel.apply(extent: box,
+               // The kernel answers with edge pixels for every position, so only its extent keeps it inside the box, and Core Image
+               // drops that limit once the clip is scaled and laid over another picture (the edges then ran across the whole
+               // canvas). A crop to that same extent is dropped too, so it is drawn a little larger and cropped back.
+               let result = kernel.apply(extent: box.insetBy(dx: -2, dy: -2),
                                          roiCallback: { _, _ in box },
                                          image: image,
                                          arguments: [CIVector(x: box.minX, y: box.minY, z: box.width, w: box.height),
                                                      CIVector(x: topW, y: bottomW, z: height)]) {
-                return result
+                return result.cropped(to: box)
             }
             
             // Fallback: trapezoid (y-up coordinates; the top edge stays where it is).

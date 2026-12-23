@@ -7,12 +7,15 @@ import SwiftUI
 
 extension EditingView {
     
-    struct TextAnimationSection: View {
+    struct TextAnimationSection: View, DragPanel {
         @ObservedObject var clip: EditingView.Clip
+        var peers: [EditingView.Clip] = []
         let commandManager: CommandManager
+        var playhead: Float = 0
         let onChanged: () -> Void
         
         @State private var picking: Picking?
+        @State var moved: ((TextAnimationSection) -> Void)?
         /// Snapshot at the start of a slider drag (one undo step for the whole drag).
         @State private var dragStart: EditingView.TextAnimations?
         
@@ -28,19 +31,23 @@ extension EditingView {
                 row(.loop, "Loop")
             }
             .sheet(item: $picking) { p in
-                TextAnimationPickerSheet(direction: p.direction, current: clip.textAnimations[p.direction]?.type ?? "none") { pick(p.direction, $0) }
+                TextAnimationPickerSheet(direction: p.direction, current: differ(p.direction) ? "-" : clip.textAnimations[p.direction]?.type ?? "none") { id in
+                    each("Text animation") { $0.pick(p.direction, id) }
+                }
                     .presentationDetents([.medium, .large])
             }
         }
         
+        private func differ(_ d: ClipAnimation.Direction) -> Bool { mixed { $0.clip.textAnimations[d]?.type ?? "none" } }
+        
         @ViewBuilder private func row(_ d: ClipAnimation.Direction, _ label: String) -> some View {
-            let slot = clip.textAnimations[d]
+            let slot = clip.textAnimations[d] ?? peers.compactMap { $0.textAnimations[d] }.first
             HStack {
                 Text(LocalizedStringKey(label)).font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
                     .frame(width: 80, alignment: .leading)
                 Button { picking = Picking(direction: d) } label: {
                     HStack {
-                        Text(L(name(slot))).font(.system(size: 13)).foregroundColor(.white).lineLimit(1)
+                        Text(differ(d) ? "-" : L(name(slot))).font(.system(size: 13)).foregroundColor(.white).lineLimit(1)
                         Spacer(minLength: 4)
                         Image(systemName: "square.grid.2x2").font(.system(size: 11)).foregroundColor(.white.opacity(0.6))
                     }
@@ -60,15 +67,19 @@ extension EditingView {
         private func slider(_ label: String, _ d: ClipAnimation.Direction, _ kp: WritableKeyPath<EditingView.AnimationClip, Float>,
                             range: ClosedRange<Float>, resetTo: Float) -> some View {
             PropertySlider(label: label,
-                           value: Binding(get: { clip.textAnimations[d]?[keyPath: kp] ?? resetTo },
-                                          set: { clip.textAnimations[d]?[keyPath: kp] = $0 }),
+                           value: Binding(get: { (clip.textAnimations[d] ?? peers.compactMap { $0.textAnimations[d] }.first)?[keyPath: kp] ?? resetTo },
+                                          set: { v in move { $0.clip.textAnimations[d]?[keyPath: kp] = v } }),
                            range: range, resetTo: resetTo,
-                           onEditingBegan: { if dragStart == nil { dragStart = clip.textAnimations } },
-                           onEditingEnded: {
-                               guard let before = dragStart else { return }
-                               dragStart = nil
-                               record(from: before)
-                           })
+                           mixed: mixed { $0.clip.textAnimations[d]?[keyPath: kp] },
+                           onEditingBegan: beginDrag, onEditingEnded: { release("Text animation") })
+        }
+        
+        func beginDrag() { if dragStart == nil { dragStart = clip.textAnimations } }
+        
+        func endDrag() {
+            guard let before = dragStart else { return }
+            dragStart = nil
+            record(from: before)
         }
         
         private func name(_ slot: EditingView.AnimationClip?) -> String {

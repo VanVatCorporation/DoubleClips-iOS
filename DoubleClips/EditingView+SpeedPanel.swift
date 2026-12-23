@@ -7,8 +7,9 @@ import SwiftUI
 
 extension EditingView {
     
-    struct SpeedPanel: View {
+    struct SpeedPanel: View, PeerPanel {
         @ObservedObject var clip: Clip
+        var peers: [Clip] = []
         let commandManager: CommandManager
         let playhead: Float
         let frameRate: Int
@@ -29,34 +30,44 @@ extension EditingView {
         
         var body: some View {
             let curve = clip.speedCurve
+            let curvesDiffer = mixed { $0.clip.speedCurve?.preset.title ?? "" }
+            let videos = everyone.map(\.clip).filter { $0.type == .video }
+            let looksDiffer = mixed { $0.clip.type == .video ? $0.clip.velocityEffect ?? "" : nil }
             VStack(alignment: .leading, spacing: 14) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 4) {
-                        tile(L("None"), on: curve == nil) { change("Remove Speed Curve", when: curve != nil) { $0.setSpeedCurve(nil, frameRate: frameRate) } } picture: { CurvePicture(curve: nil) }
+                        tile(L("None"), on: !curvesDiffer && curve == nil) { each("Speed curve") { p in p.change("Remove Speed Curve", when: p.clip.speedCurve != nil) { $0.setSpeedCurve(nil, frameRate: frameRate) } } } picture: { CurvePicture(curve: nil) }
                         ForEach(SpeedCurve.Preset.allCases, id: \.self) { p in
-                            tile(L(p.title), on: curve?.preset == p) {
+                            tile(L(p.title), on: !curvesDiffer && curve?.preset == p) {
                                 picked = nil
-                                change("Speed Curve \(p.title)", when: p != .custom || curve == nil) { $0.setSpeedCurve(SpeedCurve(p), frameRate: frameRate) }
+                                guard p != .custom || curve == nil || curvesDiffer else { return }
+                                each("Speed curve") { $0.change("Speed Curve \(p.title)") { $0.setSpeedCurve(SpeedCurve(p), frameRate: frameRate) } }
                             } picture: { CurvePicture(curve: SpeedCurve(p)) }
                         }
                     }
                 }
-                if let curve { editor(live ?? curve) }
-                if clip.type == .video {
+                if let curve {
+                    if several {
+                        Text(L("This is the curve of one of the clips. Changing it gives every selected clip the same curve."))
+                            .font(.system(size: 11)).foregroundColor(.white.opacity(0.5))
+                    }
+                    editor(live ?? curve)
+                }
+                if let video = videos.first {
                     Text(L("Velocity effects")).font(.system(size: 14, weight: .semibold)).foregroundColor(.white)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 4) {
-                            tile(L("None"), on: VelocityEffect(rawValue: clip.velocityEffect ?? "") == nil) {
-                                change("Remove Velocity Effect", when: clip.velocityEffect != nil) { $0.velocityEffect = nil }
+                            tile(L("None"), on: !looksDiffer && VelocityEffect(rawValue: video.velocityEffect ?? "") == nil) {
+                                each("Velocity effects") { $0.setVelocity(nil) }
                             } picture: { CurvePicture(curve: nil) }
                             ForEach(VelocityEffect.allCases, id: \.self) { v in
-                                tile(L(v.title), on: clip.velocityEffect == v.rawValue) {
-                                    change("Velocity Effect \(v.title)", when: clip.velocityEffect != v.rawValue) { $0.velocityEffect = v.rawValue }
+                                tile(L(v.title), on: !looksDiffer && video.velocityEffect == v.rawValue) {
+                                    each("Velocity effects") { $0.setVelocity(v) }
                                 } picture: { VelocitySample(effect: v) }
                             }
                         }
                     }
-                    if clip.timeMap.isIdentity {
+                    if videos.allSatisfy(\.timeMap.isIdentity) {
                         Text(L("They follow the speed curve: pick a curve first to see them.")).font(.system(size: 11)).foregroundColor(.white.opacity(0.5))
                     }
                 }
@@ -162,7 +173,14 @@ extension EditingView {
             commit("Delete Speed Point", c)
         }
         
-        private func commit(_ name: String, _ curve: SpeedCurve) { change(name) { $0.setSpeedCurve(curve, frameRate: frameRate) } }
+        private func commit(_ name: String, _ curve: SpeedCurve) {
+            each("Speed curve") { $0.change(name) { $0.setSpeedCurve(curve, frameRate: frameRate) } }
+        }
+        
+        private func setVelocity(_ look: VelocityEffect?) {
+            guard clip.type == .video else { return }
+            change(look.map { "Velocity Effect \($0.title)" } ?? "Remove Velocity Effect", when: clip.velocityEffect != look?.rawValue) { $0.velocityEffect = look?.rawValue }
+        }
         
         // MARK: One undo step
         

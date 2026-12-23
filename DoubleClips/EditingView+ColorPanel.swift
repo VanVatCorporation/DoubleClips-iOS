@@ -10,8 +10,9 @@ import UniformTypeIdentifiers
 
 extension EditingView {
     
-    struct ColorPanel: View {
+    struct ColorPanel: View, PeerPanel {
         @ObservedObject var clip: Clip
+        var peers: [Clip] = []
         /// Every clip of the project: "Apply to all" and the pictures to match.
         let clips: [Clip]
         let commandManager: CommandManager
@@ -34,6 +35,7 @@ extension EditingView {
         @State private var lastTap = Date.distantPast
         /// The unfinished grade while something is dragged, and what makes it from the clip's own.
         @State private var live: ColorGrade?
+        @State private var liveChange: ((inout ColorGrade, ColorPanel) -> Void)?
         @State private var importing = false
         @State private var importKind = Import.cube
         @State private var naming = false
@@ -53,8 +55,8 @@ extension EditingView {
         var body: some View {
             VStack(alignment: .leading, spacing: 14) {
                 strip { ForEach(Page.allCases, id: \.self) { p in choice(p.rawValue, on: page == p) { page = p } } }
-                toggle("Show the adjustments", grade.enabled) { on in edit(on ? "Show Adjustments" : "Hide Adjustments") { $0.enabled = on } }
-                    .disabled(clip.colorGrade == nil)
+                toggle("Show the adjustments", grade.enabled && !differ { $0.isNeutral ? nil : $0.enabled }) { on in edit(on ? "Show Adjustments" : "Hide Adjustments") { $0.enabled = on } }
+                    .disabled(everyone.allSatisfy { $0.clip.colorGrade == nil })
                 if picker.isPicking { Text(L("Tap a color in the preview")).font(.system(size: 12)).foregroundColor(Color.mdPrimary) }
                 switch page {
                 case .basic: basic
@@ -86,28 +88,40 @@ extension EditingView {
         
         // MARK: Changing the clip
         
+        /// Do the clips' grades differ in this? nil: this grade has no such value.
+        private func differ<V: Equatable>(_ value: (ColorGrade) -> V?) -> Bool { live == nil && mixed { value($0.clip.colorGrade ?? ColorGrade()) } }
+        
         /// A drag's unfinished look. `change` is always run on the clip's own grade, so it must give the whole new value.
-        private func show(_ change: (inout ColorGrade) -> Void) {
+        private func show(_ change: @escaping (inout ColorGrade) -> Void) { showOn { g, _ in change(&g) } }
+        
+        /// `change` also gets the panel of the clip it runs on.
+        private func showOn(_ change: @escaping (inout ColorGrade, ColorPanel) -> Void) {
             var g = clip.colorGrade ?? ColorGrade()
-            change(&g)
+            change(&g, self)
             live = g
+            liveChange = change
             LiveOverrides.shared.set(LiveClipState(properties: clip.videoProperties, keyframes: clip.keyframes, colorGrade: g), for: clip.id)
             MaskEditState.shared.refresh?()
         }
         
         /// The drag ended: what it shows becomes one undo step.
         private func finish(_ name: String) {
-            guard let made = live else { return }
+            guard live != nil, let change = liveChange else { return }
             live = nil
+            liveChange = nil
             LiveOverrides.shared.clear(clip.id)
-            put(name, [clip], made)
+            editOn(name, change)
             MaskEditState.shared.refresh?()
         }
         
-        private func edit(_ name: String, _ change: (inout ColorGrade) -> Void) {
-            var g = clip.colorGrade ?? ColorGrade()
-            change(&g)
-            put(name, [clip], g)
+        private func edit(_ name: String, _ change: (inout ColorGrade) -> Void) { editOn(name) { g, _ in change(&g) } }
+        
+        private func editOn(_ name: String, _ change: (inout ColorGrade, ColorPanel) -> Void) {
+            each("Adjust") { p in
+                var g = p.clip.colorGrade ?? ColorGrade()
+                change(&g, p)
+                p.put(name, [p.clip], g)
+            }
         }
         
         private func put(_ name: String, _ targets: [Clip], _ made: ColorGrade?) {
@@ -126,10 +140,10 @@ extension EditingView {
         
         @ViewBuilder private var basic: some View {
             let g = grade
-            toggle("Auto adjust", g.auto != nil) { on in
-                if on { automatic("Auto Adjust", .auto) { $0.auto = ColorGrade.autoFor($1, amount: 80) } } else { edit("Remove Auto Adjust") { $0.auto = nil } }
+            toggle("Auto adjust", g.auto != nil && !differ { $0.auto != nil }) { on in
+                if on { automatic("Auto Adjust", .auto, { $0.auto == nil }) { $0.auto = ColorGrade.autoFor($1, amount: 80) } } else { edit("Remove Auto Adjust") { $0.auto = nil } }
             }
-            if let a = g.auto { slider("Intensity", 0...100, a[0], "Auto Adjust Amount") { $0.auto?[0] = $1 } }
+            if g.auto != nil { slider("Intensity", 0...100, { $0.auto?[0] }, "Auto Adjust Amount") { $0.auto?[0] = $1 } }
             HStack {
                 label("Color match")
                 Spacer()
@@ -142,64 +156,87 @@ extension EditingView {
                 .font(.system(size: 12)).tint(Self.accent)
                 if g.match != nil { small("Remove") { edit("Remove Color Match") { $0.match = nil } } }
             }
-            if let m = g.match { slider("Intensity", 0...100, m[0], "Color Match Amount") { $0.match?[0] = $1 } }
-            toggle("Color correction", g.balance != nil) { on in
-                if on { automatic("Color Correction", .balance) { $0.balance = ColorGrade.balanceFor($1, amount: 80) } } else { edit("Remove Color Correction") { $0.balance = nil } }
+            if g.match != nil { slider("Intensity", 0...100, { $0.match?[0] }, "Color Match Amount") { $0.match?[0] = $1 } }
+            toggle("Color correction", g.balance != nil && !differ { $0.balance != nil }) { on in
+                if on { automatic("Color Correction", .balance, { $0.balance == nil }) { $0.balance = ColorGrade.balanceFor($1, amount: 80) } } else { edit("Remove Color Correction") { $0.balance = nil } }
             }
-            if let b = g.balance { slider("Intensity", 0...100, b[0], "Color Correction Amount") { $0.balance?[0] = $1 } }
-            toggle("HDR footage to normal colors", g.hdr != nil) { on in edit(on ? "Convert HDR" : "Remove HDR Conversion") { $0.hdr = on ? .init() : nil } }
+            if g.balance != nil { slider("Intensity", 0...100, { $0.balance?[0] }, "Color Correction Amount") { $0.balance?[0] = $1 } }
+            toggle("HDR footage to normal colors", g.hdr != nil && !differ { $0.hdr != nil }) { on in
+                edit(on ? "Convert HDR" : "Remove HDR Conversion") { if on != ($0.hdr != nil) { $0.hdr = on ? .init() : nil } }
+            }
             if let h = g.hdr {
+                let kinds = differ { $0.hdr?.from }
                 strip {
-                    choice("HLG → Rec. 709", on: h.from == "hlg") { edit("HDR Color Space") { $0.hdr?.from = "hlg" } }
-                    choice("PQ → Rec. 709", on: h.from == "pq") { edit("HDR Color Space") { $0.hdr?.from = "pq" } }
+                    choice("HLG → Rec. 709", on: !kinds && h.from == "hlg") { edit("HDR Color Space") { $0.hdr?.from = "hlg" } }
+                    choice("PQ → Rec. 709", on: !kinds && h.from == "pq") { edit("HDR Color Space") { $0.hdr?.from = "pq" } }
                 }
-                slider("Opacity", 0...100, h.opacity, "HDR Opacity") { $0.hdr?.opacity = $1 }
-                slider("Peak brightness (nits)", 200...4000, h.nits, "HDR Peak Brightness", tick: 20) { $0.hdr?.nits = $1 }
+                slider("Opacity", 0...100, { $0.hdr?.opacity }, "HDR Opacity") { $0.hdr?.opacity = $1 }
+                slider("Peak brightness (nits)", 200...4000, { $0.hdr?.nits }, "HDR Peak Brightness", tick: 20) { $0.hdr?.nits = $1 }
             }
             HStack {
-                Text(g.lut.map { "LUT: \($0.name)" } ?? "LUT").font(.system(size: 13)).foregroundColor(.white.opacity(0.85)).lineLimit(1)
+                Text(g.lut.map { "LUT: \(differ { $0.lut?.name ?? "" } ? "-" : $0.name)" } ?? "LUT").font(.system(size: 13)).foregroundColor(.white.opacity(0.85)).lineLimit(1)
                 Spacer()
                 small("Import .cube…") { importKind = .cube; importing = true }
                 if g.lut != nil { small("Remove") { edit("Remove LUT") { $0.lut = nil } } }
             }
             if let l = g.lut {
-                slider("Intensity", 0...100, l.amount, "LUT Intensity") { $0.lut?.amount = $1 }
-                toggle("Protect skin tone", l.protectSkin) { on in edit("Protect Skin Tone") { $0.lut?.protectSkin = on } }
+                slider("Intensity", 0...100, { $0.lut?.amount }, "LUT Intensity") { $0.lut?.amount = $1 }
+                toggle("Protect skin tone", l.protectSkin && !differ { $0.lut?.protectSkin }) { on in edit("Protect Skin Tone") { $0.lut?.protectSkin = on } }
             }
             ForEach(ColorGrade.Slider.allCases, id: \.self) { keyed($0) }
         }
         
         private func keyed(_ s: ColorGrade.Slider) -> some View {
-            let g = grade, at = local, gap = near
+            let g = grade
             return VStack(spacing: 2) {
                 HStack {
                     label(s.title)
                     Spacer()
-                    if g.get(s) != 0 || g.isKeyed(s) {
+                    if g.get(s) != 0 || g.isKeyed(s) || everyone.contains(where: { $0.own.get(s) != 0 || $0.own.isKeyed(s) }) {
                         Button { edit("Reset \(s.title)") { $0.reset(s) } } label: { Image(systemName: "arrow.counterclockwise").font(.system(size: 12)) }
                             .foregroundColor(.white.opacity(0.7)).frame(width: 30, height: 24)
                             .accessibilityLabel(L("Reset") + " " + L(s.title))
                     }
                 }
                 HStack {
-                    ruler(s.lowest...100, g.at(s, at), "Change \(s.title)", name: s.title) { $0.change(s, at, $1, near: gap) }
-                    KeyDiamond(mode: g.keyAt(s, at, near: gap) != nil ? .onKey : g.isKeyed(s) ? .animated : .off, enabled: inside) {
-                        edit("\(s.title) Keyframe") {
-                            if let i = $0.keyAt(s, at, near: gap) { $0.removeKey(s, i) } else { $0.putKey(s, at, $0.at(s, at), near: gap) }
+                    // each clip at its own time; one of several with keyframes takes part only under the playhead
+                    ruler(s.lowest...100, g.at(s, local), live == nil && mixed { $0.own.at(s, $0.local) }, "Change \(s.title)", name: s.title) { g, v, p in
+                        if p.isRunning, g.isKeyed(s), !p.inside { return }
+                        g.change(s, p.local, v, near: p.near)
+                    }
+                    KeyDiamond(mode: keyMode { $0.keyMode(s) }, enabled: anyInside) {
+                        toggleKeys("\(s.title) Keyframe", { $0.keyMode(s) }) { p in
+                            var g = p.own
+                            if let i = g.keyAt(s, p.local, near: p.near) { g.removeKey(s, i) } else { g.putKey(s, p.local, g.at(s, p.local), near: p.near) }
+                            p.put("\(s.title) Keyframe", [p.clip], g)
                         }
                     }
                 }
             }
         }
         
+        private var own: ColorGrade { clip.colorGrade ?? ColorGrade() }
+        
+        private func keyMode(_ s: ColorGrade.Slider) -> KeyDiamond.Mode? {
+            let g = live ?? own
+            return g.keyAt(s, local, near: near) != nil ? .onKey : g.isKeyed(s) ? .animated : .off
+        }
+        
         // MARK: Pictures to look at
         
-        /// Makes one of the automatic settings from what the clip shows at the playhead.
-        private func automatic(_ name: String, _ step: ColorGrade.Step, _ make: @escaping (inout ColorGrade, [SIMD3<Float>]) -> Void) {
-            let at = local
+        /// Makes one of the automatic settings from what each clip shows at the playhead (its middle when the playhead is elsewhere).
+        private func automatic(_ name: String, _ step: ColorGrade.Step, _ wanted: @escaping (ColorGrade) -> Bool = { _ in true },
+                               _ make: @escaping (inout ColorGrade, [SIMD3<Float>]) -> Void) {
+            let panels = everyone.filter { wanted($0.own) }
             Task { @MainActor in
-                guard let own = await ColorPictures.pixels(of: clip, at: at, projectPath: projectPath) else { note = L("This clip's picture could not be read."); return }
-                edit(name) { let seen = $0.before(step, own); make(&$0, seen) }
+                var seen: [UUID: [SIMD3<Float>]] = [:]
+                for p in panels {
+                    seen[p.clip.id] = await ColorPictures.pixels(of: p.clip, at: p.inside || !several ? p.local : Double(p.clip.duration) / 2, projectPath: projectPath)
+                }
+                guard !seen.isEmpty else { note = L("This clip's picture could not be read."); return }
+                editOn(name) { g, p in
+                    if let picture = seen[p.clip.id] { let before = g.before(step, picture); make(&g, before) }
+                }
             }
         }
         
@@ -270,7 +307,7 @@ extension EditingView {
             }
             let picked = hue
             ForEach(Array(["Hue", "Saturation", "Brightness"].enumerated()), id: \.offset) { i, name in
-                slider(name, -100...100, grade.hsl?[picked * 3 + i] ?? 0, "HSL \(name)") {
+                slider(name, -100...100, { $0.hsl?[picked * 3 + i] ?? 0 }, "HSL \(name)") {
                     if $0.hsl == nil { $0.hsl = [Float](repeating: 0, count: 24) }
                     $0.hsl?[picked * 3 + i] = $1
                 }
@@ -305,6 +342,7 @@ extension EditingView {
         
         @ViewBuilder private var curves: some View {
             strip { ForEach(0..<4, id: \.self) { i in choice(Self.channels[i].0, on: channel == i) { channel = i; point = nil } } }
+            if differ({ Self.points($0, channel) }) { SeveralDifferNote() }
             graph.frame(width: 200, height: 200).frame(maxWidth: .infinity)
             Text(L("Tap to add a point, double-tap one to delete it.")).font(.system(size: 11)).foregroundColor(.white.opacity(0.5))
             strip {
@@ -402,30 +440,31 @@ extension EditingView {
                 choice("Log", on: log) { logWheels = true }
             }
             let names = log ? ["Shadows", "Middle tone", "Highlights", "Offset"] : ["Shadows", "Middle grey", "Tint", "Offset"]
+            if differ({ (log ? $0.log : $0.primary) ?? [Float](repeating: 0, count: 16) }) { SeveralDifferNote() }
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
                 ForEach(0..<4, id: \.self) { i in wheel(names[i], i, log) }
             }
-            slider("Intensity", 0...100, grade.wheels, "Color Wheel Intensity") { $0.wheels = $1 }
+            slider("Intensity", 0...100, { $0.wheels }, "Color Wheel Intensity") { $0.wheels = $1 }
             small("Reset all") { edit("Reset Color Wheels") { if log { $0.log = nil } else { $0.primary = nil } } }
         }
         
         private func wheel(_ name: String, _ index: Int, _ log: Bool) -> some View {
             let all = (log ? grade.log : grade.primary) ?? [Float](repeating: 0, count: 16)
             let v = Array(all[(index * 4)..<(index * 4 + 4)])
-            let set: (inout ColorGrade, [Float]) -> Void = { g, n in
+            let set: (inout ColorGrade, [Float], Int) -> Void = { g, n, from in
                 var a = (log ? g.log : g.primary) ?? [Float](repeating: 0, count: 16)
-                a.replaceSubrange((index * 4)..<(index * 4 + 4), with: n)
+                a.replaceSubrange((index * 4 + from)..<(index * 4 + from + n.count), with: n)
                 if log { g.log = a } else { g.primary = a }
             }
             return VStack(spacing: 6) {
                 label(name)
-                ColorWheel(rgb: v) { rgb in show { set(&$0, rgb + [v[3]]) } } done: { finish("Color Wheel") }
+                ColorWheel(rgb: v) { rgb in show { set(&$0, rgb, 0) } } done: { finish("Color Wheel") }
                     .frame(width: 124, height: 124)
-                RulerSlider(value: Binding(get: { v[3] * 100 }, set: { n in show { set(&$0, Array(v[0..<3]) + [n.rounded() / 100]) } }),
+                RulerSlider(value: Binding(get: { v[3] * 100 }, set: { n in show { set(&$0, [n.rounded() / 100], 3) } }),
                             range: -100...100, onEditingEnded: { finish("Color Wheel Brightness") })
                     .accessibilityLabel(L("Brightness"))
                 Text(String(format: "%.2f  %.2f  %.2f", v[0], v[1], v[2])).font(.system(size: 10, design: .monospaced)).foregroundColor(.white.opacity(0.7))
-                small("Reset") { edit("Reset Color Wheel") { set(&$0, [0, 0, 0, 0]) } }
+                small("Reset") { edit("Reset Color Wheel") { set(&$0, [0, 0, 0, 0], 0) } }
             }
         }
         
@@ -473,12 +512,12 @@ extension EditingView {
         // MARK: Mask
         
         @ViewBuilder private var mask: some View {
-            let m = grade.mask
+            let m = grade.mask, kinds = differ { $0.mask?.kind ?? 0 }
             Text(L("The adjustments show only inside the mask.")).font(.system(size: 11)).foregroundColor(.white.opacity(0.5))
             strip {
-                choice("None", on: m == nil) { edit("Remove Adjust Mask") { $0.mask = nil } }
+                choice("None", on: !kinds && m == nil) { edit("Remove Adjust Mask") { $0.mask = nil } }
                 ForEach(Array(["Linear", "Mirror", "Circle", "Rectangle"].enumerated()), id: \.offset) { i, name in
-                    choice(name, on: m?.kind == i + 1) {
+                    choice(name, on: !kinds && m?.kind == i + 1) {
                         edit("Adjust Mask") { g in
                             if g.mask == nil { g.mask = .init() }
                             g.mask?.type = ColorGrade.Mask.types[i]
@@ -487,13 +526,13 @@ extension EditingView {
                 }
             }
             if let m {
-                slider("Position X", 0...100, m.x * 100, "Adjust Mask Position") { $0.mask?.x = $1 / 100 }
-                slider("Position Y", 0...100, m.y * 100, "Adjust Mask Position") { $0.mask?.y = $1 / 100 }
-                if m.kind >= 3 { slider("Width", 1...200, m.w * 100, "Adjust Mask Size") { $0.mask?.w = $1 / 100 } }
-                if m.kind >= 2 { slider("Height", 1...200, m.h * 100, "Adjust Mask Size") { $0.mask?.h = $1 / 100 } }
-                slider("Rotation", -180...180, m.rotation, "Adjust Mask Rotation") { $0.mask?.rotation = $1 }
-                slider("Feather", 0...100, m.feather, "Adjust Mask Feather") { $0.mask?.feather = $1 }
-                toggle("Invert", m.invert) { on in edit("Invert Adjust Mask") { $0.mask?.invert = on } }
+                slider("Position X", 0...100, { $0.mask.map { $0.x * 100 } }, "Adjust Mask Position") { $0.mask?.x = $1 / 100 }
+                slider("Position Y", 0...100, { $0.mask.map { $0.y * 100 } }, "Adjust Mask Position") { $0.mask?.y = $1 / 100 }
+                if m.kind >= 3 { slider("Width", 1...200, { $0.mask.map { $0.w * 100 } }, "Adjust Mask Size") { $0.mask?.w = $1 / 100 } }
+                if m.kind >= 2 { slider("Height", 1...200, { $0.mask.map { $0.h * 100 } }, "Adjust Mask Size") { $0.mask?.h = $1 / 100 } }
+                slider("Rotation", -180...180, { $0.mask?.rotation }, "Adjust Mask Rotation") { $0.mask?.rotation = $1 }
+                slider("Feather", 0...100, { $0.mask?.feather }, "Adjust Mask Feather") { $0.mask?.feather = $1 }
+                toggle("Invert", m.invert && !differ { $0.mask?.invert }) { on in edit("Invert Adjust Mask") { $0.mask?.invert = on } }
             }
         }
         
@@ -503,20 +542,20 @@ extension EditingView {
             VStack(spacing: 10) {
                 Divider().overlay(Color.white.opacity(0.2))
                 strip {
-                    small("Apply to all") { put("Apply Adjustments To All", clips.filter { $0.type == .video || $0.type == .image }, clip.colorGrade) }.disabled(clip.colorGrade == nil)
+                    if !several { small("Apply to all") { put("Apply Adjustments To All", clips.filter { $0.type == .video || $0.type == .image }, clip.colorGrade) }.disabled(clip.colorGrade == nil) }      // whose would it be?
                     small("Save as preset") { presetName = ""; naming = true }.disabled(clip.colorGrade == nil)
                     Menu(L("Presets")) {
                         ForEach(presets, id: \.self) { url in
                             Menu(url.deletingPathExtension().lastPathComponent) {
                                 Button(L("Apply")) {
-                                    if let g = ColorPresets.read(url) { put("Preset", [clip], g) } else { note = L("This preset could not be read.") }
+                                    if let g = ColorPresets.read(url) { put("Preset", [clip] + peers, g) } else { note = L("This preset could not be read.") }
                                 }
                                 Button(L("Delete"), role: .destructive) { try? FileManager.default.removeItem(at: url); presets = ColorPresets.all() }
                             }
                         }
                     }
                     .font(.system(size: 12)).buttonStyle(.bordered).tint(Self.accent).disabled(presets.isEmpty)
-                    small("Reset all adjustments") { put("Reset Adjustments", [clip], nil) }.disabled(clip.colorGrade == nil)
+                    small("Reset all adjustments") { put("Reset Adjustments", [clip] + peers, nil) }.disabled(everyone.allSatisfy { $0.clip.colorGrade == nil })
                 }
             }
         }
@@ -530,24 +569,24 @@ extension EditingView {
         
         // MARK: Rows
         
-        private func slider(_ name: String, _ range: ClosedRange<Float>, _ value: Float, _ undo: String, tick: Float = 1,
+        private func slider(_ name: String, _ range: ClosedRange<Float>, _ value: @escaping (ColorGrade) -> Float?, _ undo: String, tick: Float = 1,
                             _ set: @escaping (inout ColorGrade, Float) -> Void) -> some View {
             VStack(alignment: .leading, spacing: 2) {
                 label(name)
-                ruler(range, value, undo, name: name, tick: tick, set)
+                ruler(range, value(grade) ?? 0, differ(value), undo, name: name, tick: tick) { g, v, _ in if value(g) != nil { set(&g, v) } }
             }
         }
         
-        private func ruler(_ range: ClosedRange<Float>, _ value: Float, _ undo: String, name: String, tick: Float = 1,
-                           _ set: @escaping (inout ColorGrade, Float) -> Void) -> some View {
+        private func ruler(_ range: ClosedRange<Float>, _ value: Float, _ mixed: Bool, _ undo: String, name: String, tick: Float = 1,
+                           _ set: @escaping (inout ColorGrade, Float, ColorPanel) -> Void) -> some View {
             HStack {
-                RulerSlider(value: Binding(get: { value }, set: { v in show { set(&$0, v.rounded()) } }), range: range, unitsPerTick: tick,
+                RulerSlider(value: Binding(get: { value }, set: { v in showOn { set(&$0, v.rounded(), $1) } }), range: range, unitsPerTick: tick,
                             onEditingEnded: { finish(undo) })
                     .accessibilityLabel(L(name))
                     .accessibilityValue(String(Int(value.rounded())))
                 NumberField(label: "", value: Binding(get: { value.rounded() }, set: { v in
-                    edit(undo) { set(&$0, max(range.lowerBound, min(range.upperBound, v.rounded()))) }
-                }))
+                    editOn(undo) { set(&$0, max(range.lowerBound, min(range.upperBound, v.rounded())), $1) }
+                }), mixed: mixed)
                 .frame(width: 60)
             }
         }

@@ -20,14 +20,16 @@ extension EditingView {
         @Published var tick = 0
     }
     
-    struct MotionPanel: View {
+    struct MotionPanel: View, DragPanel {
         @ObservedObject var clip: Clip
+        var peers: [Clip] = []
         let commandManager: CommandManager
         let playhead: Float
         let frameRate: Int
         let onChanged: () -> Void
         @ObservedObject private var state = MotionEditState.shared
         @State private var dragBefore: Snap?
+        @State var moved: ((MotionPanel) -> Void)?
         @State private var fpsText = ""
         @State private var passesText = ""
         @FocusState private var fpsFocused: Bool
@@ -60,9 +62,9 @@ extension EditingView {
                 motionBlurBlock
             }
             .onAppear { syncTexts() }
-            .onChange(of: clip.opticalFlow) { _, _ in if !fpsFocused { syncTexts() } }
-            .onChange(of: clip.motionBlur) { _, _ in if !passesFocused { syncTexts() } }
-            .onDisappear { commitFPS(); commitPasses(); endDrag() }
+            .onChange(of: fpsShown) { _, _ in if !fpsFocused { fpsText = fpsShown } }
+            .onChange(of: passesShown) { _, _ in if !passesFocused { passesText = passesShown } }
+            .onDisappear { commitFPS(); commitPasses(); release("Motion blur") }
             .toolbar {
                 // The number pads have no Return key: Done closes the keyboard, which applies the typed number.
                 ToolbarItemGroup(placement: .keyboard) {
@@ -73,17 +75,28 @@ extension EditingView {
         }
         
         private func syncTexts() {
-            fpsText = ClipOpticalFlow.format(clip.opticalFlow?.effectiveFPS ?? ClipOpticalFlow.defaultFPS)
-            passesText = String(clip.motionBlur?.effectivePasses ?? 1)
+            fpsText = fpsShown
+            passesText = passesShown
+        }
+        
+        private var fpsShown: String {
+            mixed { $0.clip.hasOpticalFlow ? $0.clip.opticalFlow?.effectiveFPS : nil } ? "-"
+                : ClipOpticalFlow.format(clip.opticalFlow?.effectiveFPS ?? ClipOpticalFlow.defaultFPS)
+        }
+        
+        private var passesShown: String {
+            mixed { $0.clip.hasMotionBlur ? $0.clip.motionBlur?.effectivePasses : nil } ? "-" : String(clip.motionBlur?.effectivePasses ?? 1)
         }
         
         // MARK: Optical flow
         
         private var opticalFlowBlock: some View {
             VStack(alignment: .leading, spacing: 10) {
-                header("Smooth slow-mo", on: clip.hasOpticalFlow) { setOpticalFlow($0) }
+                header("Smooth slow-mo", on: everyone.allSatisfy(\.clip.hasOpticalFlow)) { on in each("Smooth slow-mo") { $0.setOpticalFlow(on) } }
                 if let flow = clip.opticalFlow, flow.enabled {
-                    FlowMethodPicker(blends: flow.blends) { blend in change("Change Smooth Slow-mo Method") { $0.flow?.blends = blend } }
+                    FlowMethodPicker(blends: mixed { $0.clip.hasOpticalFlow ? $0.clip.opticalFlow?.blends : nil } ? nil : flow.blends) { blend in
+                        each("Smooth slow-mo") { p in if p.clip.hasOpticalFlow { p.change("Change Smooth Slow-mo Method") { $0.flow?.blends = blend } } }
+                    }
                     HStack {
                         Text(L("Frame rate (fps)")).font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
                         Spacer()
@@ -122,15 +135,18 @@ extension EditingView {
         private func commitFPS() {
             let typed = Float(fpsText.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces))
             defer { syncTexts() }       // not a usable rate: shows what is kept
-            guard let typed, typed.isFinite, typed > 0, let live = clip.opticalFlow, abs(typed - live.effectiveFPS) > 1e-4 else { return }
-            change("Change Smooth Slow-mo Frame Rate") { $0.flow?.fps = typed }
+            guard let typed, typed.isFinite, typed > 0, fpsText != fpsShown else { return }
+            each("Smooth slow-mo") { p in
+                guard p.clip.hasOpticalFlow, let live = p.clip.opticalFlow, abs(typed - live.effectiveFPS) > 1e-4 else { return }
+                p.change("Change Smooth Slow-mo Frame Rate") { $0.flow?.fps = typed }
+            }
         }
         
         // MARK: Motion blur
         
         private var motionBlurBlock: some View {
             VStack(alignment: .leading, spacing: 12) {
-                header("Motion blur", on: clip.hasMotionBlur) { setMotionBlur($0) }
+                header("Motion blur", on: everyone.allSatisfy(\.clip.hasMotionBlur)) { on in each("Motion blur") { $0.setMotionBlur(on) } }
                 if let blur = clip.motionBlur, blur.enabled {
                     sliderRow("Blur", .motionBlur)
                     sliderRow("Blend", .motionBlend)
@@ -138,9 +154,10 @@ extension EditingView {
                     HStack {
                         Text(L("Direction")).font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
                         Spacer()
-                        Picker("", selection: Binding(get: { blur.directionValue },
-                                                      set: { setDirection($0) })) {
-                            ForEach(ClipMotionBlur.Direction.allCases, id: \.self) { Text(L($0.title)).tag($0) }
+                        Picker("", selection: Binding<ClipMotionBlur.Direction?>(
+                            get: { mixed { $0.clip.hasMotionBlur ? $0.clip.motionBlur?.directionValue : nil } ? nil : blur.directionValue },
+                            set: { picked in if let picked { each("Motion blur") { $0.setDirection(picked) } } })) {
+                            ForEach(ClipMotionBlur.Direction.allCases, id: \.self) { Text(L($0.title)).tag(Optional($0)) }
                         }
                         .pickerStyle(.segmented)
                         .environment(\.colorScheme, .dark)     // the panel is always dark: light labels
@@ -177,15 +194,18 @@ extension EditingView {
         }
         
         private func setDirection(_ direction: ClipMotionBlur.Direction) {
-            guard let live = clip.motionBlur, live.directionValue != direction else { return }
+            guard clip.hasMotionBlur, let live = clip.motionBlur, live.directionValue != direction else { return }
             change("Change Motion Blur Direction") { $0.blur?.directionValue = direction }
         }
         
         private func commitPasses() {
             let typed = Int(passesText.trimmingCharacters(in: .whitespaces))
             defer { syncTexts() }
-            guard let typed, typed >= 1, let live = clip.motionBlur, typed != live.effectivePasses else { return }
-            change("Change Motion Blur Speed") { $0.blur?.passes = typed }
+            guard let typed, typed >= 1 else { return }
+            each("Motion blur") { p in
+                guard p.clip.hasMotionBlur, typed != p.clip.motionBlur?.effectivePasses else { return }
+                p.change("Change Motion Blur Speed") { $0.blur?.passes = typed }
+            }
         }
         
         // MARK: Blur / Blend sliders with keyframes
@@ -195,15 +215,17 @@ extension EditingView {
                 Text(L(title))
                     .font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
                     .frame(width: 64, alignment: .leading)
-                RulerSlider(value: Binding(get: { valueNow(type) }, set: { setLive(type, $0) }),
+                RulerSlider(value: Binding(get: { valueNow(type) }, set: { v in move { $0.setLive(type, v) } }),
                             range: 0...ClipMotionBlur.scaleMax, unitsPerTick: 1,
-                            onEditingBegan: beginDrag, onEditingEnded: endDrag)
+                            onEditingBegan: beginDrag, onEditingEnded: { release("Motion blur") })
                 NumberField(label: "", value: Binding(
                     get: { valueNow(type).rounded() },
-                    set: { newValue in beginDrag(); setLive(type, newValue); endDrag() }
-                )) {}
+                    set: { newValue in typed("Motion blur") { $0.setLive(type, newValue) } }
+                ), mixed: moved == nil && mixed { $0.clip.hasMotionBlur ? $0.valueNow(type).rounded() : nil }) {}
                 .frame(width: 60)
-                KeyDiamond(mode: keyMode(type), enabled: playheadInsideClip) { toggleKey(type) }
+                KeyDiamond(mode: keyMode { $0.keyMode(type) }, enabled: anyInside) {
+                    toggleKeys("Motion blur", { $0.keyMode(type) }) { $0.toggleKey(type) }
+                }
             }
         }
         
@@ -221,8 +243,9 @@ extension EditingView {
             return props.value(type)
         }
         
-        private func keyMode(_ type: VideoProperties.ValueType) -> KeyDiamond.Mode {
+        private func keyMode(_ type: VideoProperties.ValueType) -> KeyDiamond.Mode? {
             _ = state.tick
+            if several, !clip.hasMotionBlur { return nil }
             let keys = live().keys
             guard keys.isAnimated(type) else { return .off }
             return keys.keyframeIndex(atLocal: localTime, animating: type) != nil ? .onKey : .animated
@@ -246,7 +269,7 @@ extension EditingView {
             }
         }
         
-        private func beginDrag() {
+        func beginDrag() {
             if dragBefore == nil { dragBefore = snap() }
         }
         
@@ -255,6 +278,7 @@ extension EditingView {
         private func setLive(_ type: VideoProperties.ValueType, _ value: Float) {
             beginDrag()
             var (props, keys) = live()
+            if isRunning, !clip.hasMotionBlur || (keys.isAnimated(type) && !isInside) { return }
             let v = min(max(value.isNaN ? 0 : value.rounded(), 0), ClipMotionBlur.scaleMax)
             if keys.isAnimated(type) {
                 keys.setKey(type, atLocal: localTime, value: v, base: clip.videoProperties,
@@ -267,7 +291,7 @@ extension EditingView {
             MaskEditState.shared.refresh?()
         }
         
-        private func endDrag() {
+        func endDrag() {
             guard let start = dragBefore else { return }
             dragBefore = nil
             let l = LiveOverrides.shared.state(for: clip.id)
@@ -326,12 +350,13 @@ extension EditingView {
     
     /// "Frame blending" / "Optical flow", the two ways to make the in-between frames.
     struct FlowMethodPicker: View {
-        let blends: Bool
+        /// nil: the selected clips differ.
+        let blends: Bool?
         let onPick: (Bool) -> Void
         var body: some View {
-            Picker("", selection: Binding(get: { blends }, set: { if $0 != blends { onPick($0) } })) {
-                Text(L("Frame blending (faster)")).tag(true)
-                Text(L("Optical flow (better quality)")).tag(false)
+            Picker("", selection: Binding(get: { blends }, set: { if let picked = $0, picked != blends { onPick(picked) } })) {
+                Text(L("Frame blending (faster)")).tag(Optional(true))
+                Text(L("Optical flow (better quality)")).tag(Optional(false))
             }
             .pickerStyle(.segmented)
             .environment(\.colorScheme, .dark)     // the panel is always dark: light labels

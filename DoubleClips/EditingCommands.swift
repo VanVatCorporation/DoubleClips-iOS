@@ -38,10 +38,47 @@ final class CommandManager: ObservableObject {
     @Published private(set) var canUndo: Bool = false
     @Published private(set) var canRedo: Bool = false
 
+    /// The commands of an edit that is made of several (`asOneStep`), while it runs.
+    private var gathered: [EditCommand]?
+    /// Held-back refreshes: a step of many clips refreshes once, not once per clip.
+    private var holding = 0
+    private var held: (() -> Void)?
+    
+    var isGathering: Bool { gathered != nil }
+
     /// Execute a command and push it to the undo stack. Clears the redo stack,
     /// matching Android: new actions invalidate any previously-undone redo history.
     func execute(_ command: EditCommand) {
         command.execute()
+        if gathered != nil { gathered?.append(command); return }
+        push(command)
+    }
+    
+    /// Runs `edits`: every command made inside becomes part of ONE undo step.
+    func asOneStep(_ name: String, _ edits: () -> Void) {
+        guard gathered == nil else { edits(); return }
+        gathered = []
+        holdRefresh(edits)
+        let steps = gathered ?? []
+        gathered = nil
+        if !steps.isEmpty { push(StepsCommand(name, steps, manager: self)) }
+    }
+    
+    /// While `work` runs, refreshes asked for through `refresh` wait; the last one is done after it.
+    func holdRefresh(_ work: () -> Void) {
+        holding += 1
+        work()
+        holding -= 1
+        guard holding == 0, let last = held else { return }
+        held = nil
+        last()
+    }
+    
+    func refresh(_ work: @escaping () -> Void) {
+        if holding > 0 { held = work } else { work() }
+    }
+
+    private func push(_ command: EditCommand) {
         undoStack.append(command)
         redoStack.removeAll()
         if undoStack.count > maxHistory {
@@ -100,6 +137,26 @@ final class GenericCommand: EditCommand {
 
     func execute() { redoAction() }
     func undo() { undoAction() }
+}
+
+/// Several commands that were already executed, as one undo step.
+final class StepsCommand: EditCommand {
+    private let steps: [EditCommand]
+    private weak var manager: CommandManager?
+    let description: String
+    
+    init(_ description: String, _ steps: [EditCommand], manager: CommandManager) {
+        self.description = description
+        self.steps = steps
+        self.manager = manager
+    }
+    
+    private func run(_ work: () -> Void) {
+        if let manager { manager.holdRefresh(work) } else { work() }
+    }
+    
+    func execute() { run { steps.forEach { $0.execute() } } }
+    func undo() { run { steps.reversed().forEach { $0.undo() } } }
 }
 
 /// Equivalent of AddClipCommand.java
