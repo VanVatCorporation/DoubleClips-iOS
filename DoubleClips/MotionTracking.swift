@@ -283,6 +283,7 @@ enum MotionTrackApply {
             write(&keys, p, clip.startTime, b.time, [Double(b.posX), Double(b.posY), Double(b.scaleX), Double(b.scaleY)],
                   types.filter { b.channels.contains($0.rawValue) }, b.easing.flatMap { EditingView.EasingType(rawValue: $0) } ?? .linear, frameRate)
         }
+        KeyframeCut.foldStart(&keys, &p, frameRate: frameRate)   // a split clip's own keyframes can start before it
         clip.videoProperties = p
         clip.keyframes = keys
     }

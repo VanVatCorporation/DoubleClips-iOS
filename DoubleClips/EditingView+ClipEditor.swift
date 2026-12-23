@@ -612,7 +612,8 @@ extension EditingView {
                     .font(.system(size: 11)).foregroundColor(.white.opacity(0.5))
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                ForEach(Array(clip.keyframes.keyframes.enumerated()), id: \.offset) { index, key in
+                // One outside the clip (trimmed, or pasted from a longer clip) isn't listed.
+                ForEach(clip.keyframes.keyframes.enumerated().filter { KeyframeCut.inside($0.element.time, clip) }, id: \.offset) { index, key in
                     HStack {
                         Image(systemName: "diamond.fill").font(.system(size: 9)).foregroundColor(.white)
                         Text(String(format: "%.2fs", key.time))
