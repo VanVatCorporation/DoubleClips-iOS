@@ -14,6 +14,7 @@ enum TemplateFeedSource: Hashable, Identifiable {
     case search(String)
     case liked                 // Profile → Liked Templates
     case bookmarked            // Profile → Saved Templates
+    case author(String)        // a creator's page: their templates, newest first
     case mine                  // Profile → My Templates: what this account posted, newest first
 
     var id: String {
@@ -22,6 +23,7 @@ enum TemplateFeedSource: Hashable, Identifiable {
         case .search(let query): return "search:" + query
         case .liked: return "liked"
         case .bookmarked: return "bookmarked"
+        case .author(let name): return "author:" + name
         case .mine: return "mine"
         }
     }
@@ -109,6 +111,7 @@ final class TemplateStateStore: ObservableObject {
         var next = states
         for t in items { next[key(t.templateId)] = TemplateState(t) }
         states = next
+        CreatorFollows.shared.learn(items.map { ($0.templateAuthor, $0.isFollowingAuthor) })
     }
 
     func set(_ id: String, _ state: TemplateState) {
@@ -200,6 +203,10 @@ enum TemplateAPI {
             path = "/templates"
             query.append(URLQueryItem(name: "author", value: me))
             query.append(URLQueryItem(name: "sort", value: "new"))
+        case .author(let name):
+            path = "/templates"
+            query.append(URLQueryItem(name: "author", value: name))
+            query.append(URLQueryItem(name: "sort", value: "new"))
         case .search(let text):
             path = "/templates"
             query.append(URLQueryItem(name: "q", value: text))
@@ -222,6 +229,23 @@ enum TemplateAPI {
         guard let page = TemplateData.decodePage(from: data) else { throw TemplateAPIError.badResponse }
         TemplateStateStore.shared.remember(page.items)
         return page
+    }
+
+    /// One template by its id (a link to it was opened).
+    static func fetchOne(_ id: String) async throws -> TemplateData {
+        TemplateStateStore.shared.syncOwner()
+        guard var components = URLComponents(string: base + "/templates/" + id) else { throw TemplateAPIError.badResponse }
+        if let viewer = viewer { components.queryItems = [URLQueryItem(name: "viewer", value: viewer)] }
+        guard let url = components.url else { throw TemplateAPIError.badResponse }
+        var request = URLRequest(url: url)
+        request.addAccountToken()
+        request.setValue(deviceId, forHTTPHeaderField: "X-Device-Id")
+        let (data, response) = try await session.data(for: request)
+        try check(response, data)
+        struct Answer: Decodable { let item: TemplateData }
+        let item = try JSONDecoder().decode(Answer.self, from: data).item
+        TemplateStateStore.shared.remember([item])
+        return item
     }
 
     // MARK: like / bookmark

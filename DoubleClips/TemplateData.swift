@@ -36,6 +36,8 @@ struct TemplateData: Identifiable, Codable, Hashable {
     var editable: Bool = true
     /// Address of the author's project as a ZIP ("Edit with my resources"). Empty = the author didn't share it.
     var templateProjectLink: String = ""
+    /// The signed-in account follows the author. nil = an older server, which knows nothing about following.
+    var isFollowingAuthor: Bool? = nil
     /// The author's whole project to open in the editor, or "" when there is none (or editing is off).
     var projectLink: String {
         let link = templateProjectLink.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -61,7 +63,7 @@ extension TemplateData {
         case templateSnapshotLink, templateVideoLink, templateTimestamp, templateDuration
         case templateTotalClip, additionalResourceName, viewCount, useCount, heartCount
         case templateTimelineLink, templateContentLink
-        case bookmarkCount, commentCount, isLiked, isBookmarked, commentsEnabled, editable, templateProjectLink
+        case bookmarkCount, commentCount, isLiked, isBookmarked, commentsEnabled, editable, templateProjectLink, isFollowingAuthor
     }
 
     init(from decoder: Decoder) throws {
@@ -95,7 +97,8 @@ extension TemplateData {
                   isBookmarked: c.lenientBool(.isBookmarked),
                   commentsEnabled: c.lenientBool(.commentsEnabled) ?? true,
                   editable: c.lenientBool(.editable) ?? true,
-                  templateProjectLink: c.lenientString(.templateProjectLink))
+                  templateProjectLink: c.lenientString(.templateProjectLink),
+                  isFollowingAuthor: c.lenientBool(.isFollowingAuthor))
     }
 
     /// Decodes the server's template list, dropping entries that are unusable instead of failing

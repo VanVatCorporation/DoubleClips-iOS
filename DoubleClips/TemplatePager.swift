@@ -76,6 +76,20 @@ final class TemplatePager: ObservableObject {
         await loadPage(replacing: true, gen: gen, emptyRetries: 0)
     }
 
+    /// A list that begins with this template (a link to it was opened) and goes on with the feed.
+    func start(with template: TemplateData) {
+        generation += 1
+        source = .feed
+        cursor = nil
+        hasMore = true
+        isLoading = false
+        delivered = [template.templateId.lowercased()]
+        items = [template]
+        viewerAtStart = TemplateAPI.currentOwner
+        unhideStampAtStart = HiddenContent.shared.unhideStamp
+        didStart = true
+    }
+
     func restart() async {
         await start(source)
     }

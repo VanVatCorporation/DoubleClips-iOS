@@ -15,6 +15,8 @@ struct TemplateMasonryGrid: View {
     let onAppearItem: (TemplateData) -> Void
 
     @ObservedObject private var states = TemplateStateStore.shared
+    /// The author on a card was tapped: their page.
+    @State private var creator: CreatorRoute?
 
     private func column(_ parity: Int) -> [TemplateData] {
         templates.enumerated().filter { $0.offset % 2 == parity }.map { $0.element }
@@ -33,7 +35,8 @@ struct TemplateMasonryGrid: View {
                                 ForEach(column(parity)) { template in
                                     TemplateElementView(template: states.applied(template), itemWidth: itemWidth,
                                                         onOpen: { onSelect(template) },
-                                                        onHide: onHide.map { hide in { hide(template) } })
+                                                        onHide: onHide.map { hide in { hide(template) } },
+                                                        onAuthor: { creator = CreatorRoute(template.templateAuthor) })
                                         .onTapGesture { onSelect(template) }
                                         .onAppear { onAppearItem(template) }
                                 }
@@ -57,5 +60,6 @@ struct TemplateMasonryGrid: View {
                 }
             }
         }
+        .navigationDestination(item: $creator) { CreatorView(username: $0.username) }
     }
 }

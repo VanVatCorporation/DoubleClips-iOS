@@ -108,6 +108,9 @@ enum TemplateRenderer {
                 
                 let media = await MediaProbe.probe(destination)
                 let isVideo = slot.kind == .video
+                // How loud the maker left this clip stays (muted under the music, for one); a slot that held a silent file has no say.
+                if clip.type != .video || !clip.isClipHasAudio { clip.videoProperties.valueVolume = 1 }
+                clip.reversedCopy = nil                        // belongs to the maker's file
                 clip.type = isVideo ? .video : .image
                 clip.clipName = name
                 retarget(clip, mediaWidth: media.width, mediaHeight: media.height, stretchToFull: settings.isStretchToFull)
@@ -117,11 +120,15 @@ enum TemplateRenderer {
                     let total = max(0.05, media.duration)
                     let start = min(Float(max(0, slot.startTrim)), max(0, total - 0.05))
                     let wanted = Float(slot.endTrim) > Float(slot.startTrim) ? Float(slot.endTrim) - Float(slot.startTrim) : total - start
-                    let length = max(0.05, min(target, min(wanted, total - start)))
+                    let span = max(0.05, min(wanted, total - start))      // the footage the user chose
                     clip.originalDuration = total
                     clip.startClipTrim = start
-                    clip.duration = length
-                    clip.endClipTrim = max(0, total - start - length)
+                    clip.endClipTrim = max(0, total - start - span)
+                    clip.refitDuration()                                  // how long it plays at the clip's speed
+                    if clip.duration > target {                           // the template only gives it `target` seconds
+                        clip.duration = target
+                        clip.endClipTrim = max(0, total - start - Float(clip.timeMap.sourceOffset(atLocal: Double(target))))
+                    }
                     clip.isClipHasAudio = media.hasAudio
                     clip.audioVolume = media.hasAudio ? 1 : 0
                 } else {
@@ -136,8 +143,13 @@ enum TemplateRenderer {
                            clip.duration, target))
                 if isVideo, let fix = slot.shortFix, clip.duration < target - 0.05 {
                     await applyShortFix(timeline, clip, fix, slotDuration: target, video: destination,
-                                        clipsDirectory: clipsDirectory, number: i + 1, log: log)
+                                        clipsDirectory: clipsDirectory, number: i + 1, frameRate: settings.frameRate, log: log)
                 }
+            }
+            
+            await TemplateMedia.normalize(timeline, projectPath: directory.path)
+            if !asProject {                                    // in a project the editor makes these copies when it opens
+                await TemplateMedia.process(timeline, projectPath: directory.path, log: log)
             }
             
             // 4. Settings, fonts, the project record.
@@ -180,7 +192,7 @@ enum TemplateRenderer {
     /// one after the other, freeze holds the last picture as a still. Whatever cannot be done leaves the clip ending early.
     @MainActor
     private static func applyShortFix(_ timeline: EditingView.Timeline, _ clip: EditingView.Clip, _ fix: TemplateClipSlot.ShortFix,
-                                      slotDuration: Float, video: URL, clipsDirectory: URL, number: Int,
+                                      slotDuration: Float, video: URL, clipsDirectory: URL, number: Int, frameRate: Int,
                                       log: @escaping (String) -> Void) async {
         let minLength: Float = 0.05
         let source = max(minLength, clip.originalDuration - clip.startClipTrim - clip.endClipTrim)   // source seconds it plays
@@ -190,8 +202,14 @@ enum TemplateRenderer {
         
         switch fix {
         case .stretch:
-            let speed = max(Float(EditingView.ClipTimeMap.minSpeed), source / slotDuration)
-            clip.videoProperties.valueSpeed = speed
+            // the same speed, or the same speed curve, slowed down until the footage lasts the whole slot
+            let slowest = Float(EditingView.ClipTimeMap.minSpeed)
+            let factor = source / max(0.001, Float(clip.timeMap.sourceOffset(atLocal: Double(slotDuration))))
+            clip.videoProperties.valueSpeed = max(slowest, clip.videoProperties.valueSpeed * factor)
+            for i in clip.keyframes.keyframes.indices where clip.keyframes.keyframes[i].animates(.speed) {
+                clip.keyframes.keyframes[i].value.valueSpeed = max(slowest, clip.keyframes.keyframes[i].value.valueSpeed * factor)
+            }
+            let speed = source / slotDuration
             clip.refitDuration()
             clip.duration = min(slotDuration, max(minLength, clip.duration))
             log(String(format: "Clip %d stretched to %.1fs (speed %.2fx).", number, clip.duration, speed))
@@ -200,24 +218,34 @@ enum TemplateRenderer {
             guard length > minLength else { return }
             var filled = length
             var copies = 0
+            let speedCurve = clip.keyframes.isAnimated(.speed)
+            var last = clip
             while filled < slotDuration - 0.02, copies < 200 {
                 let copy = clip.copy()
                 copy.startTime = clip.startTime + filled
+                if !speedCurve { continuePiece(copy, from: filled, frameRate: frameRate) }   // a speed curve plays again with each copy, and so does the rest
                 let remaining = slotDuration - filled
                 if remaining < length {            // the last copy plays only the first part of the source
                     let playSource = Float(clip.timeMap.sourceOffset(atLocal: Double(remaining)))
                     let span = max(minLength, min(source, playSource))
-                    copy.endClipTrim = max(0, copy.originalDuration - copy.startClipTrim - span)
+                    if copy.isReverse {                                                     // its first part is the footage's end
+                        copy.startClipTrim = max(0, copy.originalDuration - copy.endClipTrim - span)
+                    } else {
+                        copy.endClipTrim = max(0, copy.originalDuration - copy.startClipTrim - span)
+                    }
                     copy.duration = max(minLength, remaining)
                 }
                 track.clips.insert(copy, at: at + 1 + copies)
+                handOverEnd(last, to: copy)
+                last = copy
                 filled += copy.duration
                 copies += 1
             }
             log("Clip \(number) repeated \(copies) more time(s) to fill " + String(format: "%.1fs.", slotDuration))
             
         case .freeze:
-            let lastSecond = max(0, Double(clip.originalDuration - clip.endClipTrim - 0.05))
+            // a reversed clip ends on its footage's start
+            let lastSecond = clip.isReverse ? Double(clip.startClipTrim) : max(0, Double(clip.originalDuration - clip.endClipTrim - 0.05))
             let still = clipsDirectory.appendingPathComponent("template-freeze-\(number).png")
             guard await grabFrame(of: video, at: lastSecond, to: still) else {
                 log("Clip \(number): the last picture couldn't be read, the clip ends early.")
@@ -228,6 +256,8 @@ enum TemplateRenderer {
             hold.clipName = still.lastPathComponent
             hold.startTime = clip.startTime + length
             hold.videoProperties.valueSpeed = 1
+            hold.isReverse = false
+            continuePiece(hold, from: length, frameRate: frameRate)
             let rest = slotDuration - length
             hold.originalDuration = rest
             hold.startClipTrim = 0
@@ -236,8 +266,50 @@ enum TemplateRenderer {
             hold.isClipHasAudio = false
             hold.audioVolume = 0
             track.clips.insert(hold, at: at + 1)
+            handOverEnd(clip, to: hold)
             log(String(format: "Clip %d holds its last picture for %.1fs.", number, rest))
         }
+    }
+    
+    /// A piece that continues a clip `offset` seconds after its start: the movement goes on where it is by then instead of starting
+    /// over, and what belongs to the clip's start (in animation, fade-in) stays with the first piece, what belongs to its end (out
+    /// animation, fade-out, transition) goes to the last one.
+    private static func continuePiece(_ piece: EditingView.Clip, from offset: Float, frameRate: Int) {
+        piece.keyframes.keyframes = piece.keyframes.keyframes.map { key in
+            var k = key
+            k.time -= offset
+            return k
+        }
+        KeyframeCut.foldStart(&piece.keyframes, &piece.videoProperties, frameRate: frameRate)
+        piece.keyframes.reassignKeyframes(frameRate: frameRate)
+        if var m = piece.motionTracking {
+            for i in m.baseKeys.indices { m.baseKeys[i].time -= offset }
+            piece.motionTracking = m
+        }
+        piece.colorGrade?.shiftKeys(-offset)
+        piece.masks = piece.masks.map { mask in
+            var m = mask
+            m.keys = m.keys.map { key in
+                var k = key
+                k.time -= offset
+                return k
+            }
+            return m
+        }
+        piece.inAnimation = EditingView.AnimationClip()
+        piece.audioFadeIn = 0
+    }
+    
+    /// `next` now ends what `before` used to end.
+    private static func handOverEnd(_ before: EditingView.Clip, to next: EditingView.Clip) {
+        next.outAnimation = before.outAnimation
+        next.audioFadeOut = before.audioFadeOut
+        next.endTransition = before.endTransition
+        next.endTransitionEnabled = before.endTransitionEnabled
+        before.endTransition = nil
+        before.endTransitionEnabled = false
+        before.outAnimation = EditingView.AnimationClip()
+        before.audioFadeOut = 0
     }
     
     /// Writes the frame of `video` at `seconds` to `url` as a PNG; true when the picture exists afterwards.
