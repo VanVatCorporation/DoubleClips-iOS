@@ -43,6 +43,7 @@ struct ComposeParams {
     float ratioLo;
     float ratioHi;
     float tapGap;
+    float plain;     // 1 = frame blending: always the plain mix
 };
 
 struct StreakParams {
@@ -312,7 +313,7 @@ kernel void flowCompose(texture2d<float, access::sample> texA [[texture(0)]],
         }
     }
     bad = max(bad, smoothstep(prm.ratioLo, prm.ratioHi, resWarped / (resPlain + 0.04)));
-    outColor.write(mix(warped, plain, bad), gid);
+    outColor.write(mix(warped, plain, max(bad, prm.plain)), gid);
 }
 
 // Motion blur, one pass: the picture smeared along the way things move. A moving object seen over a time t after the frame is the

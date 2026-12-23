@@ -56,6 +56,8 @@ struct EditingView: View {
     @State private var activeOverlay: OverlayType?
     /// The Crop / Zoom / Pan window (EditingView+CropWindow.swift) and the Mirror direction choice of the clip toolbar.
     @State private var showCropWindow = false
+    @State private var showMotionTracking = false
+    @State private var motionTrackingNote: String?
     @State private var showMirrorChoice = false
     
     // Zoom state
@@ -681,8 +683,11 @@ struct EditingView: View {
                                         onMask: { openMaskEditor() },
                                         onBlend: { openBlendEditor() },
                                         onCrop: { openCropEditor() },
+                                        onTracking: { openMotionTracking() },
                                         onBackground: { openBackgroundEditor() },
                                         onMotion: { openMotionEditor() },
+                                        onAdjust: { openColorEditor() },
+                                        onSpeed: { openSpeedEditor() },
                                         onAudio: { openAudioEditor() },
                                         canDetachAudio: canDetachAudio(selectedClip),
                                         onDetachAudio: { detachAudioFromSelectedClip() },
@@ -773,7 +778,7 @@ struct EditingView: View {
                         SpecificEditOverlay(
                             type: overlayType,
                             clip: selectedClip,
-                            clips: allClips().filter { selectedClipIDs.contains($0.id) },
+                            clips: overlayType == .adjust ? allClips() : allClips().filter { selectedClipIDs.contains($0.id) },
                             commandManager: commandManager,
                             projectPath: project.projectPath,
                             playhead: Float(engine.currentTime),
@@ -908,6 +913,16 @@ struct EditingView: View {
                                onChanged: { engine.refreshFrame() }, onClose: { showCropWindow = false; rebuildPreview() })
             }
         }
+        .fullScreenCover(isPresented: $showMotionTracking) {
+            if let clip = selectedClip {
+                MotionTrackWindow(clip: clip, targets: MotionTrackApply.targets(timeline, clip), stage: motionTrackStage, startTime: Float(engine.currentTime),
+                                  commandManager: commandManager, projectPath: project.projectPath,
+                                  onChanged: { engine.refreshFrame() }, onClose: { showMotionTracking = false; rebuildPreview() })
+            }
+        }
+        .alert(L("Motion tracking"), isPresented: Binding(get: { motionTrackingNote != nil }, set: { if !$0 { motionTrackingNote = nil } })) {
+            Button(L("OK"), role: .cancel) { }
+        } message: { Text(L(motionTrackingNote ?? "")) }
         .confirmationDialog(L("Mirror"), isPresented: $showMirrorChoice, titleVisibility: .visible) {
             Button(L("Mirror left / right")) { mirrorSelectedClip(horizontal: true) }
             Button(L("Mirror top / bottom")) { mirrorSelectedClip(horizontal: false) }
@@ -1647,6 +1662,9 @@ struct EditingView: View {
         audio.endTransition = nil
         audio.endTransitionEnabled = false
         audio.opticalFlow = nil
+        audio.velocityEffect = nil
+        audio.colorGrade = nil
+        audio.motionTracking = nil
         audio.motionBlur = nil
         
         var target: EditingView.Track?
@@ -1860,6 +1878,25 @@ struct EditingView: View {
         showCropWindow = true
     }
     
+    /// Toolbar "Tracking": the selected clip follows an object in a video clip it overlaps (EditingView+MotionTrackWindow.swift).
+    private func openMotionTracking() {
+        guard let clip = selectedClip, MotionTrackApply.canFollow(clip) else {
+            motionTrackingNote = "Pick a text, picture or video clip first. It will follow an object in a video clip."
+            return
+        }
+        guard !MotionTrackApply.targets(timeline, clip).isEmpty else {
+            motionTrackingNote = "Put this clip over a video clip on another track first, then it can follow an object in that video."
+            return
+        }
+        engine.pause()
+        showMotionTracking = true
+    }
+    
+    private var motionTrackStage: MotionTrackApply.Stage {
+        MotionTrackApply.Stage(canvas: CGSize(width: engine.settings.videoWidth, height: engine.settings.videoHeight),
+                               stretch: engine.settings.isStretchToFull, frameRate: projectFrameRate)
+    }
+    
     /// Toolbar "Freeze": holds the picture at the playhead for 3 s (EditingCommands+Freeze.swift).
     private func freezeSelectedClip() {
         guard let clip = selectedClip else { return }
@@ -1933,6 +1970,20 @@ struct EditingView: View {
         guard let clip = selectedClip, clip.type == .audio || (clip.type == .video && clip.isClipHasAudio) else { return }
         engine.pause()
         withAnimation { activeOverlay = .audio }
+    }
+    
+    /// Toolbar "Adjust": colour grading of the selected video or picture clip (EditingView+ColorPanel.swift).
+    private func openColorEditor() {
+        guard let clip = selectedClip, clip.type == .video || clip.type == .image else { return }
+        engine.pause()
+        withAnimation { activeOverlay = .adjust }
+    }
+    
+    /// Toolbar "Speed": speed curve, smooth slow motion and velocity effects of the selected video or audio clip (EditingView+SpeedPanel.swift).
+    private func openSpeedEditor() {
+        guard let clip = selectedClip, clip.hasSource, clip.originalDuration > 0 else { return }
+        engine.pause()
+        withAnimation { activeOverlay = .speed }
     }
     
     /// Toolbar "Motion": optical flow and motion blur of the selected video clip (EditingView+MotionPanel.swift).
@@ -3246,8 +3297,11 @@ private struct ClipToolbarView: View {
     var onMask: () -> Void = {}
     var onBlend: () -> Void = {}
     var onCrop: () -> Void = {}
+    var onTracking: () -> Void = {}
     var onBackground: () -> Void = {}
     var onMotion: () -> Void = {}
+    var onAdjust: () -> Void = {}
+    var onSpeed: () -> Void = {}
     var onAudio: () -> Void = {}
     /// A video with sound is selected: "Detach" splits its sound into an audio clip.
     var canDetachAudio = false
@@ -3281,7 +3335,10 @@ private struct ClipToolbarView: View {
                 ToolbarButton(icon: "person.and.background.dotted", label: "Background") { onBackground() }
                 ToolbarButton(icon: "speaker.wave.2", label: "Audio") { onAudio() }
                 if canDetachAudio { ToolbarButton(icon: "waveform", label: "Detach audio") { onDetachAudio() } }
+                ToolbarButton(icon: "camera.filters", label: "Adjust") { onAdjust() }
+                ToolbarButton(icon: "speedometer", label: "Speed") { onSpeed() }
                 ToolbarButton(icon: "wind", label: "Motion") { onMotion() }
+                ToolbarButton(icon: "scope", label: "Tracking") { onTracking() }
                 ToolbarButton(icon: "backward.fill", label: "Reverse") { onReverse() }
                 ToolbarButton(icon: "pause.circle", label: "Freeze") { onFreeze() }
                 ToolbarButton(icon: "arrow.left.and.right.righttriangle.left.righttriangle.right", label: "Mirror") { onMirror() }

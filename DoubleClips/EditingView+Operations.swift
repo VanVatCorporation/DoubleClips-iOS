@@ -274,6 +274,11 @@ extension EditingView.Clip {
             return k
         }
         secondary.keyframes.reassignKeyframes(frameRate: frameRate)
+        if var m = secondary.motionTracking {   // its own movement moves along
+            for i in m.baseKeys.indices { m.baseKeys[i].time -= local }
+            secondary.motionTracking = m
+        }
+        secondary.colorGrade?.shiftKeys(-local)
         secondary.masks = secondary.masks.map { mask in
             var m = mask
             m.keys = m.keys.map { key in

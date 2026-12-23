@@ -336,6 +336,13 @@ struct ClipAnimationFrame {
     
     func value(_ channel: ClipAnimation.Channel) -> Float { values[channel.rawValue] }
     
+    /// A frame made in code: the channels given (clamped to their range), every other one neutral.
+    static func make(_ set: [ClipAnimation.Channel: Double]) -> ClipAnimationFrame {
+        var v = neutralValues
+        for (c, x) in set { v[c.rawValue] = Float(Swift.min(Swift.max(x, c.min), c.max)) }
+        return ClipAnimationFrame(values: v, isNeutral: false)
+    }
+    
     /// Multiplier, 1 = unchanged.
     var opacity: Float { value(.opacity) }
     /// Uniform scale multiplier about the clip's pivot, 1 = unchanged.

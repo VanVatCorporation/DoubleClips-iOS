@@ -73,6 +73,11 @@ extension EditingView {
         var ownEffect: OwnEffect?
         /// The Motion panel (EditingView+Motion.swift): optical flow / motion blur of a video clip. nil = none.
         var motion: MotionLayerInfo?
+        /// The look that comes and goes with the clip's speed curve (VelocityEffect.swift). nil = none.
+        var velocity: VelocityEffect?
+        var velocityMap: ClipTimeMap?
+        /// The Adjust panel (ColorGrade.swift). nil = none.
+        var colorGrade: ColorGrade?
     }
     
     /// A transition between two clips of one track (EditingView+TransitionPlan.swift): both sides are
@@ -320,6 +325,8 @@ extension EditingView {
             let chroma = chromaKeys.isEmpty ? [] : ChromaKey.resolve(chromaKeys, keyframes: live?.keyframes ?? layer.keyframes,
                                                                     clipStartTime: layer.startTime, at: time)
             
+            let look = ColorGrade.look(live?.colorGrade ?? layer.colorGrade, Double(time - layer.startTime))
+            
             switch layer.kind {
             case .text(let spec):
                 // Per-character / word / line animation, while an In / Out window is open.
@@ -354,7 +361,7 @@ extension EditingView {
                 }
                 return place(upright, layer: layer, props: props, canvas: canvas, stretchToFull: stretchToFull,
                              anim: Self.animationFrame(layer, at: time).merged(with: extraAnim), masks: masks,
-                             chroma: chroma, sourceHasAlpha: hasAlpha)
+                             chroma: chroma, look: look, sourceHasAlpha: hasAlpha)
                 
             case .image(let url):
                 // An animated picture (GIF / APNG / animated WebP) shows the frame for the clip's time, looping; others are stills.
@@ -363,7 +370,7 @@ extension EditingView {
                 if layer.removeBackground { source = SubjectCutout.cutStill(source, key: url.path, edge: layer.cutoutEdge, strokes: layer.cutoutStrokes) }
                 return place(source, layer: layer, props: props, canvas: canvas, stretchToFull: stretchToFull,
                              anim: Self.animationFrame(layer, at: time).merged(with: extraAnim), masks: masks,
-                             chroma: chroma, sourceHasAlpha: true)
+                             chroma: chroma, look: look, sourceHasAlpha: true)
                 
             case .effect:
                 return nil      // handled where the layers are composited
@@ -398,7 +405,7 @@ extension EditingView {
             }
             if motion.flowFPS == nil && blur == nil { return nil }
             switch engine.render(clipID: layer.clipID, pairIndex: delivered, a: current, b: next, alpha: alpha,
-                                 interpolate: motion.flowFPS != nil, blur: blur) {
+                                 interpolate: motion.flowFPS != nil, blendOnly: motion.blendOnly, blur: blur) {
             case .first: return nil
             case .second: return CIImage(cvPixelBuffer: next)
             case .picture(let image): return image
@@ -514,7 +521,7 @@ extension EditingView {
         private func place(_ source: CIImage, layer: RenderLayer, props: VideoProperties,
                            canvas: CGSize, stretchToFull: Bool, anim: ClipAnimationFrame,
                            origin: CGPoint = .zero, masks: [EditingView.ClipMask] = [],
-                           chroma: [EditingView.ChromaKey.Resolved] = [], sourceHasAlpha: Bool = false) -> CIImage? {
+                           chroma: [EditingView.ChromaKey.Resolved] = [], look: ColorGrade.Look? = nil, sourceHasAlpha: Bool = false) -> CIImage? {
             let srcW = source.extent.width, srcH = source.extent.height
             guard srcW > 0, srcH > 0 else { return nil }
             
@@ -537,7 +544,9 @@ extension EditingView {
                         .concatenating(CGAffineTransform(translationX: e.midX, y: e.midY)))
                 }
             }
-            let keyed = chroma.isEmpty ? framed : Self.applyChromaKeys(chroma, to: framed, hasAlpha: sourceHasAlpha)
+            let cut = chroma.isEmpty ? framed : Self.applyChromaKeys(chroma, to: framed, hasAlpha: sourceHasAlpha)
+            // The colour grading (GradeFx.swift) comes next, before the clip's own hue / saturation / brightness.
+            let keyed = GradeFx.apply(look, to: cut, aspect: abs(scaledW / scaledH), zoom: props.hasCrop ? CGFloat(min(props.valueCropZoom, 20)) : 1)
             var colored = Self.colorAdjusted(keyed, props, anim: anim)
             // Top-centre squish (warp.* channels) happens on the clip's own box, before scale/rotate.
             if anim.hasWarp { colored = Self.warped(colored, anim: anim) }
@@ -663,6 +672,13 @@ extension EditingView {
         }
         
         static func animationFrame(_ layer: RenderLayer, at t: Float) -> ClipAnimationFrame {
+            let own = inOutFrame(layer, at: t)
+            guard let velocity = layer.velocity, let map = layer.velocityMap else { return own }
+            return own.merged(with: velocity.frame(speed: { map.speed(atLocal: $0) }, at: Double(min(max(t - layer.startTime, 0), layer.duration))))
+        }
+        
+        /// The clip's In / Out animation alone.
+        private static func inOutFrame(_ layer: RenderLayer, at t: Float) -> ClipAnimationFrame {
             let inDef = ClipAnimationLoader.get(layer.inAnimation.type, direction: .in)
             let outDef = ClipAnimationLoader.get(layer.outAnimation.type, direction: .out)
             if inDef == nil && outDef == nil { return .neutral }

@@ -13,6 +13,8 @@ extension EditingView {
         case crop
         case background
         case motion
+        case speed
+        case adjust
         case audio
         case projectFiles
         case transition
@@ -23,7 +25,7 @@ extension EditingView {
     struct SpecificEditOverlay: View {
         let type: OverlayType
         let clip: EditingView.Clip?
-        /// The selected clips, for `.multiProperties`.
+        /// The selected clips, for `.multiProperties`; every clip, for `.adjust`.
         var clips: [EditingView.Clip] = []
         let commandManager: CommandManager
         let projectPath: String
@@ -72,6 +74,12 @@ extension EditingView {
                                                 playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                             case .motion:
                                 MotionPanel(clip: clip, commandManager: commandManager, playhead: playhead, frameRate: frameRate, onChanged: onChanged)
+                            case .speed:
+                                SpeedPanel(clip: clip, commandManager: commandManager, playhead: playhead, frameRate: frameRate, onChanged: onChanged)
+                            case .adjust:
+                                ColorPanel(clip: clip, clips: clips, commandManager: commandManager, projectPath: projectPath,
+                                           playhead: playhead, frameRate: frameRate, onChanged: onChanged)
+                                    .id(clip.id)
                             case .audio:
                                 AudioPanel(clip: clip, commandManager: commandManager, playhead: playhead, frameRate: frameRate, onChanged: onChanged, projectPath: projectPath)
                             case .effectEdit:
@@ -105,6 +113,8 @@ extension EditingView {
             case .crop: return "Crop / Zoom / Pan"
             case .background: return "Background"
             case .motion: return "Motion"
+            case .speed: return "Speed curve"
+            case .adjust: return "Adjust"
             case .audio: return "Audio"
             case .projectFiles: return "Project Files"
             case .transition: return "Transition"

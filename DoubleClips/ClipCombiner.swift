@@ -185,9 +185,18 @@ enum ClipCombiner {
             out.append(Difference(id: "background", channel: nil, label: L("Background")))
         }
         if !effectsCompatible(left, right) { out.append(Difference(id: "clipEffect", channel: nil, label: L("Clip effect"))) }
-        if left.opticalFlow != right.opticalFlow || left.motionBlur != right.motionBlur {
+        if left.opticalFlow != right.opticalFlow || left.motionBlur != right.motionBlur || left.velocityEffect != right.velocityEffect {
             out.append(Difference(id: "motion", channel: nil, label: L("Motion")))
         }
+        // The two halves of a split clip hold the same slider keyframes, seen from their own starts.
+        var ahead = right.colorGrade
+        ahead?.shiftKeys(right.startTime - left.startTime)
+        func rounded(_ g: ColorGrade?) -> ColorGrade? {
+            var out = g
+            if let keys = g?.keys { out?.keys = keys.mapValues { list in list.map { [($0[0] * 100).rounded(), $0[1]] } } }
+            return out
+        }
+        if rounded(ahead) != rounded(left.colorGrade) { out.append(Difference(id: "color", channel: nil, label: L("Color grading"))) }
         if emptyToNil(left.additionalFFmpegCommand) != emptyToNil(right.additionalFFmpegCommand) {
             out.append(Difference(id: "ffmpeg", channel: nil, label: L("Custom FFmpeg command")))
         }
@@ -274,6 +283,7 @@ enum ClipCombiner {
         let fromRight = policy == .second
 
         let m = left.copy()
+        m.motionTracking = nil   // the keyframes stay; they are no longer one clip's track
         m.startTime = left.startTime
         // the joined clip fades in like the first piece and out like the second
         m.audioFadeOut = right.audioFadeOut
@@ -296,6 +306,9 @@ enum ClipCombiner {
             m.removeBackgroundSharpness = right.removeBackgroundSharpness
             m.clipEffect = right.clipEffect
             m.opticalFlow = right.opticalFlow
+            m.velocityEffect = right.velocityEffect
+            m.colorGrade = right.colorGrade
+            m.colorGrade?.shiftKeys(right.startTime - left.startTime)
             m.motionBlur = right.motionBlur
             m.additionalFFmpegCommand = right.additionalFFmpegCommand
             m.comboAnimation = right.comboAnimation

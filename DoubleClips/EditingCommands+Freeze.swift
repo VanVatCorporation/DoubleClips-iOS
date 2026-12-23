@@ -74,7 +74,7 @@ final class FreezeFrameCommand: EditCommand {
     func execute() {
         guard !done, FreezeFrame.canFreeze(clip, at: time), timeline.tracks.indices.contains(clip.trackIndex) else { return }
         let look = clip.keyframes.resolved(clip: clip, at: time)     // the look at that moment (keyframes, crop and all)
-        let blend = clip.blendMode
+        let blend = clip.blendMode, grade = clip.colorGrade?.frozen(at: Double(time - clip.startTime))
         split.execute()
         let track = timeline.tracks[clip.trackIndex]
         // Everything from the cut on (the right half and what follows) moves later by the hold.
@@ -85,6 +85,7 @@ final class FreezeFrameCommand: EditCommand {
         frozen.videoProperties = look
         frozen.videoProperties.valueSpeed = 1
         frozen.blendMode = blend
+        frozen.colorGrade = grade
         let at = (track.clips.firstIndex(where: { $0.id == clip.id }) ?? track.clips.count - 1) + 1
         track.clips.insert(frozen, at: min(at, track.clips.count))
         still = frozen

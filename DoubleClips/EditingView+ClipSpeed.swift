@@ -19,7 +19,7 @@ extension EditingView {
     
     final class ClipTimeMap {
         /// Speed is kept inside this range (the Speed slider goes 0.1...4).
-        static let minSpeed = 0.1, maxSpeed = 8.0
+        static let minSpeed = 0.1, maxSpeed = 10.0
         /// Sampling step of the integral for a curve.
         private static let step = 1.0 / 120.0
         

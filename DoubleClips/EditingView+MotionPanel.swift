@@ -3,7 +3,7 @@ import Combine
 
 // MARK: - Motion panel (toolbar "Motion", ported from the desktop's Motion tab)
 //
-//  - Optical flow: the frame rate the clip's in-between frames are made at (typed, any positive number). When it is above the
+//  - Smooth slow-mo: frame blending or optical flow, and the frame rate the clip's in-between frames are made at (typed, any positive number). When it is above the
 //    project's frame rate the extra frames can't be shown: the panel says so.
 //  - Motion blur: Blur and Blend (0...100, each with the keyframe diamond like every other slider: the `motionBlur` / `motionBlend`
 //    channels), the streak Direction, and Speed: how many times the blur is applied (typed, 1 or more).
@@ -81,8 +81,9 @@ extension EditingView {
         
         private var opticalFlowBlock: some View {
             VStack(alignment: .leading, spacing: 10) {
-                header("Optical flow", on: clip.hasOpticalFlow) { setOpticalFlow($0) }
+                header("Smooth slow-mo", on: clip.hasOpticalFlow) { setOpticalFlow($0) }
                 if let flow = clip.opticalFlow, flow.enabled {
+                    FlowMethodPicker(blends: flow.blends) { blend in change("Change Smooth Slow-mo Method") { $0.flow?.blends = blend } }
                     HStack {
                         Text(L("Frame rate (fps)")).font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
                         Spacer()
@@ -102,16 +103,17 @@ extension EditingView {
                             .font(.system(size: 11)).foregroundColor(.orange)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    note(L("Frames are made by following how things move between two source frames. Slow the clip down to see it."))
+                    note(L(flow.blends ? "Each new frame is a mix of the two nearest frames: quick to make, a little soft. Slow the clip down to see it."
+                           : "Frames are made by following how things move between two source frames. Slow the clip down to see it."))
                 } else {
-                    note(L("Makes smooth in-between frames when the clip is slowed down, by following how things move."))
+                    note(L("Makes smooth in-between frames when the clip is slowed down."))
                 }
             }
         }
         
         private func setOpticalFlow(_ on: Bool) {
             guard on != clip.hasOpticalFlow else { return }
-            change(on ? "Switch On Optical Flow" : "Switch Off Optical Flow") { s in
+            change(on ? "Switch On Smooth Slow-mo" : "Switch Off Smooth Slow-mo") { s in
                 if s.flow == nil { s.flow = ClipOpticalFlow() }
                 s.flow?.enabled = on
             }
@@ -121,7 +123,7 @@ extension EditingView {
             let typed = Float(fpsText.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces))
             defer { syncTexts() }       // not a usable rate: shows what is kept
             guard let typed, typed.isFinite, typed > 0, let live = clip.opticalFlow, abs(typed - live.effectiveFPS) > 1e-4 else { return }
-            change("Change Optical Flow Frame Rate") { $0.flow?.fps = typed }
+            change("Change Smooth Slow-mo Frame Rate") { $0.flow?.fps = typed }
         }
         
         // MARK: Motion blur
@@ -141,6 +143,7 @@ extension EditingView {
                             ForEach(ClipMotionBlur.Direction.allCases, id: \.self) { Text(L($0.title)).tag($0) }
                         }
                         .pickerStyle(.segmented)
+                        .environment(\.colorScheme, .dark)     // the panel is always dark: light labels
                         .frame(maxWidth: 230)
                     }
                     
@@ -318,6 +321,20 @@ extension EditingView {
             Text(text)
                 .font(.system(size: 11)).foregroundColor(.white.opacity(0.5))
                 .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+    
+    /// "Frame blending" / "Optical flow", the two ways to make the in-between frames.
+    struct FlowMethodPicker: View {
+        let blends: Bool
+        let onPick: (Bool) -> Void
+        var body: some View {
+            Picker("", selection: Binding(get: { blends }, set: { if $0 != blends { onPick($0) } })) {
+                Text(L("Frame blending (faster)")).tag(true)
+                Text(L("Optical flow (better quality)")).tag(false)
+            }
+            .pickerStyle(.segmented)
+            .environment(\.colorScheme, .dark)     // the panel is always dark: light labels
         }
     }
 }
