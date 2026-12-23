@@ -3,11 +3,12 @@ import AVFoundation
 import CoreMedia
 import CoreVideo
 
-// MARK: - A real (black) video track for timelines that have no media of their own
+// MARK: - A real (black) video track for the parts of a timeline that have no media of their own
 //
 // A composition made only of pictures and text has nothing for AVPlayer / AVAssetReader to decode: the filler track the builder used
 // (an empty edit) is not media, so the player never asked the compositor for a frame (a lone picture stayed black until a sound or a
-// video was added) and the exporter had no video track to read from. This gives such a timeline a track of real, black, 64 x 64
+// video was added) and the exporter had no video track to read from. In a mixed timeline, pictures or text after the last video / sound
+// were cut off for the same reason. This gives such a timeline a track of real, black, 64 x 64
 // frames. The compositor ignores their pixels; they only make AVFoundation produce frames at the project's frame rate.
 
 enum BlankVideo {
@@ -62,17 +63,17 @@ enum BlankVideo {
         return writer.status == .completed ? url : nil
     }
 
-    /// Adds a video track of black frames that covers [0, length). False when the clip could not be made or read.
+    /// Adds a video track of black frames that covers [start, end). False when the clip could not be made or read.
     @discardableResult
-    static func addFiller(to composition: AVMutableComposition, length: CMTime) -> Bool {
+    static func addFiller(to composition: AVMutableComposition, from start: CMTime, to end: CMTime) -> Bool {
         guard let url = url() else { return false }
         let asset = AVURLAsset(url: url)
         guard let source = asset.tracks(withMediaType: .video).first,
               asset.duration.seconds > 0.1,
               let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { return false }
-        var at = CMTime.zero
-        while CMTimeCompare(at, length) < 0 {
-            let piece = CMTimeMinimum(asset.duration, CMTimeSubtract(length, at))
+        var at = start
+        while CMTimeCompare(at, end) < 0 {
+            let piece = CMTimeMinimum(asset.duration, CMTimeSubtract(end, at))
             do { try track.insertTimeRange(CMTimeRange(start: .zero, duration: piece), of: source, at: at) } catch { return false }
             at = CMTimeAdd(at, piece)
         }
