@@ -48,6 +48,8 @@ extension EditingView {
             var layerByClip: [UUID: RenderLayer] = [:]
             var drawOrder = 0
             var contentEnd: Float = 0
+            /// End of the last picture / text clip: these bring no media, so the filler below has to reach it.
+            var stillEnd = CMTime.zero
             var scrubSources: [ScrubSource] = []
             var audioVolumes: [AudioVolumeEntry] = []
             
@@ -284,6 +286,7 @@ extension EditingView {
                         layerByClip[clip.id] = layer
                         drawOrder += 1
                         contentEnd = max(contentEnd, clip.startTime + clip.duration)
+                        stillEnd = CMTimeMaximum(stillEnd, shown.end)
                         
                     case .text:
                         let spec = TextSpec(text: clip.textContent ?? "", fontSize: CGFloat(clip.fontSize ?? 30),
@@ -292,6 +295,7 @@ extension EditingView {
                         layers.append((snapshot(.text(spec)), window, drawOrder))
                         drawOrder += 1
                         contentEnd = max(contentEnd, clip.startTime + clip.duration)
+                        stillEnd = CMTimeMaximum(stillEnd, window.end)
                         
                     case .effect:
                         // Adjustment layer: no media. It sits in the draw order at its track's place and
@@ -312,12 +316,14 @@ extension EditingView {
             // (transitions of every track are collected below, once all layers exist)
             
             // Images and text add no media, so they'd leave the composition shorter than the timeline.
-            // An empty edit on a dummy track stretches the composition to the last clip's end.
             if contentEnd > 0 {
-                // Pictures / text only (no video, no sound): an empty edit is not media, so the player never asked for a frame and
-                // the exporter had nothing to read. A track of real black frames fixes both (BlankVideo.swift).
-                if composition.tracks.isEmpty, BlankVideo.addFiller(to: composition, length: cm(contentEnd)) {
-                    // done: the track covers the whole timeline
+                // An empty edit is not media: at the end of a track it does not lengthen the composition, so the preview and the export
+                // stopped where the last video / sound ended (and a timeline of pictures only had nothing to play at all). Real black
+                // frames (BlankVideo.swift) cover the part from the end of the media to the end of the last picture / text.
+                let mediaEnd = composition.duration
+                if CMTimeCompare(mediaEnd, stillEnd) < 0,
+                   BlankVideo.addFiller(to: composition, from: mediaEnd, to: stillEnd) {
+                    // done: the composition reaches the last clip's end
                 } else {
                     let filler = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
                     filler?.insertEmptyTimeRange(CMTimeRange(start: .zero, duration: cm(contentEnd)))
