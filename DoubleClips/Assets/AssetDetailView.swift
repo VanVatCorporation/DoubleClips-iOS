@@ -44,6 +44,8 @@ struct AssetDetailView: View {
     @State private var heartCount = 0
     @State private var bookmarkCount = 0
     @State private var showComments = false
+    @State private var shareCount = 0
+    @State private var shared: SharedPost?
     @State private var creator: CreatorRoute?       // the poster was tapped: their page
 
     var body: some View {
@@ -100,6 +102,7 @@ struct AssetDetailView: View {
         .task {
             heartCount = asset.heartCount ?? 0
             bookmarkCount = asset.bookmarkCount ?? 0
+            shareCount = max(shareCount, asset.shareCount ?? 0)
             guard DoubleClipsDrive.sessionToken() != nil,
                   let flags = try? await AssetsClient.shared.states([asset.id])[asset.id] else { return }
             hearted = flags.hearted
@@ -108,6 +111,9 @@ struct AssetDetailView: View {
         .sheet(isPresented: $showComments) {
             // The comments of an asset are the template comments of the server under the id "asset-<id>".
             if let target = commentsTarget { TemplateCommentsView(template: target) }
+        }
+        .sheet(item: $shared) { post in
+            ShareSheetView(post: post, actions: [ShareAction(title: "Report", icon: "flag") { showReport = true }]) { shareCount = $0 }
         }
         .sheet(isPresented: $showReport) { ReportAssetSheet(asset: asset) }
         .sheet(isPresented: $showProjects) {
@@ -232,6 +238,10 @@ struct AssetDetailView: View {
             Button { showComments = true } label: {
                 Label(socialCount(asset.commentCount ?? 0), systemImage: "bubble.left")
             }
+            Button { shared = SharedPost(asset: asset) } label: {
+                Label(socialCount(shareCount), systemImage: "arrowshape.turn.up.right")
+            }
+            .accessibilityLabel(Text("Share"))
             if PackEditorView.fits(asset.kindValue) {
                 Button { if DoubleClipsDrive.sessionToken() == nil { showSignIn = true } else { showCollections = true } } label: {
                     Label("Collection", systemImage: "text.badge.plus").lineLimit(1)

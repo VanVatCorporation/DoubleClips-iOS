@@ -37,6 +37,13 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>instagram</string>
+		<string>whatsapp</string>
+		<string>fb-messenger</string>
+		<string>tg</string>
+	</array>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_doubleclips._tcp</string>

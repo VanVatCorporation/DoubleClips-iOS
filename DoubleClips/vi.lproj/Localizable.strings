@@ -1451,3 +1451,10 @@
 "A file name can't start with a dot." = "Tên tệp không được bắt đầu bằng dấu chấm.";
 "The name is too long." = "Tên quá dài.";
 "Couldn't open the template" = "Không mở được mẫu";
+"Send to" = "Gửi đến";
+"Copy link" = "Sao chép liên kết";
+"Copied" = "Đã sao chép";
+"Not interested" = "Không quan tâm";
+"Saving…" = "Đang lưu…";
+"Saved to Photos." = "Đã lưu vào Ảnh.";
+"Couldn't open the asset" = "Không mở được tài nguyên";

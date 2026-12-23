@@ -96,6 +96,8 @@ struct CommunityAsset: Decodable, Identifiable, Hashable {
     let heartCount: Int?
     let bookmarkCount: Int?
     let commentCount: Int?
+    /// How often its link was sent to an app or copied.
+    let shareCount: Int?
     /// How many assets a collection holds (nil for everything else).
     let itemCount: Int?
 
@@ -145,6 +147,12 @@ struct AssetsClient {
     }
 
     // MARK: Browse (public)
+
+    /// One asset, for a link that points at it.
+    func open(_ id: String) async throws -> CommunityAsset {
+        struct R: Decodable { let asset: CommunityAsset }
+        return try await send(R.self, "GET", "/public/assets/\(id)", auth: false).asset
+    }
 
     /// One person's assets, newest first. A server from before the filter answers with everyone's: check `ownerName`.
     func list(owner: String, cursor: String?) async throws -> Page {
