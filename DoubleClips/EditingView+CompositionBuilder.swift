@@ -84,6 +84,7 @@ extension EditingView {
                     let preRoll = Double(plan.preRoll[clip.id] ?? 0)
                     let postRoll = Double(plan.postRoll[clip.id] ?? 0)
                     
+                    let velocity = VelocityEffect(rawValue: clip.velocityEffect ?? "")
                     func snapshot(_ kind: RenderLayer.Kind) -> RenderLayer {
                         RenderLayer(kind: kind, clipID: clip.id, startTime: clip.startTime,
                                     width: CGFloat(clip.width), height: CGFloat(clip.height),
@@ -95,7 +96,9 @@ extension EditingView {
                                     cutoutEdge: CutoutEdge(feather: clip.removeBackgroundFeather, shift: clip.removeBackgroundShift,
                                                            sharpness: clip.removeBackgroundSharpness),
                                     cutoutStrokes: clip.removeBackground ? CutoutStrokes.image(projectPath: projectDir.path, clipName: clip.clipName) : nil,
-                                    ownEffect: clip.ownEffect)
+                                    ownEffect: clip.ownEffect,
+                                    velocity: clip.type == .video ? velocity : nil, velocityMap: velocity == nil ? nil : clip.timeMap,
+                                    colorGrade: clip.colorGrade)
                     }
                     
                     switch clip.type {
@@ -227,6 +230,7 @@ extension EditingView {
                                         layer.motion = MotionLayerInfo(nextTrackID: nextID, sourceFPS: motionFPS, lookAhead: lookAhead,
                                                                        trim: trimStart, timeMap: timeMap,
                                                                        flowFPS: clip.hasOpticalFlow ? clip.opticalFlow?.effectiveFPS : nil,
+                                                                       blendOnly: clip.opticalFlow?.blends ?? false,
                                                                        blurOn: clip.hasMotionBlur,
                                                                        direction: clip.motionBlur?.directionValue.rawValue ?? 0,
                                                                        passes: clip.motionBlur?.effectivePasses ?? 1)

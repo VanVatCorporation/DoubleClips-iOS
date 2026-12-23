@@ -318,7 +318,10 @@ extension EditingView.Clip {
         blendMode = o.blendMode
         chromaKeys = o.chromaKeys
         opticalFlow = o.opticalFlow
+        velocityEffect = o.velocityEffect
+        colorGrade = o.colorGrade
         motionBlur = o.motionBlur
+        motionTracking = o.motionTracking
         reverseSource = o.reverseSource
         reversedCopy = o.reversedCopy
         clipEffect = o.clipEffect

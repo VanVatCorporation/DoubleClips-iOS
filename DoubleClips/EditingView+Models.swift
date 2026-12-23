@@ -218,7 +218,14 @@ extension EditingView {
         @Published var chromaKeys: [ChromaKey] = []
         /// The Motion panel (EditingView+Motion.swift): frame interpolation and motion blur, same JSON as desktop. nil = off.
         @Published var opticalFlow: ClipOpticalFlow?
+        /// The look that comes and goes with the clip's speed curve (VelocityEffect.swift): its id, nil = none.
+        @Published var velocityEffect: String?
+        /// The Adjust panel: colour grading of a video or picture clip (ColorGrade.swift), same JSON as Android / desktop. nil = none.
+        @Published var colorGrade: ColorGrade?
         @Published var motionBlur: ClipMotionBlur?
+        /// The object in a video clip this clip follows (MotionTracking.swift), same JSON as Android / desktop. Its position / scale keyframes are
+        /// made from it, so nothing that draws the clip reads this. nil = none.
+        @Published var motionTracking: MotionTracking?
         /// Set while this clip plays a REVERSED COPY of its footage (EditingView+Reverse.swift): what it was before. nil = not reversed.
         @Published var reverseSource: ReverseSource?
         /// Name (in Clips) of the reversed copy of this clip's whole source while `isReverse` is on and the copy exists; iOS plays it.
@@ -272,7 +279,10 @@ extension EditingView {
             case clipEffect
             case chromaKeys
             case opticalFlow
+            case velocityEffect
+            case colorGrade
             case motionBlur
+            case motionTracking
             case reverseSource
             case reversedCopy
         }
@@ -371,8 +381,11 @@ extension EditingView {
             // Keys that can't be read must never cost the clip either.
             self.chromaKeys = Array(((try? container.decodeIfPresent([ChromaKey].self, forKey: .chromaKeys)) ?? []).prefix(ChromaKey.maxKeys))
             // Motion settings that can't be read must never cost the clip.
+            self.colorGrade = (try? container.decodeIfPresent(ColorGrade.self, forKey: .colorGrade)) ?? nil
+            self.velocityEffect = (try? container.decodeIfPresent(String.self, forKey: .velocityEffect)) ?? nil
             self.opticalFlow = (try? container.decodeIfPresent(ClipOpticalFlow.self, forKey: .opticalFlow)) ?? nil
             self.motionBlur = (try? container.decodeIfPresent(ClipMotionBlur.self, forKey: .motionBlur)) ?? nil
+            self.motionTracking = (try? container.decodeIfPresent(MotionTracking.self, forKey: .motionTracking)) ?? nil
             self.reverseSource = (try? container.decodeIfPresent(ReverseSource.self, forKey: .reverseSource)) ?? nil
             self.reversedCopy = (try? container.decodeIfPresent(String.self, forKey: .reversedCopy)) ?? nil
             self.unknownKeys = UnknownKeys.read(from: decoder, known: CodingKeys.self)
@@ -439,7 +452,10 @@ extension EditingView {
             try container.encodeIfPresent(clipEffect, forKey: .clipEffect)
             if !chromaKeys.isEmpty { try container.encode(chromaKeys, forKey: .chromaKeys) }
             try container.encodeIfPresent(opticalFlow, forKey: .opticalFlow)
+            try container.encodeIfPresent(velocityEffect, forKey: .velocityEffect)
+            try container.encodeIfPresent(colorGrade, forKey: .colorGrade)
             try container.encodeIfPresent(motionBlur, forKey: .motionBlur)
+            try container.encodeIfPresent(motionTracking, forKey: .motionTracking)
             try container.encodeIfPresent(reverseSource, forKey: .reverseSource)
             try container.encodeIfPresent(reversedCopy, forKey: .reversedCopy)
             try UnknownKeys.write(unknownKeys, to: encoder, known: CodingKeys.self)

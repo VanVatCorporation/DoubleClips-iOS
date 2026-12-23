@@ -32,6 +32,8 @@ extension EditingView {
         @Published var guideX: CGFloat?
         @Published var guideY: CGFloat?
         private(set) var target: Clip?
+        /// The clip whose object `target` follows (motion tracking).
+        private var trackTarget: Clip?
         
         // Handle resizing + snapping (EditingView+PreviewHandles.swift)
         private var handle: Int?
@@ -61,8 +63,9 @@ extension EditingView {
         /// `handle`: the resize handle the gesture grabbed (nil = a move / pinch / twist). `otherQuads` are
         /// the other visible clips' boxes at the playhead, which the gesture can snap to.
         func begin(clip: Clip, playhead: Float, fit: CGFloat, frameRate: Int,
-                   canvas: CGSize, stretchToFull: Bool, otherQuads: [[CGPoint]], handle: Int? = nil) {
+                   canvas: CGSize, stretchToFull: Bool, otherQuads: [[CGPoint]], handle: Int? = nil, timeline: Timeline? = nil) {
             target = clip
+            trackTarget = timeline.flatMap { MotionTrackApply.trackedTarget($0, clip) }
             self.fit = max(fit, 0.0001)
             self.canvas = canvas
             self.stretchToFull = stretchToFull
@@ -220,13 +223,29 @@ extension EditingView {
             guard let state = LiveOverrides.shared.state(for: clip.id) else { return }
             
             let beforeProps = startProps, beforeKeys = startKeys
-            let afterProps = state.properties, afterKeys = state.keyframes
+            var afterProps = state.properties, afterKeys = state.keyframes
             guard beforeProps != afterProps || !Self.sameKeyframes(beforeKeys, afterKeys) else { return }
+            
+            // A clip that follows an object: its new place relative to it, for the whole track, not one odd keyframe.
+            let beforeTracking = clip.motionTracking
+            if beforeTracking?.isApplied == true, let followed = trackTarget {
+                let at = clip.startTime + localTime
+                let end = afterKeys.resolved(base: afterProps, clipStartTime: clip.startTime, at: at)
+                if end.valueRot == basis.valueRot {
+                    MotionTrackApply.adjust(clip, followed, MotionTrackApply.Stage(canvas: canvas, stretch: stretchToFull, frameRate: frameRate), at: at,
+                                            dx: Double(end.valuePosX - basis.valuePosX), dy: Double(end.valuePosY - basis.valuePosY),
+                                            scaleX: basis.valueScaleX == 0 ? 1 : Double(end.valueScaleX / basis.valueScaleX),
+                                            scaleY: basis.valueScaleY == 0 ? 1 : Double(end.valueScaleY / basis.valueScaleY))
+                    afterProps = clip.videoProperties
+                    afterKeys = clip.keyframes
+                }
+            }
+            let afterTracking = clip.motionTracking, newProps = afterProps, newKeys = afterKeys
             
             commandManager.execute(GenericCommand(
                 description: "Move/Transform: \(clip.clipName)",
-                undo: { clip.videoProperties = beforeProps; clip.keyframes = beforeKeys; onChanged() },
-                redo: { clip.videoProperties = afterProps; clip.keyframes = afterKeys; onChanged() }
+                undo: { clip.videoProperties = beforeProps; clip.keyframes = beforeKeys; clip.motionTracking = beforeTracking; onChanged() },
+                redo: { clip.videoProperties = newProps; clip.keyframes = newKeys; clip.motionTracking = afterTracking; onChanged() }
             ))
         }
         
@@ -376,7 +395,7 @@ extension EditingView {
                                 if let h = CanvasGizmo.hit(screenQuad: screen, at: point) {
                                     session.begin(clip: selected, playhead: playhead, fit: fit, frameRate: settings.frameRate,
                                                   canvas: canvas, stretchToFull: settings.isStretchToFull,
-                                                  otherQuads: otherQuads(excluding: selected.id, canvas: canvas), handle: h)
+                                                  otherQuads: otherQuads(excluding: selected.id, canvas: canvas), handle: h, timeline: timeline)
                                     return
                                 }
                             }
@@ -392,7 +411,7 @@ extension EditingView {
                             if let chosen {
                                 session.begin(clip: chosen, playhead: playhead, fit: fit, frameRate: settings.frameRate,
                                               canvas: canvas, stretchToFull: settings.isStretchToFull,
-                                              otherQuads: otherQuads(excluding: chosen.id, canvas: canvas))
+                                              otherQuads: otherQuads(excluding: chosen.id, canvas: canvas), timeline: timeline)
                             }
                         },
                         onPan: {
@@ -412,6 +431,9 @@ extension EditingView {
                             else { session.finish(commandManager: commandManager, onChanged: onChanged) }
                         }
                     )
+                    
+                    trackerBoxes(canvas: canvas, fit: fit, origin: origin)
+                        .allowsHitTesting(false)
                     
                     if maskEdit.isEditing {
                         maskOverlay(canvas: canvas, fit: fit, origin: origin)
@@ -518,6 +540,20 @@ extension EditingView {
                 guard clip.id != id, clip.isActive(at: playhead) else { return nil }
                 return clip.previewQuad(at: playhead, canvas: canvas, stretchToFull: settings.isStretchToFull)
             }
+        }
+        
+        /// The boxes of followed objects (motion tracking) whose clip asks for it, also while playing.
+        private func trackerBoxes(canvas: CGSize, fit: CGFloat, origin: CGPoint) -> some View {
+            let stage = MotionTrackApply.Stage(canvas: canvas, stretch: settings.isStretchToFull, frameRate: settings.frameRate)
+            // While a clip is dragged its new place is not in the timeline yet: the box would stay behind.
+            let boxes = session.isActive ? [] : MotionTrackApply.shownBoxes(timeline, at: playhead, stage)
+            return Path { path in
+                for q in boxes {
+                    path.addLines(q.map { CGPoint(x: origin.x + $0.x * fit, y: origin.y + $0.y * fit) })
+                    path.closeSubpath()
+                }
+            }
+            .stroke(Color(hex: "#FFCC00"), lineWidth: 2)
         }
         
         /// Snap guides: pink lines across the canvas while a move / resize is latched onto a line.

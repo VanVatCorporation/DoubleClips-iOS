@@ -19,6 +19,8 @@ extension EditingView {
         var ownEffect: OwnEffect? = nil
         /// Set while a slider / colour of the Background panel is being changed (EditingView+Background.swift); nil = use the clip's own keys.
         var chromaKeys: [ChromaKey]? = nil
+        /// Set while something of the Adjust panel is dragged (EditingView+ColorPanel.swift); nil = use the clip's own grade.
+        var colorGrade: ColorGrade? = nil
     }
     
     /// Thread-safe side channel: the main thread writes while a gesture is in flight, the

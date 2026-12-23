@@ -28,6 +28,13 @@ extension EditingView {
         static let defaultFPS: Float = 60
         var enabled = true
         var fps: Float = ClipOpticalFlow.defaultFPS
+        /// "blend" = the two frames are only mixed (CapCut's "Frame blending": fast, soft); nil = optical flow.
+        var mode: String?
+        
+        var blends: Bool {
+            get { mode == "blend" }
+            set { mode = newValue ? "blend" : nil }
+        }
 
         init() {}
 
@@ -35,6 +42,7 @@ extension EditingView {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
             fps = try c.decodeIfPresent(Float.self, forKey: .fps) ?? Self.defaultFPS
+            mode = try c.decodeIfPresent(String.self, forKey: .mode)
         }
 
         /// The rate to interpolate at (never 0 or NaN, even for a project file with a bad value).
@@ -118,6 +126,8 @@ extension EditingView {
         var timeMap: ClipTimeMap
         /// nil = no optical flow; else the frame rate its frames are made at.
         var flowFPS: Float?
+        /// The optical flow only mixes the two frames (frame blending).
+        var blendOnly = false
         var blurOn: Bool
         var direction: Int
         var passes: Int
@@ -251,7 +261,7 @@ final class MotionFlowEngine {
     private struct SearchParams { var median: Int32, hasPrev: Int32, radius: Int32, win: Int32, stride: Int32; var alpha: Float, step: Float, bias: Float }
     private struct LKParams { var alpha: Float; var win: Int32; var lambda: Float, maxStep: Float }
     private struct DownParams { var horizontal: Int32 }
-    private struct ComposeParams { var alpha: Float, costLo: Float, costHi: Float, incLo: Float, incHi: Float, ratioLo: Float, ratioHi: Float, tapGap: Float }
+    private struct ComposeParams { var alpha: Float, costLo: Float, costHi: Float, incLo: Float, incHi: Float, ratioLo: Float, ratioHi: Float, tapGap: Float, plain: Float }
     private struct StreakParams { var length: Float; var direction: Int32; var blend: Float, costLo: Float, costHi: Float; var maxTaps: Int32 }
 
     /// What one clip layer keeps: the two frames, the pyramid and where the result goes.
@@ -326,7 +336,7 @@ final class MotionFlowEngine {
     /// index = the same pair, so nothing is uploaded again). With `interpolate` false the picture is frame `a` and only the motion
     /// between the two is used (a clip with motion blur but no optical flow). `blur` (or nil) then smears the picture.
     func render(clipID: UUID, pairIndex: Int, a: CVPixelBuffer, b: CVPixelBuffer, alpha: Double,
-                interpolate: Bool, blur: Blur?) -> Outcome {
+                interpolate: Bool, blendOnly: Bool, blur: Blur?) -> Outcome {
         var mode: MotionMath.Mode = interpolate ? MotionMath.mode(for: alpha) : .first
         func plain() -> Outcome { mode == .second ? .second : .first }
         if broken { return interpolate && alpha >= 0.5 ? .second : .first }
@@ -373,23 +383,24 @@ final class MotionFlowEngine {
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return plain() }
         // the motion is looked for at the moment of the picture: A for the first frame, B for the second, between for a mix
         let searchAlpha: Float = mode == .first ? 0 : mode == .second ? 1 : Float(alpha)
-        if state.pyramidPair != pairIndex {
+        let needsFlow = !blendOnly || blur != nil      // blending alone needs no motion
+        if needsFlow && state.pyramidPair != pairIndex {
             buildPyramid(encoder, state)
             state.pyramidPair = pairIndex
         }
-        runPyramid(encoder, state, alpha: searchAlpha)
+        if needsFlow { runPyramid(encoder, state, alpha: searchAlpha) }
         if let blur {
             var base = state.texA
             if mode == .mix {
                 let target = ensure(&state.base, width, height)
-                compose(encoder, state, alpha: Float(alpha), target: target)
+                compose(encoder, state, plain: blendOnly, alpha: Float(alpha), target: target)
                 base = target
             } else if mode == .second {
                 base = state.texB
             }
             smear(encoder, state, base: base, blur: blur)
         } else {
-            compose(encoder, state, alpha: Float(alpha), target: state.outTexture)
+            compose(encoder, state, plain: blendOnly, alpha: Float(alpha), target: state.outTexture)
         }
         encoder.endEncoding()
         commandBuffer.commit()
@@ -531,9 +542,9 @@ final class MotionFlowEngine {
         dispatch(encoder, medianPipeline, width: target.width, height: target.height)
     }
 
-    private func compose(_ encoder: MTLComputeCommandEncoder, _ s: State, alpha: Float, target: MTLTexture) {
+    private func compose(_ encoder: MTLComputeCommandEncoder, _ s: State, plain: Bool, alpha: Float, target: MTLTexture) {
         var params = ComposeParams(alpha: alpha, costLo: Self.costLo, costHi: Self.costHi, incLo: Self.jumpLo, incHi: Self.jumpHi,
-                                   ratioLo: Self.ratioLo, ratioHi: Self.ratioHi, tapGap: Self.tapGap)
+                                   ratioLo: Self.ratioLo, ratioHi: Self.ratioHi, tapGap: Self.tapGap, plain: plain ? 1 : 0)
         encoder.setComputePipelineState(composePipeline)
         encoder.setTexture(s.texA, index: 0)
         encoder.setTexture(s.texB, index: 1)
