@@ -26,6 +26,8 @@ struct TemplateData: Identifiable, Codable, Hashable {
     var bookmarkCount: Int
     /// Comments on the template, as the server counts them (the list is TemplateCommentsView).
     var commentCount: Int = 0
+    /// How often its link was sent to an app or copied (0 from an older server).
+    var shareCount: Int = 0
     
     // User Interaction State
     var isLiked: Bool?
@@ -63,7 +65,7 @@ extension TemplateData {
         case templateSnapshotLink, templateVideoLink, templateTimestamp, templateDuration
         case templateTotalClip, additionalResourceName, viewCount, useCount, heartCount
         case templateTimelineLink, templateContentLink
-        case bookmarkCount, commentCount, isLiked, isBookmarked, commentsEnabled, editable, templateProjectLink, isFollowingAuthor
+        case bookmarkCount, commentCount, shareCount, isLiked, isBookmarked, commentsEnabled, editable, templateProjectLink, isFollowingAuthor
     }
 
     init(from decoder: Decoder) throws {
@@ -93,6 +95,7 @@ extension TemplateData {
                   heartCount: Int(clamping: c.lenientInt64(.heartCount)),
                   bookmarkCount: Int(clamping: c.lenientInt64(.bookmarkCount)),
                   commentCount: Int(clamping: c.lenientInt64(.commentCount)),
+                  shareCount: Int(clamping: c.lenientInt64(.shareCount)),
                   isLiked: c.lenientBool(.isLiked),
                   isBookmarked: c.lenientBool(.isBookmarked),
                   commentsEnabled: c.lenientBool(.commentsEnabled) ?? true,

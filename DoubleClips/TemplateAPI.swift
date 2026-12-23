@@ -46,6 +46,7 @@ struct TemplateState: Equatable {
     var heartCount: Int
     var bookmarkCount: Int
     var commentCount: Int
+    var shareCount: Int
 
     init(_ t: TemplateData) {
         isLiked = t.isLiked ?? false
@@ -55,6 +56,7 @@ struct TemplateState: Equatable {
         heartCount = t.heartCount
         bookmarkCount = t.bookmarkCount
         commentCount = t.commentCount
+        shareCount = t.shareCount
     }
 }
 
@@ -102,6 +104,7 @@ final class TemplateStateStore: ObservableObject {
         c.heartCount = s.heartCount
         c.bookmarkCount = s.bookmarkCount
         c.commentCount = s.commentCount
+        c.shareCount = s.shareCount
         return c
     }
 
@@ -320,9 +323,15 @@ enum TemplateAPI {
         await postCounter(path: "/increment-use", templateId: templateId, answer: "newUseCount") { state, n in state.useCount = n }
     }
 
+    /// The link was sent to an app or copied. `id` = a template, or "asset-<id>" for an asset (as for comments). The new count, when it got through.
+    static func postShare(_ id: String) async -> Int? {
+        await postCounter(path: "/templates/\(id)/share", templateId: id, answer: "newShareCount") { state, n in state.shareCount = n }
+    }
+
+    @discardableResult
     private static func postCounter(path: String, templateId: String, answer: String,
-                                    apply: (inout TemplateState, Int) -> Void) async {
-        guard let url = URL(string: base + path) else { return }
+                                    apply: (inout TemplateState, Int) -> Void) async -> Int? {
+        guard let url = URL(string: base + path) else { return nil }
         var body: [String: Any] = ["templateId": templateId]
         if let viewer = viewer { body["username"] = viewer }
         var request = URLRequest(url: url)
@@ -334,13 +343,14 @@ enum TemplateAPI {
         // Best effort: a lost counter must never bother the user.
         guard let (data, response) = try? await session.data(for: request), (try? check(response, data)) != nil,
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let n = object[answer] as? Int else { return }
+              let n = object[answer] as? Int else { return nil }
         let store = TemplateStateStore.shared
         let key = templateId
         if var state = store.states[key.lowercased()] {
             apply(&state, n)
             store.set(key, state)
         }
+        return n
     }
 
     // MARK: plumbing
@@ -351,6 +361,7 @@ enum TemplateAPI {
         if let v = object["heartCount"] as? Int { state.heartCount = v }
         if let v = object["bookmarkCount"] as? Int { state.bookmarkCount = v }
         if let v = object["commentCount"] as? Int { state.commentCount = v }
+        if let v = object["shareCount"] as? Int { state.shareCount = v }
     }
 
     static func check(_ response: URLResponse, _ data: Data) throws {

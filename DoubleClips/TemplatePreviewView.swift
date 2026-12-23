@@ -1,14 +1,5 @@
 import SwiftUI
 
-/// Where the page's ... stand-in is, in the page's own coordinates (the active page reports it). TemplatePreviewView draws the real ...
-/// menu there, outside the rotated pages.
-private struct MoreButtonFrameKey: PreferenceKey {
-    static var defaultValue: CGRect? = nil
-    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) { value = nextValue() ?? value }
-}
-
-private let templatePageSpace = "templatePage"
-
 struct TemplatePreviewView: View {
     /// The list the user came from (feed / search / liked / saved). Shared with that screen: swiping near the end
     /// loads the next page into the same list, so the grid underneath grows too.
@@ -22,9 +13,12 @@ struct TemplatePreviewView: View {
     @State private var reportedPost: ReportedPost?
     /// What to say when there is no mail app to send a report with.
     @State private var reportNote: String?
-    /// Where the active page's ... stand-in is (see MoreButtonFrameKey): the menu is drawn exactly there.
-    @State private var moreButtonFrame: CGRect?
-    
+    /// The template the share sheet is open for.
+    @State private var shared: SharedPost?
+    /// Saving a template's video to Photos: how it went.
+    @State private var saveNote: String?
+    @State private var saving = false
+
     @Environment(\.presentationMode) var presentationMode
     
     /// The creator whose page this was opened from: going to that page goes back instead.
@@ -42,7 +36,7 @@ struct TemplatePreviewView: View {
         _initialScrollIndex = State(initialValue: initialScrollIndex)
     }
     
-    /// "Hide this template" (the page's ... button): remembered at once, then the preview goes on to the next template (the previous one at
+    /// "Hide this template" (in the share sheet): remembered at once, then the preview goes on to the next template (the previous one at
     /// the end of the list; back to the list when it was the only one). The hidden page leaves the list once it is off screen, and the page
     /// being looked at keeps its place. Settings > Hidden content shows the template again.
     private func hideTemplate(_ template: TemplateData) {
@@ -82,6 +76,40 @@ struct TemplatePreviewView: View {
         }
     }
 
+    /// The share sheet's second row. My own templates are neither reported nor hidden.
+    private func actions(for post: SharedPost) -> [ShareAction] {
+        guard let template = pager.items.first(where: { $0.templateId == post.id }) else { return [] }
+        var list = [ShareAction(title: "Save", icon: "square.and.arrow.down") { save(template) }]
+        if pager.source != .mine, template.templateAuthor.lowercased() != TemplateAPI.currentOwner {
+            list.append(ShareAction(title: "Report", icon: "flag") { reportedPost = .template(template) })
+            list.append(ShareAction(title: "Not interested", icon: "eye.slash") { pendingHide = template })
+            if !template.templateAuthor.isEmpty {
+                list.append(ShareAction(title: "Hide this person", icon: "person.slash") { pendingHideAuthor = template })
+            }
+        }
+        return list
+    }
+
+    /// The template's video, to Photos.
+    private func save(_ template: TemplateData) {
+        guard !saving, let url = URL(string: template.templateVideoLink) else { return }
+        saving = true
+        Task {
+            do {
+                let (file, response) = try await URLSession.shared.download(from: url)
+                let video = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+                defer { try? FileManager.default.removeItem(at: file); try? FileManager.default.removeItem(at: video) }
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw TemplateAPIError.badResponse }
+                try FileManager.default.moveItem(at: file, to: video)
+                try await ExportDestination.saveToPhotos(video)
+                saveNote = L("Saved to Photos.")
+            } catch {
+                saveNote = error.localizedDescription
+            }
+            saving = false
+        }
+    }
+
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
@@ -104,7 +132,8 @@ struct TemplatePreviewView: View {
                                 currentIndex: initialScrollIndex,
                                 onBecameActive: { pager.loadNextIfNeeded(afterIndex: index) },
                                 covered: creator != nil,
-                                onOpenCreator: { openCreator(template.templateAuthor) }
+                                onOpenCreator: { openCreator(template.templateAuthor) },
+                                onShare: { shared = SharedPost(template: template) }
                             )
                             .background(ScrollEdgeEffectProbe()) // switches the paging scroll view's edge blur off
                             .tag(index)
@@ -138,42 +167,14 @@ struct TemplatePreviewView: View {
         .toolbar(.hidden, for: .tabBar) // Hide Tab Bar if present
         .edgesIgnoringSafeArea(.all)
         .onDisappear { pager.dropHiddenFromList() }
-        .onPreferenceChange(MoreButtonFrameKey.self) { moreButtonFrame = $0 }
-        // The ... menu sits here, over the pages, and not inside them: the pages are rotated 90 degrees for the vertical paging and a
-        // Menu inside a rotated view opens but cannot be tapped. It is drawn exactly where the page's invisible stand-in is (so it
-        // is where the button always was); until the page has reported that, at the place it normally is.
+        .sheet(item: $shared) { post in ShareSheetView(post: post, actions: actions(for: post)) }
         .overlay {
-            if pager.source != .mine, pager.items.indices.contains(initialScrollIndex) {
-                GeometryReader { screen in
-                    let reported = moreButtonFrame.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil }
-                    let size = reported?.size ?? CGSize(width: 75, height: 61)
-                    let center = reported.map { CGPoint(x: $0.midX, y: $0.midY) }
-                        ?? CGPoint(x: screen.size.width - 37.5 - 3,
-                                   y: screen.size.height - (80 + Constants.TEMPLATE_STRIP_BLOCK_HEIGHT) - size.height / 2)
-                    Menu {
-                        Button {
-                            reportedPost = .template(pager.items[initialScrollIndex])
-                        } label: { Label("Report", systemImage: "flag") }
-                        if !pager.items[initialScrollIndex].templateAuthor.isEmpty {
-                            Button(role: .destructive) {
-                                pendingHideAuthor = pager.items[initialScrollIndex]
-                            } label: { Label("Hide this person", systemImage: "person.slash") }
-                        }
-                        Button(role: .destructive) {
-                            pendingHide = pager.items[initialScrollIndex]
-                        } label: { Label("Hide this template", systemImage: "eye.slash") }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 24))
-                            .foregroundColor(.white)
-                            .shadow(radius: 2)
-                            .frame(width: size.width, height: size.height)
-                    }
-                    .position(x: center.x, y: center.y)
-                }
-                .ignoresSafeArea()      // the whole screen, like the pages: the bottom safe area must not push the menu up
+            if saving {
+                ProgressView("Saving…").tint(.white).foregroundColor(.white)
+                    .padding(22).background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 14))
             }
         }
+        .alert(saveNote ?? "", isPresented: Binding(get: { saveNote != nil }, set: { if !$0 { saveNote = nil } })) { Button("OK", role: .cancel) {} }
         .hideTemplateConfirmation($pendingHide) { hideTemplate($0) }
         .hidePersonConfirmation(Binding(get: { pendingHideAuthor?.templateAuthor }, set: { if $0 == nil { pendingHideAuthor = nil } })) { _ in
             if let template = pendingHideAuthor { hideAuthor(of: template) }
@@ -217,6 +218,8 @@ struct TemplatePreviewItemView: View {
     /// A creator's page is open over the preview: the video waits.
     var covered = false
     var onOpenCreator: () -> Void = { }
+    /// The share button.
+    var onShare: () -> Void = {}
     @ObservedObject private var follows = CreatorFollows.shared
     
     /// Likes, bookmarks and counters: the newest numbers the app knows (grid, Profile lists and this page agree).
@@ -447,17 +450,9 @@ struct TemplatePreviewItemView: View {
                         toggleBookmark()
                     }
                     
-                    // Other: the ... menu is drawn by TemplatePreviewView, over the pages (a Menu inside this rotated page can't be tapped);
-                    // this stand-in only keeps the column's spacing.
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 24))
-                        .padding()
-                        .opacity(0)
-                        .allowsHitTesting(false)
-                        .background(GeometryReader { place in
-                            Color.clear.preference(key: MoreButtonFrameKey.self,
-                                                   value: isActive ? place.frame(in: .named(templatePageSpace)) : nil)
-                        })
+                    // Share: where to send it, and what else can be done with it (save, report, hide)
+                    ActionItem(icon: "arrowshape.turn.up.right.fill", label: "\(live.shareCount)", color: .white, action: onShare)
+                        .accessibilityLabel(Text("Share"))
                     .padding(.bottom, 80 + Constants.TEMPLATE_STRIP_BLOCK_HEIGHT)
                 }
                 .frame(width: 75)
@@ -526,7 +521,6 @@ struct TemplatePreviewItemView: View {
                 legacyInfo = TemplateTimelineInfo.legacy(template, duration: seconds)
             }
         }
-        .coordinateSpace(name: templatePageSpace)
         .alert("This template is old", isPresented: $showOldTemplate) {
             Button("OK", role: .cancel) { }
         } message: {
