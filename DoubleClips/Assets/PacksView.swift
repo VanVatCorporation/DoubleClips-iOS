@@ -219,7 +219,9 @@ struct PackDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text(shown.title).font(.title2.bold())
-                Text(infoLine).font(.subheadline).foregroundColor(.secondary)
+                Button { creator = CreatorRoute(shown.ownerName) } label: { Text(infoLine).font(.subheadline).foregroundColor(.secondary) }
+                    .buttonStyle(.plain)
+                    .navigationDestination(item: $creator) { CreatorView(username: $0.username) }
                 if let text = shown.description, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Text(text) }
                 if let tags = shown.tags, !tags.isEmpty {
                     Text(tags.map { "#" + $0 }.joined(separator: "  ")).font(.footnote).foregroundColor(.secondary)
@@ -329,8 +331,11 @@ struct PackDetailView: View {
 
     // MARK: hearts, bookmarks, comments
 
+    @State private var creator: CreatorRoute?       // the poster was tapped: their page
+
     private var commentsTarget: TemplateData? {
-        try? JSONDecoder().decode(TemplateData.self, from: Data("{\"templateId\":\"pack-\(pack.id)\"}".utf8))
+        guard let json = try? JSONEncoder().encode(["templateId": "pack-" + pack.id, "templateAuthor": pack.ownerName ?? ""]) else { return nil }
+        return try? JSONDecoder().decode(TemplateData.self, from: json)
     }
 
     private var socialRow: some View {

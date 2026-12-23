@@ -355,20 +355,20 @@ enum ProjectLibrary {
     
     // MARK: Names
     
-    /// Name for the rename field: trimmed, characters file systems reject replaced (the desktop's
-    /// list), and the file's own extension kept. `typed` is the name WITHOUT extension, but a
-    /// typed extension that matches is tolerated.
+    /// The new name for the rename field: `typed` without its extension, though the file's own extension may be typed too (it never
+    /// changes). A name that can't be used is refused with the reason, never changed behind the user's back (the same on Desktop, Android).
     static func validatedName(_ typed: String, extension ext: String) -> Result<String, ProjectLibraryError> {
         var stem = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         if !ext.isEmpty, stem.lowercased().hasSuffix("." + ext.lowercased()) {
             stem = String(stem.dropLast(ext.count + 1))
         }
+        guard !stem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .failure(.emptyName) }
         let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
-        stem = stem.components(separatedBy: forbidden).joined(separator: "_")
-        stem = stem.trimmingCharacters(in: .whitespacesAndNewlines)
-        while stem.hasPrefix(".") { stem.removeFirst() }
-        guard !stem.isEmpty else { return .failure(.emptyName) }
-        return .success(ext.isEmpty ? stem : "\(stem).\(ext)")
+        if stem.rangeOfCharacter(from: forbidden) != nil { return .failure(.io(L("A file name can't contain / \\ : * ? \" < > |"))) }
+        if stem.hasPrefix(".") { return .failure(.io(L("A file name can't start with a dot."))) }
+        let leaf = ext.isEmpty ? stem : "\(stem).\(ext)"
+        if leaf.utf8.count > 200 { return .failure(.io(L("The name is too long."))) }
+        return .success(leaf)
     }
     
     /// "name.ext" if free, otherwise "name (1).ext", "name (2).ext"...
@@ -484,6 +484,7 @@ enum ProjectLibrary {
                 try? fm.removeItem(at: renamed)
                 try? fm.moveItem(at: preview, to: renamed)
             }
+            followRename(from: oldName, to: newName, projectPath: projectPath)
             return
         }
         guard fm.fileExists(atPath: source.path) else { throw ProjectLibraryError.missing(oldName) }
@@ -512,6 +513,25 @@ enum ProjectLibrary {
             try? fm.removeItem(at: renamed)         // a stale proxy of an older file with that name
             try? fm.moveItem(at: preview, to: renamed)
         }
+        followRename(from: oldName, to: newName, projectPath: projectPath)
+    }
+    
+    /// The reversed copy, the converted copy and the brush strokes of Remove Background are named after the file: they go along with it.
+    private static func followRename(from oldName: String, to newName: String, projectPath: String) {
+        let fm = FileManager.default
+        func follow(_ from: URL, _ to: URL) {
+            guard from != to, fm.fileExists(atPath: from.path) else { return }
+            if from.path.caseInsensitiveCompare(to.path) != .orderedSame { try? fm.removeItem(at: to) }
+            try? fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? fm.moveItem(at: from, to: to)
+        }
+        let old = clipsDirectory(projectPath).appendingPathComponent(oldName), new = clipsDirectory(projectPath).appendingPathComponent(newName)
+        for sibling in (try? fm.contentsOfDirectory(atPath: old.deletingLastPathComponent().path)) ?? []
+        where sibling.hasPrefix(old.lastPathComponent + ".") && (sibling.hasSuffix(".reversed.mp4") || MediaCompat.isConvertedCopy(sibling)) {
+            follow(old.deletingLastPathComponent().appendingPathComponent(sibling),
+                   new.deletingLastPathComponent().appendingPathComponent(new.lastPathComponent + sibling.dropFirst(old.lastPathComponent.count)))
+        }
+        follow(EditingView.CutoutStrokes.url(projectPath: projectPath, clipName: oldName), EditingView.CutoutStrokes.url(projectPath: projectPath, clipName: newName))
     }
     
     static func delete(name: String, projectPath: String) {

@@ -27,8 +27,18 @@ struct TemplatePreviewView: View {
     
     @Environment(\.presentationMode) var presentationMode
     
-    init(pager: TemplatePager, initialScrollIndex: Int = 0) {
+    /// The creator whose page this was opened from: going to that page goes back instead.
+    private let fromCreator: String?
+    /// The creator page open over the preview.
+    @State private var creator: CreatorRoute?
+
+    private func openCreator(_ username: String) {
+        if username.lowercased() == fromCreator?.lowercased() { presentationMode.wrappedValue.dismiss() } else { creator = CreatorRoute(username) }
+    }
+
+    init(pager: TemplatePager, initialScrollIndex: Int = 0, fromCreator: String? = nil) {
         self.pager = pager
+        self.fromCreator = fromCreator
         _initialScrollIndex = State(initialValue: initialScrollIndex)
     }
     
@@ -92,11 +102,16 @@ struct TemplatePreviewView: View {
                                 template: template,
                                 index: index,
                                 currentIndex: initialScrollIndex,
-                                onBecameActive: { pager.loadNextIfNeeded(afterIndex: index) }
+                                onBecameActive: { pager.loadNextIfNeeded(afterIndex: index) },
+                                covered: creator != nil,
+                                onOpenCreator: { openCreator(template.templateAuthor) }
                             )
                             .background(ScrollEdgeEffectProbe()) // switches the paging scroll view's edge blur off
                             .tag(index)
                             .frame(width: proxy.size.width, height: proxy.size.height)
+                            // The notch and the home bar lie across the rotated pager, which moves its pages sideways by half their
+                            // difference (14 pt on an iPhone 17 Pro): put the page back on the screen's left edge.
+                            .visualEffect { page, place in page.offset(x: -place.frame(in: .named("templatePager")).minX) }
                             .rotationEffect(.degrees(-90)) // Counter-rotate content
                         }
                     }
@@ -108,6 +123,16 @@ struct TemplatePreviewView: View {
                 }
             }
         }
+        .coordinateSpace(name: "templatePager")
+        // A swipe to the left opens the creator's page (not over the strip and the button at the bottom: the strip is dragged sideways).
+        .simultaneousGesture(DragGesture(minimumDistance: 40, coordinateSpace: .global).onEnded { drag in
+            let move = drag.translation
+            guard move.width < -80, abs(move.width) > 2 * abs(move.height),
+                  drag.startLocation.y < UIScreen.main.bounds.height - 80 - Constants.TEMPLATE_STRIP_BLOCK_HEIGHT,
+                  pager.items.indices.contains(initialScrollIndex) else { return }
+            openCreator(pager.items[initialScrollIndex].templateAuthor)
+        })
+        .navigationDestination(item: $creator) { CreatorView(username: $0.username) }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar) // the bar's scroll-edge blur would be drawn down the rotated page's side
         .toolbar(.hidden, for: .tabBar) // Hide Tab Bar if present
@@ -189,6 +214,10 @@ struct TemplatePreviewItemView: View {
     let currentIndex: Int
     /// This page came on screen (the parent loads the next page when it is near the end of the list).
     var onBecameActive: () -> Void = { }
+    /// A creator's page is open over the preview: the video waits.
+    var covered = false
+    var onOpenCreator: () -> Void = { }
+    @ObservedObject private var follows = CreatorFollows.shared
     
     /// Likes, bookmarks and counters: the newest numbers the app knows (grid, Profile lists and this page agree).
     @ObservedObject private var states = TemplateStateStore.shared
@@ -243,6 +272,18 @@ struct TemplatePreviewItemView: View {
         let want = !(live.isBookmarked ?? false)
         Task {
             do { try await TemplateAPI.setBookmark(template, bookmarked: want) }
+            catch { actionError = error.localizedDescription }
+        }
+    }
+    
+    private func follow() {
+        guard TemplateAPI.viewer != nil else {
+            loginMessage = "Log in to follow creators"
+            showLoginAlert = true
+            return
+        }
+        Task {
+            do { try await follows.set(template.templateAuthor, true) }
             catch { actionError = error.localizedDescription }
         }
     }
@@ -318,10 +359,12 @@ struct TemplatePreviewItemView: View {
                     }
                     
                     // Username
-                    Text("@" + template.templateAuthor)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.white)
-                        .shadow(radius: 1)
+                    Button(action: onOpenCreator) {
+                        Text(verbatim: "@" + template.templateAuthor)
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundColor(.white)
+                            .shadow(radius: 1)
+                    }
                     
                     // Info Row (Clips & Duration)
                     HStack(spacing: 15) {
@@ -353,6 +396,29 @@ struct TemplatePreviewItemView: View {
                 // Right Zone (Actions) - Width 75dp approx
                 VStack(spacing: 20) {
                     Spacer()
+                    
+                    // Creator: the picture opens their page, the plus follows them (it goes once I do)
+                    Button(action: onOpenCreator) {
+                        CreatorAvatar(username: template.templateAuthor, size: 46)
+                            .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                            .shadow(radius: 2)
+                    }
+                    .accessibilityLabel(Text(Lf("Open the page of %@", template.templateAuthor)))
+                    .overlay(alignment: .bottom) {
+                        if follows.canFollow(template.templateAuthor), follows.isFollowing(template.templateAuthor) == false {
+                            Button(action: follow) {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .frame(width: 22, height: 22)
+                                    .background(Color.mdPrimary, in: Circle())
+                                    .padding(8)                      // a bigger place to tap than the disc
+                                    .contentShape(Rectangle())
+                            }
+                            .offset(y: 19)
+                            .accessibilityLabel(Text(Lf("Follow %@", template.templateAuthor)))
+                        }
+                    }
                     
                     // Heart
                     ActionItem(
@@ -439,10 +505,14 @@ struct TemplatePreviewItemView: View {
         }
         
         .onAppear {
-            if isActive { pageBecameActive() }
+            if isActive && !covered { pageBecameActive() }
         }
         .onChange(of: isActive) { active in
             if active { pageBecameActive() } else { preview.deactivate() }
+        }
+        .onChange(of: covered) { hidden in
+            guard isActive else { return }
+            if hidden { preview.pause() } else { preview.play() }
         }
         .task(id: isActive) {
             // The template's timeline for the strip: from the server's timeline JSON when it has one,

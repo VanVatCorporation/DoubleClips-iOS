@@ -146,6 +146,13 @@ struct AssetsClient {
 
     // MARK: Browse (public)
 
+    /// One person's assets, newest first. A server from before the filter answers with everyone's: check `ownerName`.
+    func list(owner: String, cursor: String?) async throws -> Page {
+        struct R: Decodable { let items: [CommunityAsset]; let nextCursor: String? }
+        let r = try await send(R.self, "GET", "/public/assets", query: ["owner": owner, "sort": "new", "cursor": cursor, "limit": "24"], auth: false)
+        return Page(items: r.items, next: r.nextCursor)
+    }
+
     func list(kind: AssetKind?, query: String, sort: String, cursor: String?) async throws -> Page {
         struct R: Decodable { let items: [CommunityAsset]; let nextCursor: String? }
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)

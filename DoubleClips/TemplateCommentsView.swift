@@ -23,6 +23,7 @@ struct TemplateCommentsView: View {
     @State private var errorText: String?
     @State private var deleteTarget: TemplateCommentItem?
     @State private var hidePerson: String?
+    @State private var creator: CreatorRoute?       // a commenter was tapped: their page
     @State private var hidePersonFrom: String?      // the comment "Hide this person" was chosen on
     @State private var reported: ReportedPost?
     @State private var reportNote: String?
@@ -76,6 +77,7 @@ struct TemplateCommentsView: View {
                 Divider()
                 inputBar
             }
+            .navigationDestination(item: $creator) { CreatorView(username: $0.username) }
             .navigationTitle(Text("Comments"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -139,10 +141,20 @@ struct TemplateCommentsView: View {
     private func commentRow(_ row: Row) -> some View {
         let c = row.comment
         let mine = TemplateAPI.viewer?.lowercased() == c.username.lowercased()
+        let isAuthor = !template.templateAuthor.isEmpty && c.username.lowercased() == template.templateAuthor.lowercased()
         return HStack(alignment: .top, spacing: 10) {
+            Button { creator = CreatorRoute(c.username) } label: { CreatorAvatar(username: c.username, size: row.isReply ? 26 : 34) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(Lf("Open the page of %@", c.username)))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Text("@" + c.username).font(.system(size: 13, weight: .bold))
+                    Button { creator = CreatorRoute(c.username) } label: { Text(verbatim: "@" + c.username).font(.system(size: 13, weight: .bold)).lineLimit(1) }
+                        .buttonStyle(.plain)
+                    if isAuthor {
+                        Text("Author").font(.system(size: 10, weight: .semibold)).foregroundColor(.mdPrimary)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.mdPrimary.opacity(0.15), in: Capsule())
+                    }
                     if let date = c.createdAt {
                         Text(relative(date)).font(.system(size: 12)).foregroundColor(.secondary)
                     }

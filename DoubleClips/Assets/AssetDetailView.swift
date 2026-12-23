@@ -44,6 +44,7 @@ struct AssetDetailView: View {
     @State private var heartCount = 0
     @State private var bookmarkCount = 0
     @State private var showComments = false
+    @State private var creator: CreatorRoute?       // the poster was tapped: their page
 
     var body: some View {
         // A folder asset keeps its preview PINNED above (phone) or beside (iPad) the file list, so a file can be tried without swiping
@@ -87,6 +88,7 @@ struct AssetDetailView: View {
                 } label: { Image(systemName: "ellipsis.circle") }
             }
         }
+        .navigationDestination(item: $creator) { CreatorView(username: $0.username) }
         .onDisappear { download.task?.cancel() }
         .task {
             // A folder asset shows what it holds before anything is downloaded.
@@ -173,7 +175,16 @@ struct AssetDetailView: View {
             .font(.system(size: 12)).foregroundColor(.secondary)
 
             if let owner = asset.ownerName {
-                Label(owner, systemImage: "person.circle").font(.system(size: 14, weight: .medium))
+                Button { creator = CreatorRoute(owner) } label: {
+                    HStack(spacing: 8) {
+                        CreatorAvatar(username: owner, size: 28)
+                        Text(verbatim: "@" + owner).font(.system(size: 14, weight: .medium))
+                        Image(systemName: "chevron.right").font(.system(size: 11)).foregroundColor(.secondary)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
             if !asset.tags.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -205,7 +216,8 @@ struct AssetDetailView: View {
     // MARK: hearts, bookmarks, comments
 
     private var commentsTarget: TemplateData? {
-        try? JSONDecoder().decode(TemplateData.self, from: Data("{\"templateId\":\"asset-\(asset.id)\"}".utf8))
+        guard let json = try? JSONEncoder().encode(["templateId": "asset-" + asset.id, "templateAuthor": asset.ownerName ?? ""]) else { return nil }
+        return try? JSONDecoder().decode(TemplateData.self, from: json)
     }
 
     private var socialRow: some View {

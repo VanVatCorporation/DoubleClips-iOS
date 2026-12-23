@@ -50,7 +50,9 @@ final class AppNotifications: NSObject, ObservableObject, UNUserNotificationCent
     }
 
     /// Asks HomeView to open this project in the editor (a filled template that became a project).
-    func requestOpenProject(_ path: String) { pendingProjectPath = path }
+    func requestOpenProject(_ path: String) { pendingProjectPath = path; projectOpened.send() }
+    /// A project is about to open: a page that lies over the app (a linked template) makes room.
+    let projectOpened = PassthroughSubject<Void, Never>()
 
     func takePendingProject() -> String? {
         defer { pendingProjectPath = nil }

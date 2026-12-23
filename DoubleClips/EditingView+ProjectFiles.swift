@@ -752,7 +752,10 @@ extension EditingView {
                     return
                 }
                 for track in timeline.tracks {
-                    for clip in track.clips where usesFile(clip, item.name) { clip.clipName = newName }
+                    for clip in track.clips where usesFile(clip, item.name) {
+                        clip.clipName = newName
+                        if clip.reversedCopy == item.name + ".reversed.mp4" { clip.reversedCopy = newName + ".reversed.mp4" }
+                    }
                 }
                 commandManager.clearHistory()
                 model.reload()
@@ -968,7 +971,10 @@ extension EditingView {
                 let newName = try ProjectLibrary.move(item.name, toFolder: folder, projectPath: projectPath)
                 guard newName != item.name else { return }
                 for track in timeline.tracks {
-                    for clip in track.clips where usesFile(clip, item.name) { clip.clipName = newName }
+                    for clip in track.clips where usesFile(clip, item.name) {
+                        clip.clipName = newName
+                        if clip.reversedCopy == item.name + ".reversed.mp4" { clip.reversedCopy = newName + ".reversed.mp4" }
+                    }
                 }
                 commandManager.clearHistory()
                 model.reload()

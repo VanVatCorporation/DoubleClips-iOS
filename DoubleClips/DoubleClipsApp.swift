@@ -38,7 +38,8 @@ struct DoubleClipsApp: App {
                 .preferredColorScheme(colorScheme)
                 .environment(\.locale, AppLanguage.locale(for: appLanguage))
                 // "Open in DoubleClips" from Files / Mail / AirDrop: see IncomingFiles.swift
-                .onOpenURL { url in IncomingFileCenter.shared.receive(url) }
+                // and "Open in OpenEditz" on the web: see TemplateLinks.swift
+                .onOpenURL { url in if !TemplateLinks.shared.receive(url) { IncomingFileCenter.shared.receive(url) } }
                 .onAppear {
                     guard AdsConsentPopup.isAvailable, adsPopup else { return }
                     // Delay slightly so the UI is ready

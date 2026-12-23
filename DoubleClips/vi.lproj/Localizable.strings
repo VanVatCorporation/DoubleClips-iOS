@@ -1426,3 +1426,28 @@
 "The brush paints on one clip: select a single clip to use it." = "Cọ chỉ tô trên một clip: hãy chọn một clip để dùng.";
 "Select at least one text clip to change its style" = "Hãy chọn ít nhất một clip văn bản để đổi kiểu";
 "Text style" = "Kiểu chữ";
+
+/* Creators: their page, following */
+"Following" = "Đang theo dõi";
+"Followers" = "Người theo dõi";
+"Follow" = "Theo dõi";
+"Edit page" = "Sửa trang";
+"See more" = "Xem thêm";
+"No templates yet" = "Chưa có mẫu nào";
+"You hid this person. Settings > Hidden content shows their posts again." = "Bạn đã ẩn người này. Vào Cài đặt > Nội dung đã ẩn để hiện lại bài đăng của họ.";
+"No followers yet" = "Chưa có người theo dõi";
+"Not following anyone yet" = "Chưa theo dõi ai";
+"Log in to follow creators" = "Đăng nhập để theo dõi nhà sáng tạo";
+"Open this link?" = "Mở liên kết này?";
+"Bio" = "Giới thiệu";
+"Links, one per line" = "Liên kết, mỗi dòng một liên kết";
+"Everyone can see this. Your picture comes from your Van Vat account." = "Mọi người đều xem được. Ảnh lấy từ tài khoản Van Vat của bạn.";
+"At most %d links" = "Tối đa %d liên kết";
+"Open the page of %@" = "Mở trang của %@";
+"Follow %@" = "Theo dõi %@";
+"See my page" = "Xem trang của tôi";
+"Try again" = "Thử lại";
+"A file name can't contain / \\ : * ? \" < > |" = "Tên tệp không được có các ký tự / \\ : * ? \" < > |";
+"A file name can't start with a dot." = "Tên tệp không được bắt đầu bằng dấu chấm.";
+"The name is too long." = "Tên quá dài.";
+"Couldn't open the template" = "Không mở được mẫu";

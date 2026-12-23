@@ -15,6 +15,7 @@ struct ProfileView: View {
     @State private var templateCollection: TemplateFeedSource?
     /// The account's Liked / Saved assets, shown full screen.
     @State private var assetCollection: AssetsMode?
+    @State private var myPage: CreatorRoute?
     
     var isLoggedIn: Bool {
         authRepo.currentUser != nil
@@ -96,7 +97,12 @@ struct ProfileView: View {
                             Text(userDisplayName)
                                 .font(.system(size: 24, weight: .bold))
                                 .foregroundColor(.primary)
+                            // My own creator page: how others see me, and where I write my name, bio and links
+                            Text("See my page").font(.system(size: 14)).foregroundColor(.mdPrimary)
                         }
+                        .contentShape(Rectangle())
+                        .onTapGesture { myPage = CreatorRoute(authRepo.currentUser?.username) }
+                        .accessibilityAddTraits(.isButton)
                         .padding(.top, 40)
                     } else {
                         // Logged Out: Sign In Prompt
@@ -248,6 +254,12 @@ struct ProfileView: View {
             }
             .fullScreenCover(item: $assetCollection) { mode in
                 AssetsView(onClose: { assetCollection = nil }, initialMode: mode)
+            }
+            .fullScreenCover(item: $myPage) { route in
+                NavigationStack {
+                    CreatorView(username: route.username)
+                        .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Done") { myPage = nil } } }
+                }
             }
             .fullScreenCover(isPresented: $showStatistics) {
                 StatisticsView()

@@ -7,6 +7,8 @@ struct TemplateElementView: View {
     var onOpen: (() -> Void)? = nil
     /// "Hide this template" (leaves the Templates tab and the search; Settings > Hidden content shows it again). nil = not offered.
     var onHide: (() -> Void)? = nil
+    /// The author was tapped: their page. nil (on that page itself) = the same as tapping the card.
+    var onAuthor: (() -> Void)? = nil
     
     var body: some View {
         VStack(spacing: 0) {
@@ -60,22 +62,16 @@ struct TemplateElementView: View {
                 
                 HStack(spacing: Dimens.spacingSm) {
                     // Avatar
-                    AsyncImage(url: URL(string: "https://account.vanvatcorp.com/api/avatar/9da1e7af-25f8-5543-8a56-5c69f8143e0f")) { phase in
-                         if let image = phase.image {
-                             image.resizable().aspectRatio(contentMode: .fill)
-                         } else {
-                             Color.mdSecondaryContainer
-                         }
-                    }
-                    .frame(width: 20, height: 20) // Match Android 20dp
-                    .clipShape(Circle())
-                    .overlay(Circle().stroke(Color.mdOutline, lineWidth: 0.5))
+                    CreatorAvatar(username: template.templateAuthor, size: 20) // Match Android 20dp
+                        .overlay(Circle().stroke(Color.mdOutline, lineWidth: 0.5))
                     
                     Text("@" + template.templateAuthor)
                         .font(.mdBodySmall)
                         .foregroundColor(.mdOnSurfaceVariant)
                         .lineLimit(1)
                 }
+                .contentShape(Rectangle())
+                .onTapGesture { if let onAuthor { onAuthor() } else { onOpen?() } }
             }
             .padding(.horizontal, Dimens.spacingXs) // Match Android margin=5dp
             .padding(.bottom, Dimens.spacingXs)
