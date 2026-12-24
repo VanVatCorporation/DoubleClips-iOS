@@ -1495,6 +1495,14 @@
 "Perspective" = "Phối cảnh";
 "Pivot" = "Tâm xoay";
 "Handles on the preview" = "Tay nắm trên khung xem trước";
+"Top left X" = "Góc trên trái X";
+"Top left Y" = "Góc trên trái Y";
+"Top right X" = "Góc trên phải X";
+"Top right Y" = "Góc trên phải Y";
+"Bottom right X" = "Góc dưới phải X";
+"Bottom right Y" = "Góc dưới phải Y";
+"Bottom left X" = "Góc dưới trái X";
+"Bottom left Y" = "Góc dưới trái Y";
 "The handles on the preview move, scale and turn the clip" = "Tay nắm trên khung xem trước dùng để di chuyển, phóng to và xoay clip";
 "Drag the corners or edges on the preview to pull the picture into a perspective" = "Kéo góc hoặc cạnh trên khung xem trước để tạo phối cảnh cho hình";
 "Drag the cross on the preview: scaling and rotation happen around it" = "Kéo dấu chữ thập trên khung xem trước: hình phóng to và xoay quanh điểm đó";

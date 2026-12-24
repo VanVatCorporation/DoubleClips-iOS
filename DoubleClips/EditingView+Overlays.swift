@@ -131,6 +131,7 @@ extension EditingView {
                 .scrollDismissesKeyboard(.interactively)
             }
             .frame(height: 300) // matches editingZone height
+            .environment(\.colorScheme, .dark)     // the panel is always dark: light labels and slider tracks, also in light mode
             .onChange(of: type) { keptID = nil }
             .onChange(of: shown?.id, initial: true) { keptID = shown?.id }
             .transition(.move(edge: .bottom))

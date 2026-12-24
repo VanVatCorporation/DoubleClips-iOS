@@ -34,9 +34,25 @@ enum CanvasGizmo {
         return hypot(b.x - a.x, b.y - a.y) >= Constants.CANVAS_EDGE_MIN_SCREEN_LENGTH
     }
     
+    /// The pivot's cross, as a handle id.
+    static let pivot = 101
+    
+    /// How near the pivot a finger takes it: less in a small box, so that there is room to move the clip, and less on top of a corner or
+    /// edge handle.
+    static func pivotReach(_ q: [CGPoint], _ at: CGPoint) -> CGFloat {
+        let sides = (0..<4).map { hypot(q[($0 + 1) % 4].x - q[$0].x, q[($0 + 1) % 4].y - q[$0].y) }
+        let reach = min(16, (sides.min() ?? 0) * 0.15)
+        let onHandle = (0..<8).contains { h in
+            let p = handlePoint(q, h)
+            return hypot(p.x - at.x, p.y - at.y) < 16
+        }
+        return onHandle ? reach / 2 : reach
+    }
+    
     /// The handle under `point` (same space as `screenQuad`: screen points), or nil. Corners win over edges.
-    static func hit(screenQuad q: [CGPoint], at point: CGPoint) -> Int? {
+    static func hit(screenQuad q: [CGPoint], at point: CGPoint, pivot at: CGPoint? = nil) -> Int? {
         guard q.count == 4 else { return nil }
+        if let at, hypot(point.x - at.x, point.y - at.y) <= pivotReach(q, at) { return pivot }
         let radius = Constants.CANVAS_HANDLE_HIT_POINTS
         var best: (id: Int, distance: CGFloat)?
         for h in 0..<4 {

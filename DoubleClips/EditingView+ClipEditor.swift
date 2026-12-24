@@ -81,9 +81,15 @@ extension EditingView {
                     .frame(width: 80, alignment: .leading)
                 
                 Slider(
-                    value: Binding(get: { Double(value) }, set: { value = Float($0) }),
+                    value: Binding(get: { Double(value) }, set: {
+                        // An edit begins with its first change: after a drag iOS 26 reports one more "began", with the same value and
+                        // without an end, and the state kept for undo then would be put back by a much later edit.
+                        guard editing || abs(Float($0) - value) > (range.upperBound - range.lowerBound) * 1e-5 else { return }
+                        if !editing { editing = true; onEditingBegan() }
+                        value = Float($0)
+                    }),
                     in: Double(range.lowerBound)...Double(range.upperBound),
-                    onEditingChanged: { now in editing = now; now ? onEditingBegan() : onEditingEnded() }
+                    onEditingChanged: { now in if !now, editing { editing = false; onEditingEnded() } }
                 )
                 .accentColor(Color.mdPrimary)
                 
@@ -210,12 +216,21 @@ extension EditingView {
                     Picker("", selection: Binding(get: { gizmo.mode(for: clip.id) }, set: { gizmo.set($0, for: clip.id) })) {
                         Text(L("Box")).tag(GizmoModeState.Mode.box)
                         Text(L("Perspective")).tag(GizmoModeState.Mode.perspective)
-                        Text(L("Pivot")).tag(GizmoModeState.Mode.pivot)
                     }
                     .pickerStyle(.segmented)
+                    Text(L("Drag the cross on the preview: scaling and rotation happen around it"))
+                        .font(.system(size: 11)).foregroundColor(.white.opacity(0.5)).frame(maxWidth: .infinity, alignment: .leading)
                     KeyedSectionTitle(text: "Perspective", mode: sectionKeyMode(EditingView.VideoProperties.ValueType.perspective), enabled: playheadInsideClip) {
                         toggleSectionKeys(EditingView.VideoProperties.ValueType.perspective, name: "Perspective")
                     }
+                    prop("Top left X", \.valuePerspX0, -1...1, reset: 0)
+                    prop("Top left Y", \.valuePerspY0, -1...1, reset: 0)
+                    prop("Top right X", \.valuePerspX1, -1...1, reset: 0)
+                    prop("Top right Y", \.valuePerspY1, -1...1, reset: 0)
+                    prop("Bottom right X", \.valuePerspX2, -1...1, reset: 0)
+                    prop("Bottom right Y", \.valuePerspY2, -1...1, reset: 0)
+                    prop("Bottom left X", \.valuePerspX3, -1...1, reset: 0)
+                    prop("Bottom left Y", \.valuePerspY3, -1...1, reset: 0)
                     Button { resetPerspective() } label: {
                         Text(L("Reset perspective")).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -357,6 +372,15 @@ extension EditingView {
                 writeSingle(other, otherKp, followed)
                 return
             }
+            // A corner stops where the picture couldn't be drawn any more.
+            let corners = EditingView.VideoProperties.ValueType.perspective
+            if let i = corners.firstIndex(of: type) {
+                let from = corners.map { CGFloat(valueNow($0, keys: clip.keyframes)) }
+                var to = from
+                to[i] = CGFloat(newValue)
+                writeSingle(type, kp, Float(Perspective.limit(from: from, to: to)[i]))
+                return
+            }
             writeSingle(type, kp, newValue)
         }
         
@@ -440,6 +464,14 @@ extension EditingView {
             case .scaleY: return .scaleX
             case .pivotX: return .pivotY
             case .pivotY: return .pivotX
+            case .perspX0: return .perspY0
+            case .perspY0: return .perspX0
+            case .perspX1: return .perspY1
+            case .perspY1: return .perspX1
+            case .perspX2: return .perspY2
+            case .perspY2: return .perspX2
+            case .perspX3: return .perspY3
+            case .perspY3: return .perspX3
             default: return nil
             }
         }

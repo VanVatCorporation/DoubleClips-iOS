@@ -37,8 +37,9 @@ extension EditingView {
         
         // Handle resizing + snapping (EditingView+PreviewHandles.swift)
         private var handle: Int?
-        /// What the grabbed handle does: resize the box, pull the corners, or move the pivot (GizmoModeState).
+        /// What the grabbed handle does: resize the box or pull the corners (GizmoModeState); the pivot is a handle of its own.
         private var kind = GizmoModeState.Mode.box
+        private var movesPivot: Bool { handle == CanvasGizmo.pivot }
         private var flatQuad: [CGPoint] = []
         private var startQuad: [CGPoint] = []
         private var canvas: CGSize = .zero
@@ -89,7 +90,7 @@ extension EditingView {
             startQuad = clip.quad(for: basis, canvas: canvas, stretchToFull: stretchToFull) ?? []
             flatQuad = clip.quad(for: basis, canvas: canvas, stretchToFull: stretchToFull, flat: true) ?? []
             if startQuad.count != 4 || flatQuad.count != 4 { self.handle = nil; self.kind = .box }
-            livePivot = kind == .pivot ? basis : nil
+            livePivot = movesPivot ? basis : nil
         }
         
         func pan(_ t: CGSize) { translation = t; recompute() }
@@ -98,7 +99,7 @@ extension EditingView {
         
         private func recompute() {
             guard let clip = target else { return }
-            if kind == .pivot { movePivot(); return }
+            if movesPivot { movePivot(); return }
             var p = basis
             if let h = handle {
                 if kind == .perspective {
@@ -150,7 +151,7 @@ extension EditingView {
             
             if kind == .perspective, let h = handle {
                 let c = p.perspective, i = h < 4 ? h : h - CanvasGizmo.top
-                infoText = L("Perspective") + String(format: ": %+.1f%% | %+.1f%%", c[i * 2] * 100, c[i * 2 + 1] * 100)
+                infoText = L("Perspective") + String(format: " X: %.2f | Y: %.2f", c[i * 2], c[i * 2 + 1])
             } else {
             infoText = String(format: "Pos X: %.0f | Pos Y: %.0f\nScale X: %.2f | Scale Y: %.2f | Rot: %.1f",
                               p.valuePosX, p.valuePosY, p.valueScaleX, p.valueScaleY, p.valueRot)
@@ -317,7 +318,7 @@ extension EditingView {
                 kind = .box; livePivot = nil
                 tick += 1
             }
-            if kind == .pivot { finishPivot(clip, commandManager: commandManager, onChanged: onChanged); return }
+            if movesPivot { finishPivot(clip, commandManager: commandManager, onChanged: onChanged); return }
             guard let state = LiveOverrides.shared.state(for: clip.id) else { return }
             
             let beforeProps = startProps, beforeKeys = startKeys
@@ -398,7 +399,8 @@ extension EditingView {
             @objc func handlePan(_ g: UIPanGestureRecognizer) {
                 // A pan is recognised only after the finger has moved a few points: hit-test (clip /
                 // handle) where it first touched, which is the current spot minus the translation so far.
-                track(g, twoFinger: false, start: {
+                // Two fingers mean a pinch or a twist, whichever recognizer reports first: their middle must not grab a handle or the pivot.
+                track(g, twoFinger: g.numberOfTouches > 1, start: {
                     let l = g.location(in: g.view), t = g.translation(in: g.view)
                     return CGPoint(x: l.x - t.x, y: l.y - t.y)
                 }) {
@@ -492,14 +494,8 @@ extension EditingView {
                                                                live: LiveOverrides.shared.state(for: selected.id)) {
                                 let screen = quad.map { CGPoint(x: origin.x + $0.x * fit, y: origin.y + $0.y * fit) }
                                 let kind = gizmo.mode(for: selected.id)
-                                let grabbed: Int?
-                                if kind == .pivot {
-                                    let at = pivotPoint(selected, canvas: canvas, fit: fit, origin: origin)
-                                    grabbed = at.map { hypot(point.x - $0.x, point.y - $0.y) <= Constants.CANVAS_HANDLE_HIT_POINTS * 1.3 } == true ? 0 : nil
-                                } else {
-                                    grabbed = CanvasGizmo.hit(screenQuad: screen, at: point)
-                                }
-                                if let h = grabbed {
+                                let pivot = pivotPoint(selected, canvas: canvas, fit: fit, origin: origin)
+                                if let h = CanvasGizmo.hit(screenQuad: screen, at: point, pivot: pivot) {
                                     session.begin(clip: selected, playhead: playhead, fit: fit, frameRate: settings.frameRate,
                                                   canvas: canvas, stretchToFull: settings.isStretchToFull,
                                                   otherQuads: otherQuads(excluding: selected.id, canvas: canvas), handle: h, kind: kind, timeline: timeline)
@@ -730,16 +726,7 @@ extension EditingView {
                     }
                     .stroke(color, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
                     
-                    if kind == .pivot, let at = pivotPoint(clip, canvas: canvas, fit: fit, origin: origin) {
-                        Circle().fill(Color.black.opacity(0.35)).overlay(Circle().stroke(accent, lineWidth: 2)).frame(width: 18, height: 18).position(at)
-                        Path { path in
-                            path.move(to: CGPoint(x: at.x - 15, y: at.y)); path.addLine(to: CGPoint(x: at.x + 15, y: at.y))
-                            path.move(to: CGPoint(x: at.x, y: at.y - 15)); path.addLine(to: CGPoint(x: at.x, y: at.y + 15))
-                        }
-                        .stroke(accent, lineWidth: 2)
-                    }
                     // Edge handles (a short bar along the edge) where the edge is long enough on screen.
-                    if kind != .pivot {
                     ForEach(0..<4, id: \.self) { i in
                         if CanvasGizmo.edgeIsLongEnough(pts, edge: i) {
                             let a = pts[i], b = pts[(i + 1) % 4]
@@ -755,6 +742,13 @@ extension EditingView {
                             .overlay(Circle().stroke(Color.black.opacity(0.4), lineWidth: 0.5))
                             .position(pts[i])
                     }
+                    if let at = pivotPoint(clip, canvas: canvas, fit: fit, origin: origin) {
+                        Circle().fill(Color.black.opacity(0.35)).overlay(Circle().stroke(accent, lineWidth: 2)).frame(width: 18, height: 18).position(at)
+                        Path { path in
+                            path.move(to: CGPoint(x: at.x - 15, y: at.y)); path.addLine(to: CGPoint(x: at.x + 15, y: at.y))
+                            path.move(to: CGPoint(x: at.x, y: at.y - 15)); path.addLine(to: CGPoint(x: at.x, y: at.y + 15))
+                        }
+                        .stroke(accent, lineWidth: 2)
                     }
                 }
             }

@@ -608,10 +608,15 @@ extension EditingView {
         var body: some View {
             HStack(spacing: 8) {
                 Text(title).font(.system(size: 12)).foregroundColor(.white.opacity(0.6)).frame(width: 64, alignment: .leading)
-                Slider(value: Binding(get: { shown }, set: { shown = $0.rounded(); changed = true }), in: range) { editing in
-                    if editing { started = value; changed = false }
-                    else if let old = started {
+                Slider(value: Binding(get: { shown }, set: {
+                    // not at "editing began": iOS 26 reports one more of those after a drag, with the same value
+                    guard started != nil || $0.rounded() != shown else { return }
+                    if started == nil { started = value }
+                    shown = $0.rounded(); changed = true
+                }), in: range) { editing in
+                    if !editing, let old = started {
                         started = nil
+                        defer { changed = false }
                         if mixed && changed || abs(shown - old) >= 0.5 { onCommit(shown) }
                     }
                 }

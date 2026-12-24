@@ -231,6 +231,7 @@ extension EditingView {
                 .background(Color(hex: "#111111"))
             }
             .frame(height: Constants.TRANSITION_PANEL_HEIGHT)
+            .environment(\.colorScheme, .dark)     // the panel is always dark: light labels and slider tracks, also in light mode
             .transition(.move(edge: .bottom))
             .onAppear(perform: ensureTransition)
         }
