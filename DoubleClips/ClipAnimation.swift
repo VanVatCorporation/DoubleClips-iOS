@@ -47,6 +47,25 @@ final class ClipAnimation {
         case revealSoftness, revealCount
         case panX, panY, panScale, panTurn, spinBlur, bulge
         case ripple, sliceStagger, revealStar, revealHeart, revealDots
+        case rim, revealHex, revealSpokes, tileFlip, glowHue, glowSaturation, rays
+        case raysCount, raysTurn, ring, ringSize, ringWidth, sparks, sparksCount
+        case sparksTime, scan, scanCount, duo, duoHue, duoHue2
+        case art, artX, artY, artScale, artTurn
+        // Second half of the shape stage (ShapeFx.moreFx): shards, a wall of copies, a turning box, a page curl, copies inside copies, turning
+        // rings, stacks, printed frames, a backdrop, torn / brush / stair / panel reveals, a colour window, lightning, smoke, fire, confetti.
+        // *.angle and *.turn are degrees, colours are hues, fx.time and fx.seed move the smoke, fire and confetti / pick the lightning.
+        case shatter, shatterCount, shatterTurn, grid, gridGap, gridSlide, smear, boxTurnX
+        case boxTurnY, boxShade, smearAngle, curl, curlAngle, curlSize, tunnel, tunnelTurn
+        case nest, nestCount, stack, stackCount, stackX, stackY, stackScale, stackTurn
+        case frame, round, frameFoot, frameHue, frameSaturation, frameLight, backdrop, backdropMono
+        case backdropBlur, backdropDim, fxTime, revealTorn, revealBrush, revealStairs, revealPanels, focus
+        case focusX, focusY, focusSize, focusShape, focusLine, bolt, boltAngle, flame
+        case smoke, confetti, confettiCount, panelsHue, panelsHue2, panelsWidth, focusSoft, fxSeed, boxTurnZ, boxScale
+        // shatter.fade takes the shards away one by one, shatter.toss throws them about; swarm fills the frame with drifting copies
+        // of the picture (one turn of fx.time = one seamless round, upwards).
+        case shatterFade, swarm, swarmScale, swarmGap, shatterToss
+        /// Which side shatter.count shards fit along: 0 the long one, 1 the short one (a line of text: bits as big as its letters).
+        case shatterSide
         
         /// The shape channels: (json name, neutral, min, max, says HOW a shape looks rather than how much).
         private static let shapeTable: [Channel: (json: String, neutral: Double, min: Double, max: Double, modifier: Bool)] = [
@@ -106,6 +125,96 @@ final class ClipAnimation {
             .revealStar: ("reveal.star", 1, 0, 1, false),
             .revealHeart: ("reveal.heart", 1, 0, 1, false),
             .revealDots: ("reveal.dots", 1, 0, 1, false),
+            .rim: ("rim", 0, 0, 3, false),
+            .revealHex: ("reveal.hex", 1, 0, 1, false),
+            .revealSpokes: ("reveal.spokes", 1, 0, 1, false),
+            .tileFlip: ("tile.flip", 0, 0, 1, false),
+            .glowHue: ("glow.hue", 40, 0, 360, true),
+            .glowSaturation: ("glow.saturation", 0.8, 0, 1, true),
+            .rays: ("rays", 0, 0, 3, false),
+            .raysCount: ("rays.count", 12, 2, 60, true),
+            .raysTurn: ("rays.turn", 0, -720, 720, true),
+            .ring: ("ring", 0, 0, 3, false),
+            .ringSize: ("ring.size", 0.5, 0, 2, true),
+            .ringWidth: ("ring.width", 0.06, 0.005, 1, true),
+            .sparks: ("sparks", 0, 0, 3, false),
+            .sparksCount: ("sparks.count", 14, 2, 60, true),
+            .sparksTime: ("sparks.time", 0, -20, 20, true),
+            .scan: ("scan", 0, 0, 1, false),
+            .scanCount: ("scan.count", 90, 4, 400, true),
+            .duo: ("duo", 0, 0, 1, false),
+            .duoHue: ("duo.hue", 230, 0, 360, true),
+            .duoHue2: ("duo.hue2", 35, 0, 360, true),
+            // The file's "artwork" over the picture: opacity, place (fractions of the picture, + = right / down), size, degrees.
+            .art: ("art", 0, 0, 1, false),
+            .artX: ("art.x", 0, -3, 3, true),
+            .artY: ("art.y", 0, -3, 3, true),
+            .artScale: ("art.scale", 1, 0.01, 10, true),
+            .artTurn: ("art.turn", 0, -1440, 1440, true),
+            .shatter: ("shatter", 0, 0, 2, false),
+            .shatterCount: ("shatter.count", 7, 2, 30, true),
+            .shatterTurn: ("shatter.turn", 120, -720, 720, true),
+            .grid: ("grid", 1, 0.2, 12, false),
+            .gridGap: ("grid.gap", 0.06, 0, 1, true),
+            .gridSlide: ("grid.slide", 0, -8, 8, false),
+            .smear: ("smear", 0, 0, 1, false),
+            .boxTurnX: ("box.turnX", 0, -1440, 1440, false),
+            .boxTurnY: ("box.turnY", 0, -1440, 1440, false),
+            .boxShade: ("box.shade", 0.55, 0, 1, true),
+            .smearAngle: ("smear.angle", 0, -360, 360, true),
+            .curl: ("curl", 0, 0, 1, false),
+            .curlAngle: ("curl.angle", -35, -360, 360, true),
+            .curlSize: ("curl.size", 0.14, 0.01, 1, true),
+            .tunnel: ("tunnel", 0, 0, 1, false),
+            .tunnelTurn: ("tunnel.turn", 0, -360, 360, true),
+            .nest: ("nest", 0, -1440, 1440, false),
+            .nestCount: ("nest.count", 5, 1, 8, true),
+            .stack: ("stack", 0, 0, 4, false),
+            .stackCount: ("stack.count", 4, 1, 8, true),
+            .stackX: ("stack.x", 0.12, -2, 2, true),
+            .stackY: ("stack.y", 0, -2, 2, true),
+            .stackScale: ("stack.scale", 0.9, 0.2, 2, true),
+            .stackTurn: ("stack.turn", 0, -180, 180, true),
+            .frame: ("frame", 0, 0, 0.5, false),
+            .round: ("round", 0, 0, 1, false),
+            .frameFoot: ("frame.foot", 0, 0, 0.8, true),
+            .frameHue: ("frame.hue", 0, 0, 360, true),
+            .frameSaturation: ("frame.saturation", 0, 0, 1, true),
+            .frameLight: ("frame.light", 0.96, 0, 1, true),
+            .backdrop: ("backdrop", 0, 0, 1, false),
+            .backdropMono: ("backdrop.mono", 0, 0, 1, true),
+            .backdropBlur: ("backdrop.blur", 0.03, 0, 0.2, true),
+            .backdropDim: ("backdrop.dim", 0.3, 0, 1, true),
+            .fxTime: ("fx.time", 0, -100, 100, true),
+            .revealTorn: ("reveal.torn", 1, 0, 1, false),
+            .revealBrush: ("reveal.brush", 1, 0, 1, false),
+            .revealStairs: ("reveal.stairs", 1, 0, 1, false),
+            .revealPanels: ("reveal.panels", 1, 0, 1, false),
+            .focus: ("focus", 0, 0, 1, false),
+            .focusX: ("focus.x", 0, -2, 2, true),
+            .focusY: ("focus.y", 0, -2, 2, true),
+            .focusSize: ("focus.size", 0.5, 0, 4, true),
+            .focusShape: ("focus.shape", 0, 0, 2, true),
+            .focusLine: ("focus.line", 0, 0, 1, true),
+            .bolt: ("bolt", 0, 0, 3, false),
+            .boltAngle: ("bolt.angle", 0, -360, 360, true),
+            .flame: ("flame", 0, 0, 1, false),
+            .smoke: ("smoke", 0, 0, 1.2, false),
+            .confetti: ("confetti", 0, 0, 1, false),
+            .confettiCount: ("confetti.count", 10, 2, 40, true),
+            .panelsHue: ("panels.hue", 200, 0, 360, true),
+            .panelsHue2: ("panels.hue2", 330, 0, 360, true),
+            .panelsWidth: ("panels.width", 0.35, 0.02, 1, true),
+            .focusSoft: ("focus.soft", 0.01, 0.001, 1, true),
+            .fxSeed: ("fx.seed", 0, 0, 1000, true),
+            .boxTurnZ: ("box.turnZ", 0, -1440, 1440, false),
+            .boxScale: ("box.scale", 1, 0.05, 4, false),
+            .shatterFade: ("shatter.fade", 0, 0, 1, true),
+            .swarm: ("swarm", 0, 0, 1, false),
+            .swarmScale: ("swarm.scale", 1, 0.1, 3, true),
+            .swarmGap: ("swarm.gap", 0.6, 0, 4, true),
+            .shatterToss: ("shatter.toss", 0, 0, 20, true),
+            .shatterSide: ("shatter.side", 0, 0, 1, true),
         ]
         /// Strength leaves these alone: an angle or a count is not an amount.
         var isModifier: Bool { Self.shapeTable[self]?.modifier ?? false }
@@ -114,6 +223,8 @@ final class ClipAnimation {
             guard let row = shapeTable[$0] else { return false }
             return !row.modifier || $0 == .mirrorX || $0 == .mirrorY
         }
+        /// The ones of them that ShapeFx.moreFx draws.
+        static let moreAmounts: [Channel] = shapeAmounts.filter { $0.rawValue > Channel.artTurn.rawValue }
         
         var json: String {
             switch self {
@@ -238,6 +349,18 @@ final class ClipAnimation {
         }
     }
     
+    // MARK: Artwork
+    
+    /// One shape of an animation's "artwork" (1 = half the picture's shorter side, y down, w and h are half sizes, turn clockwise).
+    struct ArtShape {
+        let kind: Int
+        let x, y, w, h, turnDegrees: Double
+        let red, green, blue: Double
+    }
+    static let maxArtShapes = 12
+    /// The index is what the kernel gets; same order as Android and desktop.
+    static let artKinds = ["ellipse", "box", "triangle", "star", "ring", "diamond"]
+    
     // MARK: The animation
     
     let id: String
@@ -249,10 +372,16 @@ final class ClipAnimation {
     let reversed: Bool
     let referenceFrames: Int
     private let curves: [Channel: Curve]
+    let art: [ArtShape]
+    /// A combo ("span": "clip" in the file): it sits in the clip's In slot and plays once over the whole clip, entrance and exit in
+    /// one, so the slot's duration and the Out animation don't count while it is there.
+    let spansClip: Bool
     private let activeChannels: [Channel]
     
     init(id: String, name: String, direction: Direction, defaultDuration: Float,
-         curves: [Channel: Curve], reversed: Bool, referenceFrames: Int) {
+         curves: [Channel: Curve], reversed: Bool, referenceFrames: Int, art: [ArtShape] = [], spansClip: Bool = false) {
+        self.art = art
+        self.spansClip = spansClip
         self.id = id
         self.name = name
         self.direction = direction
@@ -267,8 +396,18 @@ final class ClipAnimation {
     static func mirror(of base: ClipAnimation, id: String, name: String,
                        direction: Direction, defaultDuration: Float) -> ClipAnimation {
         ClipAnimation(id: id, name: name, direction: direction, defaultDuration: defaultDuration,
-                      curves: base.curves, reversed: !base.reversed, referenceFrames: base.referenceFrames)
+                      curves: base.curves, reversed: !base.reversed, referenceFrames: base.referenceFrames, art: base.art)
     }
+    
+    /// The name in the In list, where whole-clip ("combo") animations come after the entrances.
+    var listName: String { spansClip ? "Combo: " + name : name }
+    /// How long the animation in the In slot plays, before `fitDuration`: `slot` seconds, or the whole clip for a combo.
+    static func inSeconds(_ entrance: ClipAnimation?, slot: Float, clip: Float) -> Float {
+        guard let entrance else { return 0 }
+        return entrance.spansClip ? clip : slot
+    }
+    /// The Out animation that plays beside this In: none beside a combo.
+    static func outBeside(_ entrance: ClipAnimation?, _ exit: ClipAnimation?) -> ClipAnimation? { entrance?.spansClip == true ? nil : exit }
     
     /// The channels this animation drives (the rest stay neutral).
     var channels: Set<Channel> { Set(curves.keys) }
@@ -284,7 +423,7 @@ final class ClipAnimation {
         for channel in activeChannels {
             if let curve = curves[channel] { values[channel.rawValue] = Float(curve.at(q)) }
         }
-        return ClipAnimationFrame(values: values, isNeutral: false)
+        return ClipAnimationFrame(values: values, isNeutral: false, art: art)
     }
     
     // MARK: Progress helpers
@@ -330,6 +469,8 @@ final class ClipAnimation {
 struct ClipAnimationFrame {
     fileprivate let values: [Float]
     let isNeutral: Bool
+    /// The animation's artwork for the shape stage.
+    var art: [ClipAnimation.ArtShape] = []
     
     fileprivate static let neutralValues: [Float] = ClipAnimation.Channel.allCases.map { Float($0.neutral) }
     static let neutral = ClipAnimationFrame(values: neutralValues, isNeutral: true)
@@ -432,7 +573,7 @@ extension ClipAnimationFrame {
             }
             out[i] = Float(Swift.min(Swift.max(combined, channel.min), channel.max))
         }
-        return ClipAnimationFrame(values: out, isNeutral: false)
+        return ClipAnimationFrame(values: out, isNeutral: false, art: other.art.isEmpty ? art : other.art)
     }
 }
 
@@ -455,6 +596,6 @@ extension ClipAnimationFrame {
                 out[i] = Swift.min(Swift.max(n + (values[i] - n) * amount, Float(channel.min)), Float(channel.max))
             }
         }
-        return ClipAnimationFrame(values: out, isNeutral: false)
+        return ClipAnimationFrame(values: out, isNeutral: false, art: art)
     }
 }

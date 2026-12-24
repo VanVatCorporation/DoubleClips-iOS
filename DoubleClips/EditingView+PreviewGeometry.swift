@@ -45,8 +45,8 @@ extension EditingView {
     
     enum ClipGeometry {
         
-        /// Corners TL, TR, BR, BL in canvas pixels (y down).
-        static func quad(baseW: CGFloat, baseH: CGFloat, props: VideoProperties, origin: CGPoint = .zero) -> [CGPoint] {
+        /// Corners TL, TR, BR, BL in canvas pixels (y down). `flat` leaves the clip's perspective out.
+        static func quad(baseW: CGFloat, baseH: CGFloat, props: VideoProperties, origin: CGPoint = .zero, flat: Bool = false) -> [CGPoint] {
             let scaledW = baseW * CGFloat(props.valueScaleX)
             let scaledH = baseH * CGFloat(props.valueScaleY)
             let px = CGFloat(props.valuePivotX), py = CGFloat(props.valuePivotY)
@@ -58,15 +58,16 @@ extension EditingView {
                 let x = (u - px) * scaledW, y = (v - py) * scaledH
                 return CGPoint(x: pivot.x + x * c - y * s, y: pivot.y + x * s + y * c)
             }
-            return [map(0, 0), map(1, 0), map(1, 1), map(0, 1)]
+            let box = [map(0, 0), map(1, 0), map(1, 1), map(0, 1)]
+            return flat ? box : Perspective.bend(box, props.perspective)
         }
         
         /// Text is a bitmap (TextRenderer) centred on the canvas + PosX/PosY, then scaled / rotated
         /// about its pivot like any other clip: the same box the compositor draws.
-        static func textQuad(spec: TextSpec, props: VideoProperties, canvas: CGSize) -> [CGPoint] {
+        static func textQuad(spec: TextSpec, props: VideoProperties, canvas: CGSize, flat: Bool = false) -> [CGPoint] {
             let size = TextRenderer.size(spec)
             let origin = CGPoint(x: (canvas.width - size.width) / 2, y: (canvas.height - size.height) / 2)
-            return quad(baseW: size.width, baseH: size.height, props: props, origin: origin)
+            return quad(baseW: size.width, baseH: size.height, props: props, origin: origin, flat: flat)
         }
         
         /// Convex-quad hit test (works for mirrored/negative scales too).
@@ -99,25 +100,25 @@ extension EditingView.Clip {
     
     /// Canvas-space quad at `time`, using the gesture's live state when one exists.
     func previewQuad(at time: Float, canvas: CGSize, stretchToFull: Bool,
-                     live: EditingView.LiveClipState? = nil) -> [CGPoint]? {
+                     live: EditingView.LiveClipState? = nil, flat: Bool = false) -> [CGPoint]? {
         let base = live?.properties ?? videoProperties
         let keys = live?.keyframes ?? keyframes
         let props = keys.resolved(base: base, clipStartTime: startTime, at: time)
-        return quad(for: props, canvas: canvas, stretchToFull: stretchToFull)
+        return quad(for: props, canvas: canvas, stretchToFull: stretchToFull, flat: flat)
     }
     
     /// The quad these exact properties would give the clip (the gizmo uses it to try out a scale).
-    func quad(for props: EditingView.VideoProperties, canvas: CGSize, stretchToFull: Bool) -> [CGPoint]? {
+    func quad(for props: EditingView.VideoProperties, canvas: CGSize, stretchToFull: Bool, flat: Bool = false) -> [CGPoint]? {
         switch type {
         case .video, .image:
             // Same fallbacks as ClipCompositor.place; clips without a stored size use the canvas.
             let baseW = stretchToFull ? canvas.width : (width > 0 ? CGFloat(width) : canvas.width)
             let baseH = stretchToFull ? canvas.height : (height > 0 ? CGFloat(height) : canvas.height)
-            return EditingView.ClipGeometry.quad(baseW: baseW, baseH: baseH, props: props)
+            return EditingView.ClipGeometry.quad(baseW: baseW, baseH: baseH, props: props, flat: flat)
         case .text:
             let spec = EditingView.TextSpec(text: textContent ?? "", fontSize: CGFloat(fontSize ?? 30),
                                             style: textStyle ?? EditingView.TextStyle(), canvasWidth: canvas.width)
-            return EditingView.ClipGeometry.textQuad(spec: spec, props: props, canvas: canvas)
+            return EditingView.ClipGeometry.textQuad(spec: spec, props: props, canvas: canvas, flat: flat)
         default:
             return nil
         }

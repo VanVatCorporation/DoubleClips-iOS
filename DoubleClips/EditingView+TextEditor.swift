@@ -167,6 +167,11 @@ extension EditingView {
                 
                 EditingView.TextAnimationSection(clip: clip, peers: peers, commandManager: commandManager, playhead: playhead, onChanged: onChanged)
                 
+                section("TEMPLATE")
+                templateToggle("Lock for template", \.isLockedForTemplate)
+                templateToggle("Let template users change font and color", \.allowTemplateStyle)
+                    .disabled(clip.isLockedForTemplate)
+                
                 Button {
                     mutate { $0 = TextStyle() }
                     commitNow()
@@ -225,6 +230,19 @@ extension EditingView {
         }
         
         // MARK: Pieces
+        
+        /// What someone who uses this project as a template may change of the text. Set on every selected text, one undo step.
+        private func templateToggle(_ label: String, _ kp: ReferenceWritableKeyPath<EditingView.Clip, Bool>) -> some View {
+            Toggle(LocalizedStringKey(label), isOn: Binding(get: { clip[keyPath: kp] }, set: { on in
+                let before = ([clip] + peers).map { ($0, $0[keyPath: kp]) }
+                commandManager.execute(GenericCommand(description: label,
+                    undo: { for (c, old) in before { c[keyPath: kp] = old }; onChanged() },
+                    redo: { for (c, _) in before { c[keyPath: kp] = on }; onChanged() }))
+            }))
+            .font(.system(size: 13))
+            .foregroundColor(.white)
+            .tint(Color.mdPrimary)
+        }
         
         private func section(_ title: String) -> some View {
             Text(LocalizedStringKey(title)).font(.system(size: 11, weight: .bold)).foregroundColor(Color.mdPrimary)
@@ -374,7 +392,7 @@ extension EditingView {
             let installed = ClipAnimationLoader.listForClips(direction)
             let isNone = current.isEmpty || current == "none"
             let currentName = isNone ? "None"
-                : (ClipAnimationLoader.get(current, direction: direction)?.name ?? "\(current) (not installed)")
+                : (ClipAnimationLoader.get(current, direction: direction)?.listName ?? "\(current) (not installed)")
             
             HStack {
                 Text("\(label) animation").font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
@@ -382,7 +400,7 @@ extension EditingView {
                 Menu {
                     Button("None") { setAnimation(kp, id: "none") }
                     ForEach(installed, id: \.id) { animation in
-                        Button(animation.name) { setAnimation(kp, id: animation.id) }
+                        Button(animation.listName) { setAnimation(kp, id: animation.id) }
                     }
                 } label: {
                     HStack {

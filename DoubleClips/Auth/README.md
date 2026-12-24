@@ -31,8 +31,11 @@ The library follows the same architecture as the Android version:
 ```swift
 AuthRepository.shared.login(email: "user@example.com", password: "password") { result in
     switch result {
-    case .success(let user):
+    case .success(.signedIn(let user)):
         print("Logged in as \(user.username ?? "")")
+    case .success(.needsTwoFactor):
+        // Ask for the code, then AuthRepository.shared.verifyTwoFactor(code:)
+        break
     case .failure(let error):
         print("Login failed: \(error.localizedDescription)")
     }
@@ -77,7 +80,9 @@ struct ContentView: View {
 
 The library connects to: `https://account.vanvatcorp.com`
 
-- `POST /api/login` - Email/password login
+- `POST /api/v2/account/login` - Email/password login; `requires2FA: true` means a code is needed
+- `POST /api/v2/2fa/verify` - Second step: authenticator, emailed or recovery code
+- `POST /api/v2/2fa/request-email-otp` - Email a code for the second step
 - `POST /api/login/google` - Google OAuth login
 - `POST /api/register` - User registration
 - `GET /api/profile` - Get current user profile

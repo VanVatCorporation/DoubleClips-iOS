@@ -16,8 +16,11 @@ extension EditingView.VideoProperties.ValueType {
     /// The audio effects (gain, pan, left, right, pitch): like `strength`, held only by a keyframe that lists them.
     /// The In / Out animation strength: also held only by a keyframe that lists it.
     /// (The crop / zoom / pan channels are explicit-only the same way, so they ride on this flag too.)
-    var isAnimStrength: Bool { self == .animInStrength || self == .animOutStrength || isCrop }
+    var isAnimStrength: Bool { self == .animInStrength || self == .animOutStrength || isCrop || isPerspective }
     var isCrop: Bool { self == .cropZoom || self == .cropPanX || self == .cropPanY }
+    var isPerspective: Bool { Self.perspective.contains(self) }
+    /// The perspective corners: x, y of TL, TR, BR, BL.
+    static let perspective: [Self] = [.perspX0, .perspY0, .perspX1, .perspY1, .perspX2, .perspY2, .perspX3, .perspY3]
     var isAudio: Bool { self == .audioGain || self == .audioPan || self == .audioLeft || self == .audioRight || self == .audioPitch }
 }
 
@@ -37,6 +40,7 @@ extension EditingView.Clip {
         let v = videoProperties
         return v.valueAudioGain != 0 || v.valueAudioPan != 0 || v.valueAudioLeft != 1 || v.valueAudioRight != 1
             || AudioFx.normalizeLinear(self) != 1 || AudioFx.channelsKeyed(self) || audioFadeIn > 0 || audioFadeOut > 0
+            || VoiceFilter.active(voiceFilter, voiceFilterAmount)
     }
 }
 
@@ -77,7 +81,7 @@ enum AudioFx {
         } else if let k = clip.keyframes.keyframes.first(where: { $0.animates(.audioPitch) }) {
             v = k.value.valueAudioPitch
         }
-        return min(max(v, -12), 12)
+        return min(max(v + VoiceFilter.pitch(clip.voiceFilter, clip.voiceFilterAmount), -12), 12)   // with what the voice filter adds
     }
 
     /// The multiplier of the clip's normalize (1 when it is off or measured nothing to change).
@@ -107,9 +111,12 @@ enum AudioFx {
         var times: [Double] = []
         var lefts: [Float] = []
         var rights: [Float] = []
+        var voiceFilter: String?
+        var voiceAmount: Float = 1
 
         init(clip: EditingView.Clip) {
             start = Double(clip.startTime)
+            if VoiceFilter.active(clip.voiceFilter, clip.voiceFilterAmount) { voiceFilter = clip.voiceFilter; voiceAmount = clip.voiceFilterAmount }
             end = Double(clip.startTime + clip.duration)
             let g = AudioFx.gains(clip, at: clip.startTime)
             left = g.left
@@ -141,7 +148,7 @@ enum AudioFx {
             }
         }
 
-        var isTrivial: Bool { times.isEmpty && left == 1 && right == 1 && fadeIn <= 0 && fadeOut <= 0 }
+        var isTrivial: Bool { voiceFilter == nil && times.isEmpty && left == 1 && right == 1 && fadeIn <= 0 && fadeOut <= 0 }
 
         /// The channel multipliers at timeline time `t`: the sampled curve (straight between samples) when keyed, else the plain pair.
         func gains(at t: Double) -> (left: Float, right: Float) {
@@ -178,7 +185,50 @@ enum AudioFx {
         /// level meter scales what it measures by it.
         var volumeAt: ((Double) -> Float)?
 
+        /// The clips' running voice filters (by segment), made when the tap learns its rate, and room to run them in.
+        private var voices: [VoiceFilter.Chain?] = []
+        private var scratch: UnsafeMutablePointer<Float>?
+        private var scratchFrames = 0
+
         init(segments: [Segment]) { self.segments = segments.sorted { $0.start < $1.start } }
+
+        deinit { scratch?.deallocate() }
+
+        func prepareVoices(maxFrames: Int) {
+            guard segments.contains(where: { $0.voiceFilter != nil }) else { return }
+            voices = segments.map { $0.voiceFilter == nil ? nil : VoiceFilter.Chain($0.voiceFilter, $0.voiceAmount, rate: sampleRate) }
+            scratch?.deallocate()
+            scratch = .allocate(capacity: maxFrames * 2)
+            scratchFrames = maxFrames
+        }
+
+        /// Runs each clip's voice filter over its part of the block, before the gains and fades.
+        func filterVoices(_ buffers: UnsafeMutableAudioBufferListPointer, frames: Int, start: Double) {
+            guard let scratch, frames <= scratchFrames, !voices.isEmpty, let first = buffers.first?.mData?.assumingMemoryBound(to: Float.self) else { return }
+            let channels = isNonInterleaved ? buffers.count : Int(max(buffers[0].mNumberChannels, 1))
+            for (i, s) in segments.enumerated() {
+                guard let voice = voices[i] else { continue }
+                let from = max(0, Int(((s.start - start) * sampleRate).rounded(.up))), to = min(frames, Int(((s.end - start) * sampleRate).rounded(.up)))
+                guard to > from else { continue }
+                let n = to - from
+                // where channel c's samples are, and how far apart
+                func at(_ c: Int) -> UnsafeMutablePointer<Float>? {
+                    isNonInterleaved ? buffers[c].mData?.assumingMemoryBound(to: Float.self) : first + c
+                }
+                let step = isNonInterleaved ? 1 : channels
+                guard let l = at(0), let r = at(channels > 1 ? 1 : 0) else { continue }
+                for f in 0..<n { scratch[f * 2] = l[(from + f) * step]; scratch[f * 2 + 1] = r[(from + f) * step] }
+                voice.process(scratch, frames: n, at: Int(((start - s.start) * sampleRate + Double(from)).rounded()))
+                if channels == 1 {
+                    for f in 0..<n { l[(from + f) * step] = (scratch[f * 2] + scratch[f * 2 + 1]) / 2 }
+                } else {
+                    for c in 0..<channels {
+                        guard let out = at(c) else { continue }
+                        for f in 0..<n { out[(from + f) * step] = scratch[f * 2 + min(c, 1)] }
+                    }
+                }
+            }
+        }
 
         func segment(at t: Double) -> Segment? {
             for s in segments where t >= s.start && t < s.end { return s }
@@ -218,13 +268,14 @@ private let tapFinalize: MTAudioProcessingTapFinalizeCallback = { tap in
     context.release()
 }
 
-private let tapPrepare: MTAudioProcessingTapPrepareCallback = { tap, _, format in
+private let tapPrepare: MTAudioProcessingTapPrepareCallback = { tap, maxFrames, format in
     let context = Unmanaged<AudioFx.TapContext>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue()
     let asbd = format.pointee
     context.sampleRate = asbd.mSampleRate > 0 ? asbd.mSampleRate : 44100
     context.isFloat = asbd.mFormatFlags & kAudioFormatFlagIsFloat != 0
     context.isNonInterleaved = asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved != 0
     context.bitsPerChannel = asbd.mBitsPerChannel
+    context.prepareVoices(maxFrames: Int(maxFrames))
 }
 
 private let tapProcess: MTAudioProcessingTapProcessCallback = { tap, numberFrames, _, bufferListInOut, numberFramesOut, flagsOut in
@@ -238,6 +289,7 @@ private let tapProcess: MTAudioProcessingTapProcessCallback = { tap, numberFrame
     let start = range.start.isNumeric ? range.start.seconds : 0
     let rate = context.sampleRate
     let buffers = UnsafeMutableAudioBufferListPointer(bufferListInOut)
+    context.filterVoices(buffers, frames: frames, start: start)
 
     var segment: AudioFx.Segment?
     for f in 0..<frames {

@@ -38,7 +38,7 @@ enum TemplateRenderer {
     @MainActor
     /// `asProject`: the working folder is a real project in the projects folder (named after the template), saved with its
     /// timeline and settings and ready for the editor; it must NOT be cleaned up. Otherwise it is a temporary folder for the export.
-    static func prepare(template: TemplateData, slots: [TemplateClipSlot], settings: EditingView.VideoSettings,
+    static func prepare(template: TemplateData, slots: [TemplateClipSlot], content: TemplateContent, settings: EditingView.VideoSettings,
                         asProject: Bool = false, log: @escaping (String) -> Void) async throws -> PreparedTemplateRender {
         let fm = FileManager.default
         
@@ -49,6 +49,8 @@ enum TemplateRenderer {
         guard info.slots.count == slots.count else {
             throw RenderError(Lf("The template changed: it now has %lld replaceable clips, not %lld. Reopen it.", info.slots.count, slots.count))
         }
+        
+        guard content.matches(timeline) else { throw RenderError(L("The template changed: its texts or sounds are different now. Reopen it.")) }
         
         let directory: URL
         if asProject {
@@ -86,12 +88,14 @@ enum TemplateRenderer {
                 default: break
                 }
             }
-            var seen = Set<String>()
+            var seen = content.replacedFiles(timeline)            // a sound the person replaced isn't downloaded
             let names = needed
                 .map { ($0 as NSString).lastPathComponent.trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty && $0 != ".." && $0 != "." && seen.insert($0).inserted }
             try await fetchResources(names, template: template,
                                      clipsDirectory: clipsDirectory, fontsDirectory: fontsDirectory, log: log)
+            
+            let changedSounds = try content.apply(to: timeline, clipsDirectory: clipsDirectory, frameRate: settings.frameRate)
             
             // 3. The user's media into the replaceable clips.
             for (i, slotInfo) in info.slots.enumerated() {
@@ -147,7 +151,7 @@ enum TemplateRenderer {
                 }
             }
             
-            await TemplateMedia.normalize(timeline, projectPath: directory.path)
+            await TemplateMedia.normalize(timeline, projectPath: directory.path, changedSounds: changedSounds)
             if !asProject {                                    // in a project the editor makes these copies when it opens
                 await TemplateMedia.process(timeline, projectPath: directory.path, log: log)
             }
@@ -274,7 +278,7 @@ enum TemplateRenderer {
     /// A piece that continues a clip `offset` seconds after its start: the movement goes on where it is by then instead of starting
     /// over, and what belongs to the clip's start (in animation, fade-in) stays with the first piece, what belongs to its end (out
     /// animation, fade-out, transition) goes to the last one.
-    private static func continuePiece(_ piece: EditingView.Clip, from offset: Float, frameRate: Int) {
+    static func continuePiece(_ piece: EditingView.Clip, from offset: Float, frameRate: Int) {
         piece.keyframes.keyframes = piece.keyframes.keyframes.map { key in
             var k = key
             k.time -= offset
@@ -301,7 +305,7 @@ enum TemplateRenderer {
     }
     
     /// `next` now ends what `before` used to end.
-    private static func handOverEnd(_ before: EditingView.Clip, to next: EditingView.Clip) {
+    static func handOverEnd(_ before: EditingView.Clip, to next: EditingView.Clip) {
         next.outAnimation = before.outAnimation
         next.audioFadeOut = before.audioFadeOut
         next.endTransition = before.endTransition

@@ -7,6 +7,50 @@ import SwiftUI
 // diamond like every other property; the pitch curve is marked Experimental and only follows its keys from the second key on. The sound is rebuilt when a change is committed (the audio tap is
 // made with the composition), so a drag is heard once the finger lifts. The clip's own volume and its keyframes stay in Edit.
 
+/// The voice filters by group, with a search box. `selected`: the id in use, nil = none, "-" = the selected clips differ.
+struct VoiceFilterPicker: View {
+    let selected: String?
+    let onPick: (String?) -> Void
+    @State private var query = ""
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text(L("Voice filter")).font(.system(size: 16, weight: .semibold)).foregroundColor(.white).padding(.top, 16)
+            StyleSearchField(text: $query)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    if query.trimmingCharacters(in: .whitespaces).isEmpty { row(nil, "None") }
+                    ForEach(VoiceFilter.groups, id: \.id) { group in
+                        let found = VoiceFilter.all.filter { $0.group == group.id && StyleSearch.matches(query, $0.name, group.name) }
+                        if !found.isEmpty {
+                            Text(L(group.name)).font(.system(size: 12)).foregroundColor(.white.opacity(0.55)).padding(.top, 10)
+                            ForEach(found) { row($0.id, $0.name) }
+                        }
+                    }
+                    if !VoiceFilter.all.contains(where: { f in
+                        StyleSearch.matches(query, f.name, VoiceFilter.groups.first { $0.id == f.group }?.name ?? "")
+                    }) { StyleSearchEmpty() }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .background(Color(hex: "#1C1C1E").ignoresSafeArea())
+        .presentationDetents([.medium, .large])
+    }
+
+    private func row(_ id: String?, _ name: String) -> some View {
+        Button { onPick(id) } label: {
+            HStack {
+                Text(L(name)).font(.system(size: 15)).foregroundColor(.white)
+                Spacer()
+                if id == selected { Image(systemName: "checkmark").foregroundColor(Color.mdPrimary) }
+            }
+            .padding(.vertical, 10).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 extension EditingView {
 
     struct AudioPanel: View, DragPanel {
@@ -21,6 +65,7 @@ extension EditingView {
         @State private var confirmPitchKey = false
         @State private var measuring = false
         @State private var nothingToMeasure = false
+        @State private var pickingVoice = false
         let projectPath: String
 
         /// What one undo step puts back.
@@ -37,6 +82,8 @@ extension EditingView {
             var denoise: Bool
             var denoiseDb: Float
             var voiceCleanup: String?
+            var voiceFilter: String?
+            var voiceFilterAmount: Float
 
             init(_ clip: Clip) {
                 properties = clip.videoProperties
@@ -51,6 +98,8 @@ extension EditingView {
                 denoise = clip.audioDenoise
                 denoiseDb = clip.audioDenoiseDb
                 voiceCleanup = clip.voiceCleanup
+                voiceFilter = clip.voiceFilter
+                voiceFilterAmount = clip.voiceFilterAmount
             }
 
             func restore(_ clip: Clip) {
@@ -66,6 +115,8 @@ extension EditingView {
                 clip.audioDenoise = denoise
                 clip.audioDenoiseDb = denoiseDb
                 clip.voiceCleanup = voiceCleanup
+                clip.voiceFilter = voiceFilter
+                clip.voiceFilterAmount = voiceFilterAmount
             }
         }
 
@@ -78,6 +129,7 @@ extension EditingView {
 
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
+                voiceFilterBlock
                 keyedRow("Gain (dB)", .audioGain, -30...30, scale: 1, unitsPerTick: 0.5, decimals: 1)
                 keyedRow("Pan", .audioPan, -100...100, scale: 100, unitsPerTick: 1, decimals: 0)
                 keyedRow("Left %", .audioLeft, 0...200, scale: 100, unitsPerTick: 1, decimals: 0)
@@ -193,6 +245,52 @@ extension EditingView {
             }
         }
 
+        /// Voice filter (VoiceFilter.swift): the one in use opens the list; its strength is a slider under it.
+        private var voiceFilterBlock: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text(L("Voice filter")).font(.system(size: 13)).foregroundColor(.white.opacity(0.85))
+                    Spacer()
+                    Button { pickingVoice = true } label: {
+                        HStack(spacing: 6) {
+                            Text(mixed { $0.clip.voiceFilter ?? "" } ? "-" : L(VoiceFilter.find(clip.voiceFilter)?.name ?? "None"))
+                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 11))
+                        }
+                        .font(.system(size: 13)).padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(Color.white.opacity(0.08)).cornerRadius(8)
+                    }
+                }
+                if VoiceFilter.find(clip.voiceFilter) != nil {
+                    HStack(spacing: 6) {
+                        Text(L("Strength (%)"))
+                            .font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
+                            .frame(width: 70, alignment: .leading)
+                        RulerSlider(value: Binding(get: { clip.voiceFilterAmount * 100 },
+                                                   set: { v in move { $0.setVoiceAmount(v) } }),
+                                    range: 0...100, unitsPerTick: 1,
+                                    onEditingBegan: beginDrag, onEditingEnded: { release("Voice filter") })
+                        NumberField(label: "", value: Binding(
+                            get: { clip.voiceFilterAmount * 100 },
+                            set: { v in typed("Voice filter") { $0.setVoiceAmount(v) } }
+                        ), mixed: moved == nil && mixed { $0.clip.voiceFilter == nil ? nil : $0.clip.voiceFilterAmount }) {}
+                        .frame(width: 64)
+                        Color.clear.frame(width: 30, height: 30)
+                    }
+                }
+            }
+            .sheet(isPresented: $pickingVoice) {
+                VoiceFilterPicker(selected: mixed { $0.clip.voiceFilter ?? "" } ? "-" : clip.voiceFilter) { id in
+                    pickingVoice = false
+                    each("Voice filter") { $0.set { $0.voiceFilter = id } }
+                }
+            }
+        }
+
+        private func setVoiceAmount(_ v: Float) {
+            beginDrag()
+            if clip.voiceFilter != nil { clip.voiceFilterAmount = min(max((v.isNaN ? 100 : v).rounded(), 0), 100) / 100 }
+        }
+
         private var denoiseBlock: some View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -274,7 +372,7 @@ extension EditingView {
 
         private var isDefault: Bool {
             let v = clip.videoProperties
-            return !clip.audioNormalize && !clip.audioDuck && !clip.audioDenoise && v.valueAudioGain == 0 && v.valueAudioPan == 0 && v.valueAudioLeft == 1 && v.valueAudioRight == 1 && v.valueAudioPitch == 0
+            return clip.voiceFilter == nil && !clip.audioNormalize && !clip.audioDuck && !clip.audioDenoise && v.valueAudioGain == 0 && v.valueAudioPan == 0 && v.valueAudioLeft == 1 && v.valueAudioRight == 1 && v.valueAudioPitch == 0
                 && !AudioFx.channelsKeyed(clip) && !AudioFx.isKeyed(clip, .audioPitch) && clip.audioFadeIn <= 0 && clip.audioFadeOut <= 0
         }
 
@@ -411,6 +509,8 @@ extension EditingView {
             after.duckDb = -12
             after.denoise = false
             after.denoiseDb = 12
+            after.voiceFilter = nil
+            after.voiceFilterAmount = 1
             commit(before: before, after: after)
         }
 

@@ -7,7 +7,8 @@ import Foundation
 //     "author": "...", "description": "...",
 //     "animations": [ ... ], "effects": [ ... ], "transitions": [ ... ],          // up to 32 each, each through its own strict parser
 //     "textAnimations": [ { "id": "wave", "name": "Wave", "look": { "colorHex": "#FFD60A", "outlineWidth": 3, "outlineColorHex": "#000000" },
-//                           "unit": "character", "stagger": 0.6, "order": "centerOut", "in": "pop-in", "out": "fade-out" } ] }
+//                           "unit": "character", "stagger": 0.6, "order": "centerOut", "in": "pop-in", "out": "fade-out",
+//                           "echoes": 3, "echoGap": 0.1, "echoFade": 0.5 } ] }      // optional ghosts that follow each unit (0-5, 0.01-0.5, 0-1)
 //
 // At most 64 items and 1,000,000 characters. An item id may not be that of a built-in or of anything another package installed; only the
 // same package may replace its own. Nothing is registered or written unless the WHOLE package is valid; the file is written atomically.
@@ -28,6 +29,10 @@ struct PackageTextAnimation: Identifiable, Hashable {
     let stagger: Float
     /// forward | reverse | centerOut | random
     let order: String
+    /// Ghosts of each unit that follow it, how far behind each is (a share of the animation) and how much of the one before is left.
+    var echoes = 0
+    var echoGap: Float = 0.1
+    var echoFade: Float = 0.5
     /// The movement of its In, its Out and its Loop, or nil when it has none.
     let inId: String?
     let outId: String?
@@ -333,7 +338,7 @@ enum SharedPackage {
 
     static func parseText(_ m: [String: Any], _ path: String, _ mine: [String: ClipAnimation]) throws -> PackageTextAnimation {
         let L = ClipAnimationLoader.self
-        try L.allowKeys(m, path, ["id", "name", "author", "look", "unit", "stagger", "order", "in", "out", "loop"])
+        try L.allowKeys(m, path, ["id", "name", "author", "look", "unit", "stagger", "order", "echoes", "echoGap", "echoFade", "in", "out", "loop"])
         let id = try L.reqString(m, "id", path, 64)
         guard L.isValidID(id) else { throw ClipAnimationFormatError("\(path).id: use a-z, 0-9, '-' and '_' (1 to 64 characters)") }
         let name = try L.reqString(m, "name", path, 64).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -361,8 +366,18 @@ enum SharedPackage {
         }
         let order = m["order"] != nil ? try L.reqString(m, "order", path, 16) : "forward"
         guard orders.contains(order) else { throw ClipAnimationFormatError("\(path).order: forward, reverse, centerOut or random") }
+        func ranged(_ key: String, _ otherwise: Double, _ min: Double, _ max: Double) throws -> Double {
+            guard m[key] != nil else { return otherwise }
+            let v = try L.reqNumber(m, key, path)
+            guard v >= min, v <= max else { throw ClipAnimationFormatError("\(path).\(key): \(min) to \(max)") }
+            return v
+        }
+        let echoes = try ranged("echoes", 0, 0, 5), echoGap = try ranged("echoGap", 0.1, 0.01, 0.5), echoFade = try ranged("echoFade", 0.5, 0, 1)
+        guard echoes == echoes.rounded() else { throw ClipAnimationFormatError("\(path).echoes: a whole number") }
+        guard echoes == 0 || unit != "none" else { throw ClipAnimationFormatError("\(path).echoes: needs a unit (character, word or line)") }
         return PackageTextAnimation(id: id, name: name, author: author, colorHex: color, outlineColorHex: outlineColor,
                                     outlineWidth: outlineWidth, unit: unit, stagger: Float(stagger), order: order,
+                                    echoes: Int(echoes), echoGap: Float(echoGap), echoFade: Float(echoFade),
                                     inId: try animationRef(m, "in", .in, path, mine), outId: try animationRef(m, "out", .out, path, mine),
                                     loopId: try animationRef(m, "loop", .loop, path, mine))
     }

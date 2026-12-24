@@ -109,8 +109,12 @@ extension EditingView {
         let current: String
         let onPick: (String) -> Void
         @Environment(\.dismiss) private var dismiss
+        @State private var query = ""
         
         private let columns = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: Constants.STYLE_GRID_COLUMNS)
+        private var found: [PackageTextAnimation] {
+            SharedPackage.textAnimations(direction).filter { StyleSearch.matches(query, $0.name, $0.id) }
+        }
         private var kind: StyleLoops.Kind { direction == .in ? .textIn : direction == .out ? .textOut : .textLoop }
         
         var body: some View {
@@ -126,12 +130,14 @@ extension EditingView {
                 .padding()
                 .background(Color(hex: "#1A1A1A"))
                 
+                StyleSearchField(text: $query).padding(.horizontal).padding(.vertical, 8).background(Color(hex: "#1A1A1A"))
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 12) {
-                        tile("none", L("None"))
-                        ForEach(SharedPackage.textAnimations(direction)) { tile($0.id, $0.name) }
+                        if query.isEmpty { tile("none", L("None")) }
+                        ForEach(found) { tile($0.id, $0.name) }
                     }
                     .padding()
+                    if found.isEmpty { StyleSearchEmpty() }
                 }
             }
             .background(Color(hex: "#111111"))

@@ -469,6 +469,8 @@ extension EditingView {
         let onChanged: () -> Void
         
         @State private var intensityBefore: Float?
+        @State private var query = ""
+        private var found: [EffectCatalog.Style] { EffectCatalog.styles.filter { StyleSearch.matches(query, $0.title, $0.author, $0.key) } }
         @State private var keysBeforeEdit: EditingView.AnimatedProperty?
         
         private var effect: EffectTemplate {
@@ -511,8 +513,10 @@ extension EditingView {
                         .font(.system(size: 11)).foregroundColor(.orange.opacity(0.9))
                 }
                 
+                StyleSearchField(text: $query)
+                if found.isEmpty { StyleSearchEmpty() }
                 LazyVGrid(columns: columns, spacing: 12) {
-                    ForEach(EffectCatalog.styles) { style in
+                    ForEach(found) { style in
                         tile(style, selected: current?.key == style.key)
                     }
                 }

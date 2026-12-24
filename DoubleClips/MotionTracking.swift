@@ -177,7 +177,7 @@ enum MotionTrackApply {
     private static func value(_ c: Clip, _ t: Float, _ type: Value) -> Double { Double(c.keyframes.value(for: type, clip: c, at: t)) }
     
     static func quad(_ c: Clip, _ t: Float, _ s: Stage) -> [CGPoint] {
-        c.quad(for: c.keyframes.resolved(clip: c, at: t), canvas: s.canvas, stretchToFull: s.stretch) ?? Array(repeating: .zero, count: 4)
+        c.quad(for: c.keyframes.resolved(clip: c, at: t), canvas: s.canvas, stretchToFull: s.stretch, flat: true) ?? Array(repeating: .zero, count: 4)
     }
     
     /// How the target's picture lies on the canvas: a point (u, v) of the picture (0...1) is drawn at (a u + b v + tx, c u + d v + ty).

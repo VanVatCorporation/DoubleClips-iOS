@@ -50,6 +50,14 @@ extension EditingView.VideoProperties {
         case .cropZoom: return valueCropZoom
         case .cropPanX: return valueCropPanX
         case .cropPanY: return valueCropPanY
+        case .perspX0: return valuePerspX0
+        case .perspY0: return valuePerspY0
+        case .perspX1: return valuePerspX1
+        case .perspY1: return valuePerspY1
+        case .perspX2: return valuePerspX2
+        case .perspY2: return valuePerspY2
+        case .perspX3: return valuePerspX3
+        case .perspY3: return valuePerspY3
         case .animOutStrength: return valueAnimOutStrength
         default:
             // The chroma-key sliders (EditingView+ChromaKey.swift).
@@ -87,6 +95,14 @@ extension EditingView.VideoProperties {
         case .cropZoom: valueCropZoom = v
         case .cropPanX: valueCropPanX = v
         case .cropPanY: valueCropPanY = v
+        case .perspX0: valuePerspX0 = v
+        case .perspY0: valuePerspY0 = v
+        case .perspX1: valuePerspX1 = v
+        case .perspY1: valuePerspY1 = v
+        case .perspX2: valuePerspX2 = v
+        case .perspY2: valuePerspY2 = v
+        case .perspX3: valuePerspX3 = v
+        case .perspY3: valuePerspY3 = v
         case .animOutStrength: valueAnimOutStrength = v
         default:
             guard let slot = type.chromaSlot else { return }
@@ -306,7 +322,10 @@ extension EditingView.Clip {
         audioDenoise = o.audioDenoise
         audioDenoiseDb = o.audioDenoiseDb
         voiceCleanup = o.voiceCleanup
+        voiceFilter = o.voiceFilter
+        voiceFilterAmount = o.voiceFilterAmount
         isLockedForTemplate = o.isLockedForTemplate
+        allowTemplateStyle = o.allowTemplateStyle
         additionalFFmpegCommand = o.additionalFFmpegCommand
         endTransition = o.endTransition
         endTransitionEnabled = o.endTransitionEnabled

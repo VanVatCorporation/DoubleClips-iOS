@@ -110,6 +110,8 @@ final class TemplateExportModel: ObservableObject {
     @Published var stage: Stage = .clips
     
     @Published var slots: [TemplateClipSlot]
+    /// The template's texts and sounds, and what the person made of them.
+    @Published var content = TemplateContent()
     @Published var settings: EditingView.VideoSettings = .androidDefault
     @Published var isImporting = false
     /// The template's timeline once it is loaded; the slots come from it.
@@ -131,6 +133,7 @@ final class TemplateExportModel: ObservableObject {
     /// settings start as the canvas the template was made for.
     func configure(with info: TemplateTimelineInfo) {
         self.info = info
+        content = TemplateContent(info.timeline)
         timelineProblem = nil
         if slots.count != info.slots.count || !slots.contains(where: { $0.isFilled }) {
             slots = info.slots.map { slotInfo in
@@ -155,6 +158,9 @@ final class TemplateExportModel: ObservableObject {
     static var tempDirectory: String {
         IOHelper.combinePath(IOHelper.persistentDataPath, Constants.DEFAULT_TEMPLATE_CLIP_TEMP_DIRECTORY)
     }
+    
+    /// The person's own sounds; inside the folder above so they go with it (`pruneTempFiles` only looks at the files next to it).
+    static var soundDirectory: URL { URL(fileURLWithPath: tempDirectory, isDirectory: true).appendingPathComponent("Sounds", isDirectory: true) }
     
     /// Android clears this folder when an export completes and when the screen closes.
     static func clearTempDirectory() {
@@ -467,7 +473,10 @@ struct TemplateExportView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if model.stage == .groups { groupsSection } else { clipsSection }
+                    if model.stage == .groups { groupsSection } else {
+                        clipsSection
+                        TemplateContentSection(model: model, template: template)
+                    }
                     logSection
                 }
                 .padding(.horizontal, 16)
@@ -603,7 +612,7 @@ struct TemplateExportView: View {
         model.isPreparing = true
         defer { model.isPreparing = false }
         do {
-            let prepared = try await TemplateRenderer.prepare(template: template, slots: model.slots,
+            let prepared = try await TemplateRenderer.prepare(template: template, slots: model.slots, content: model.content,
                                                               settings: model.settings, asProject: asProject) { model.log($0) }
             if asProject {
                 // The template is now a project of the person's own: HomeView opens it in the editor.
@@ -644,7 +653,7 @@ struct TemplateExportView: View {
             
             if template.editable {
                 Button(action: { Task { await startRender(asProject: true) } }) {
-                    Text("EDIT")
+                    Text("EDIT").lineLimit(1).fixedSize()
                         .font(.system(size: 14, weight: .bold))
                         .foregroundColor(Color.mdPrimary)
                         .padding(.horizontal, 12)
@@ -660,7 +669,7 @@ struct TemplateExportView: View {
                     if model.isPreparing {
                         ProgressView().tint(.white)
                     } else {
-                        Text("EXPORT")
+                        Text("EXPORT").lineLimit(1).fixedSize()
                     }
                 }
                 .font(.system(size: 14, weight: .bold))

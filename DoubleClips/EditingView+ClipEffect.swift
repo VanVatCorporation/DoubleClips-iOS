@@ -121,6 +121,8 @@ extension EditingView {
         let current: String?
         let onPick: (String?) -> Void
         @Environment(\.dismiss) private var dismiss
+        @State private var query = ""
+        private var found: [EffectCatalog.Style] { EffectCatalog.styles.filter { StyleSearch.matches(query, $0.title, $0.author, $0.key) } }
         
         private let columns = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top),
                                     count: Constants.STYLE_GRID_COLUMNS)
@@ -137,16 +139,18 @@ extension EditingView {
                 .padding()
                 .background(Color(hex: "#1A1A1A"))
                 
+                StyleSearchField(text: $query).padding(.horizontal).padding(.vertical, 8).background(Color(hex: "#1A1A1A"))
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 12) {
-                        noneTile
-                        ForEach(EffectCatalog.styles) { style in
+                        if query.isEmpty { noneTile }
+                        ForEach(found) { style in
                             tile(title: style.title, author: style.author, selected: current == style.key) {
                                 EffectPreviewTile(styleKey: style.key, intensity: 1)
                             } action: { onPick(style.key); dismiss() }
                         }
                     }
                     .padding()
+                    if found.isEmpty { StyleSearchEmpty() }
                 }
                 .background(Color(hex: "#111111"))
             }
