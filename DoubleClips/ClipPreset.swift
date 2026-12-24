@@ -289,6 +289,12 @@ struct ClipPreset {
         return hex.range(of: "^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$", options: .regularExpression) == nil ? "" : String(hex.prefix(7))
     }
 
+    /// Its words are dark: they need a light picture behind them.
+    var hasDarkWords: Bool {
+        guard !words.isEmpty, let rgb = Int(wordsColor.dropFirst(), radix: 16) else { return false }
+        return 0.299 * Double(rgb >> 16 & 0xFF) + 0.587 * Double(rgb >> 8 & 0xFF) + 0.114 * Double(rgb & 0xFF) < 96
+    }
+
     var seconds: Double { clips.map { (Self.num($0, "startTime") ?? 0) + (Self.num($0, "duration") ?? 0) }.max() ?? 0 }
 
     // MARK: helpers

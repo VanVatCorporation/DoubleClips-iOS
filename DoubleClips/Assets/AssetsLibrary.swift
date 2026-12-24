@@ -218,7 +218,9 @@ enum AssetPreviewMaker {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
-            let colors = [UIColor(red: 20/255, green: 28/255, blue: 48/255, alpha: 1).cgColor, UIColor(red: 30/255, green: 112/255, blue: 128/255, alpha: 1).cgColor] as CFArray
+            let dark = preset.hasDarkWords      // dark words: a light card
+            let colors = [dark ? UIColor(red: 244/255, green: 246/255, blue: 250/255, alpha: 1).cgColor : UIColor(red: 20/255, green: 28/255, blue: 48/255, alpha: 1).cgColor,
+                          dark ? UIColor(red: 176/255, green: 214/255, blue: 222/255, alpha: 1).cgColor : UIColor(red: 30/255, green: 112/255, blue: 128/255, alpha: 1).cgColor] as CFArray
             if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
                 context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
             }
@@ -233,7 +235,7 @@ enum AssetPreviewMaker {
                 .font: font, .paragraphStyle: centred, .foregroundColor: preset.wordsColor.isEmpty ? UIColor.white : UIColor(Color(hex: preset.wordsColor))])
             let n = preset.clips.count
             ("Clip preset  ·  " + (n == 1 ? "1 clip" : "\(n) clips") + String(format: "  ·  %.1fs", preset.seconds) as NSString)
-                .draw(at: CGPoint(x: 36, y: 292), withAttributes: [.font: UIFont.systemFont(ofSize: 24), .foregroundColor: UIColor(white: 1, alpha: 0.8)])
+                .draw(at: CGPoint(x: 36, y: 292), withAttributes: [.font: UIFont.systemFont(ofSize: 24), .foregroundColor: dark ? UIColor(white: 0, alpha: 0.65) : UIColor(white: 1, alpha: 0.8)])
         }.cgImage
     }
 

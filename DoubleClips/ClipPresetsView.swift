@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 // MARK: - "Presets" in the editor
@@ -7,9 +8,19 @@ import UniformTypeIdentifiers
 // ClipPresetsPanel, Android: ClipPresetsController. See ClipPreset.swift.
 
 struct ClipPresetsView: View {
-    let onAdd: (ClipPreset) -> Void
+    typealias Drop = (row: Int, time: Float)
+    /// Adds the preset at the playhead (nil) or where it was dropped.
+    let onAdd: (ClipPreset, Drop?) -> Void
+    /// A preset under the finger (nil = no more), and where on the timeline a point of the screen is.
+    var onDrag: (ClipPreset?, CGPoint) -> Void = { _, _ in }
+    var dropTarget: (CGPoint) -> Drop? = { _ in nil }
 
     @Environment(\.dismiss) private var dismiss
+    /// The list covers the timeline: it is see-through while a preset is dragged (closing it would end the drag).
+    @State private var dragging = false
+    /// Falls back to false however the gesture ends, also when the system takes the finger away.
+    @GestureState private var holding = false
+    @State private var dropped = false
     @State private var entries: [ClipPresetLibrary.Entry] = []
     @State private var query = ""
     @State private var importing = false
@@ -44,6 +55,12 @@ struct ClipPresetsView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .background(SheetFade(hidden: dragging))
+        .onChange(of: holding) { _, held in
+            guard !held, dragging, !dropped else { return }
+            dragging = false
+            onDrag(nil, .zero)
+        }
         .onAppear { reload() }
         .background(Color.clear.fileImporter(isPresented: $importing, allowedContentTypes: [.json], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { importFiles(urls) }
@@ -83,25 +100,46 @@ struct ClipPresetsView: View {
 
     private func row(_ entry: ClipPresetLibrary.Entry) -> some View {
         HStack(spacing: 12) {
-            Button { dismiss(); onAdd(entry.preset) } label: {
-                HStack(spacing: 12) {
-                    sample(entry.preset)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: entry.preset.name).font(.system(size: 15)).foregroundColor(.white).lineLimit(1)
-                        Text(verbatim: summary(entry.preset)).font(.system(size: 12)).foregroundColor(.white.opacity(0.55))
-                    }
-                    Spacer(minLength: 0)
+            HStack(spacing: 12) {
+                sample(entry.preset)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: entry.preset.name).font(.system(size: 15)).foregroundColor(.white).lineLimit(1)
+                    Text(verbatim: summary(entry.preset)).font(.system(size: 12)).foregroundColor(.white.opacity(0.55))
                 }
-                .contentShape(Rectangle())
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
+            .contentShape(Rectangle())
+            .onTapGesture { dismiss(); onAdd(entry.preset, nil) }
+            .gesture(dragToTimeline(entry.preset))
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
             Menu { actions(entry) } label: {
                 Image(systemName: "ellipsis").foregroundColor(.white.opacity(0.7)).frame(width: 44, height: 44)
             }
             .accessibilityLabel(Text("More"))
         }
         .padding(.vertical, 4)
-        .contextMenu { actions(entry) }
+    }
+
+    /// Hold, then drag onto a track (like a file of the project).
+    private func dragToTimeline(_ preset: ClipPreset) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.3)
+            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+            .updating($holding) { _, held, _ in held = true }
+            .onChanged { value in
+                guard case .second(true, let drag?) = value else { return }
+                if !dragging, hypot(drag.translation.width, drag.translation.height) < 12 { return }
+                dragging = true
+                onDrag(preset, drag.location)
+            }
+            .onEnded { value in
+                onDrag(nil, .zero)
+                guard dragging, case .second(true, let drag?) = value else { return }
+                guard let target = dropTarget(drag.location) else { return }      // not on a track: the list comes back
+                dismiss()
+                onAdd(preset, target)
+                dropped = true
+            }
     }
 
     @ViewBuilder private func actions(_ entry: ClipPresetLibrary.Entry) -> some View {
@@ -114,7 +152,7 @@ struct ClipPresetsView: View {
     }
 
     private func sample(_ preset: ClipPreset) -> some View {
-        RoundedRectangle(cornerRadius: 8).fill(Color(hex: "#222222"))
+        RoundedRectangle(cornerRadius: 8).fill(Color(hex: preset.hasDarkWords ? "#E9EAEF" : "#222222"))
             .frame(width: 88, height: 50)
             .overlay {
                 if preset.words.isEmpty {
@@ -221,12 +259,14 @@ struct ClipPresetDialogs: ViewModifier {
     let canvas: () -> (width: Int, height: Int, frameRate: Int)
     @Binding var note: String?
     @Binding var toast: String?
-    let onAdd: (ClipPreset) -> Void
+    let onAdd: (ClipPreset, ClipPresetsView.Drop?) -> Void
+    var onDrag: (ClipPreset?, CGPoint) -> Void = { _, _ in }
+    var dropTarget: (CGPoint) -> ClipPresetsView.Drop? = { _ in nil }
     @State private var name = ""
 
     func body(content: Content) -> some View {
         content
-            .background(Color.clear.sheet(isPresented: $showList) { ClipPresetsView(onAdd: onAdd) })
+            .background(Color.clear.sheet(isPresented: $showList) { ClipPresetsView(onAdd: onAdd, onDrag: onDrag, dropTarget: dropTarget) })
             .background(Color.clear.alert("Save as preset", isPresented: Binding(get: { saving != nil }, set: { if !$0 { saving = nil } }), presenting: saving) { clips in
                 TextField("Preset name", text: $name)
                 Button("Cancel", role: .cancel) { }
@@ -260,5 +300,30 @@ struct ClipPresetDialogs: ViewModifier {
             let entry = try ClipPresetLibrary.shared.add(ClipPreset.make(name: name, sources: ClipPreset.sources(clips), width: c.width, height: c.height, frameRate: c.frameRate))
             toast = Lf("Saved “%@” to Presets", entry.preset.name)
         } catch { note = error.localizedDescription }
+    }
+}
+
+/// Makes the sheet it is in see-through, its own background and the dimming included, which SwiftUI can't. A touch that began in the
+/// sheet goes on.
+private struct SheetFade: UIViewRepresentable {
+    let hidden: Bool
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        let alpha: CGFloat = hidden ? 0 : 1
+        var next: UIResponder? = view
+        while let responder = next {
+            if let controller = responder as? UIViewController, controller.presentingViewController != nil {
+                guard let container = controller.presentationController?.containerView, container.alpha != alpha else { return }
+                UIView.animate(withDuration: 0.15) { container.alpha = alpha }
+                return
+            }
+            next = responder.next
+        }
     }
 }

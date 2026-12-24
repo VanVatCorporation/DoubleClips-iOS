@@ -996,7 +996,11 @@ struct EditingView: View {
             finishJoin(request.left, request.right, policy)
         })
         .modifier(ClipPresetDialogs(showList: $showPresets, saving: $presetClips, canvas: { presetCanvas }, note: $fileExchangeNote,
-                                    toast: $presetToast, onAdd: { addPreset($0) }))
+                                    toast: $presetToast, onAdd: { addPreset($0, at: $1) },
+                                    onDrag: { preset, point in
+                                        fileDrag = preset.map { FileDrag(name: $0.name, symbol: ClipPresetsView.icon($0.mainType), point: point) }
+                                    },
+                                    dropTarget: { fileDropTarget(at: $0) }))
         .modifier(FileExchangeDialogs(export: $jsonExport, showImporter: $showJSONImporter, importKind: jsonImportKind,
                                       note: $fileExchangeNote) { kind, url in importJSONFile(kind, url) })
         .fileImporter(
@@ -2234,9 +2238,12 @@ struct EditingView: View {
         ClipGrouping.remapForCopy(clips, idOf: { $0.groupId }, setId: { $0.groupId = $1 })
     }
     
-    private func pasteClips(_ pasted: [EditingView.Clip]) {
+    private func pasteClips(_ pasted: [EditingView.Clip], at drop: ClipPresetsView.Drop? = nil) {
         prepareForPaste(pasted)
-        let plan = computePastePlan(pasted)
+        let plan = drop.map {
+            ClipGroupMath.planPaste(groupMinStart: pasted.map { $0.startTime }.min() ?? 0, groupMinTrack: max(0, pasted.map { $0.trackIndex }.min() ?? 0),
+                                    anchorStart: $0.time, baseTrack: $0.row)
+        } ?? computePastePlan(pasted)
         var entries: [AddClipsCommand.Entry] = []
         for c in pasted {
             let newTrack = max(0, c.trackIndex + plan.trackShift)
@@ -2409,11 +2416,11 @@ struct EditingView: View {
         (engine.settings.videoWidth, engine.settings.videoHeight, projectFrameRate)
     }
 
-    /// A preset picked in the list goes in like a paste, at the playhead.
-    private func addPreset(_ preset: ClipPreset) {
+    /// A preset picked in the list goes in like a paste, at the playhead or where it was dropped.
+    private func addPreset(_ preset: ClipPreset, at drop: ClipPresetsView.Drop? = nil) {
         do {
             let hasMedia = !preset.media.isEmpty
-            pasteClips(try preset.clips(forProject: project.projectPath, frameRate: projectFrameRate))
+            pasteClips(try preset.clips(forProject: project.projectPath, frameRate: projectFrameRate), at: drop)
             if preset.usesMissingFont(inProject: project.projectPath) { presetToast = L("This preset uses a font that isn't in the project.") }
             else if hasMedia { presetToast = L("Added. Open Files and replace the grey file with your own.") }
         } catch { fileExchangeNote = error.localizedDescription }
