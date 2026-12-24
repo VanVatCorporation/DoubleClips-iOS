@@ -1543,6 +1543,24 @@
 "Devices" = "Thiết bị";
 "Places" = "Không gian";
 "Characters" = "Nhân vật";
+"Glitch morph" = "Biến hình glitch";
+"Full search (slowest)" = "Tìm toàn bộ (chậm nhất)";
+"Three step" = "Ba bước";
+"Logarithmic" = "Logarit";
+"New three step" = "Ba bước mới";
+"Four step" = "Bốn bước";
+"Diamond" = "Hình thoi";
+"Hexagon" = "Lục giác";
+"Neighbours" = "Khối lân cận";
+"Wide rings (slow)" = "Vòng rộng (chậm)";
+"Blocks" = "Các khối";
+"Dragged along" = "Kéo theo";
+"Stay in place" = "Đứng yên";
+"Block edges" = "Viền khối";
+"Soft" = "Mềm";
+"Adaptive" = "Thích ứng";
+"Blocks stay in place and fill with what looks alike on opposite sides of them in the two frames, also over a cut. Slow the clip down a lot to see it." = "Các khối đứng yên và lấy hình từ những chỗ trông giống nhau ở hai phía đối diện của chúng trong hai khung hình, kể cả qua điểm cắt. Hãy làm chậm clip thật nhiều để thấy rõ.";
+"Blocks of one frame are dragged to whatever looks alike in the next, also over a cut, so pictures melt into each other. Slow the clip down a lot to see it." = "Các khối của một khung hình được kéo tới chỗ trông giống ở khung tiếp theo, kể cả qua điểm cắt, nên các hình tan vào nhau. Hãy làm chậm clip thật nhiều để thấy rõ.";
 
 /* Clip presets, search */
 "The preset keeps everything about the clips except their media files." = "Mẫu giữ mọi thứ của clip, trừ tệp phương tiện.";

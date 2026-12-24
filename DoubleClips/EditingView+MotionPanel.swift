@@ -94,8 +94,25 @@ extension EditingView {
             VStack(alignment: .leading, spacing: 10) {
                 header("Smooth slow-mo", on: everyone.allSatisfy(\.clip.hasOpticalFlow)) { on in each("Smooth slow-mo") { $0.setOpticalFlow(on) } }
                 if let flow = clip.opticalFlow, flow.enabled {
-                    FlowMethodPicker(blends: mixed { $0.clip.hasOpticalFlow ? $0.clip.opticalFlow?.blends : nil } ? nil : flow.blends) { blend in
-                        each("Smooth slow-mo") { p in if p.clip.hasOpticalFlow { p.change("Change Smooth Slow-mo Method") { $0.flow?.blends = blend } } }
+                    ChoiceRow(title: "Method", choices: ClipOpticalFlow.Method.allCases, name: \.title,
+                              picked: mixed { $0.clip.hasOpticalFlow ? $0.clip.opticalFlow?.method : nil } ? nil : flow.method) { method in
+                        each("Smooth slow-mo") { p in if p.clip.hasOpticalFlow { p.change("Change Smooth Slow-mo Method") { $0.flow?.method = method } } }
+                    }
+                    if flow.method == .glitch {
+                        ChoiceRow(title: "Search", choices: ClipOpticalFlow.Search.allCases, name: \.title,
+                                  picked: mixed { $0.clip.hasOpticalFlow ? $0.clip.opticalFlow?.searchMethod : nil } ? nil : flow.searchMethod) { search in
+                            each("Smooth slow-mo") { p in if p.clip.hasOpticalFlow { p.change("Change Glitch Morph Search") { $0.flow?.searchMethod = search } } }
+                        }
+                        ChoiceRow(title: "Blocks", choices: ClipOpticalFlow.Blocks.allCases, name: \.title,
+                                  picked: mixed { $0.clip.hasOpticalFlow ? $0.clip.opticalFlow?.blocks : nil } ? nil : flow.blocks) { blocks in
+                            each("Smooth slow-mo") { p in if p.clip.hasOpticalFlow { p.change("Change Glitch Morph Blocks") { $0.flow?.blocks = blocks } } }
+                        }
+                        if flow.blocks == .inPlace {
+                            ChoiceRow(title: "Block edges", choices: ClipOpticalFlow.Edges.allCases, name: \.title,
+                                      picked: mixed { $0.clip.hasOpticalFlow ? $0.clip.opticalFlow?.edges : nil } ? nil : flow.edges) { edges in
+                                each("Smooth slow-mo") { p in if p.clip.opticalFlow?.blocks == .inPlace { p.change("Change Glitch Morph Block Edges") { $0.flow?.edges = edges } } }
+                            }
+                        }
                     }
                     HStack {
                         Text(L("Frame rate (fps)")).font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
@@ -116,7 +133,9 @@ extension EditingView {
                             .font(.system(size: 11)).foregroundColor(.orange)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    note(L(flow.blends ? "Each new frame is a mix of the two nearest frames: quick to make, a little soft. Slow the clip down to see it."
+                    note(L(flow.method == .glitch && flow.blocks == .inPlace ? "Blocks stay in place and fill with what looks alike on opposite sides of them in the two frames, also over a cut. Slow the clip down a lot to see it."
+                           : flow.method == .glitch ? "Blocks of one frame are dragged to whatever looks alike in the next, also over a cut, so pictures melt into each other. Slow the clip down a lot to see it."
+                           : flow.method == .blend ? "Each new frame is a mix of the two nearest frames: quick to make, a little soft. Slow the clip down to see it."
                            : "Frames are made by following how things move between two source frames. Slow the clip down to see it."))
                 } else {
                     note(L("Makes smooth in-between frames when the clip is slowed down."))
@@ -348,18 +367,34 @@ extension EditingView {
         }
     }
     
-    /// "Frame blending" / "Optical flow", the two ways to make the in-between frames.
-    struct FlowMethodPicker: View {
+    /// A title with a drop-down of choices at its right.
+    struct ChoiceRow<Choice: Hashable>: View {
+        let title: String
+        let choices: [Choice]
+        let name: (Choice) -> String
         /// nil: the selected clips differ.
-        let blends: Bool?
-        let onPick: (Bool) -> Void
+        let picked: Choice?
+        let onPick: (Choice) -> Void
         var body: some View {
-            Picker("", selection: Binding(get: { blends }, set: { if let picked = $0, picked != blends { onPick(picked) } })) {
-                Text(L("Frame blending (faster)")).tag(Optional(true))
-                Text(L("Optical flow (better quality)")).tag(Optional(false))
+            HStack {
+                Text(L(title)).font(.system(size: 12)).foregroundColor(.white.opacity(0.8))
+                Spacer()
+                Menu {
+                    ForEach(choices, id: \.self) { choice in
+                        Button { if choice != picked { onPick(choice) } } label: {
+                            if choice == picked { Label(L(name(choice)), systemImage: "checkmark") } else { Text(L(name(choice))) }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(picked.map { L(name($0)) } ?? "-").font(.system(size: 13)).lineLimit(1)
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 10))
+                    }
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(Color.white.opacity(0.1)).cornerRadius(6)
+                }
             }
-            .pickerStyle(.segmented)
-            .environment(\.colorScheme, .dark)     // the panel is always dark: light labels
         }
     }
 }

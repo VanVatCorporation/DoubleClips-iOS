@@ -232,7 +232,8 @@ extension EditingView {
                                         layer.motion = MotionLayerInfo(nextTrackID: nextID, sourceFPS: motionFPS, lookAhead: lookAhead,
                                                                        trim: trimStart, timeMap: timeMap,
                                                                        flowFPS: clip.hasOpticalFlow ? clip.opticalFlow?.effectiveFPS : nil,
-                                                                       blendOnly: clip.opticalFlow?.blends ?? false,
+                                                                       blendOnly: clip.opticalFlow?.method == .blend,
+                                                                       glitch: clip.hasOpticalFlow && clip.opticalFlow?.method == .glitch ? clip.opticalFlow?.glitchLook : nil,
                                                                        blurOn: clip.hasMotionBlur,
                                                                        direction: clip.motionBlur?.directionValue.rawValue ?? 0,
                                                                        passes: clip.motionBlur?.effectivePasses ?? 1)

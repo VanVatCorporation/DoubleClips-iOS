@@ -407,7 +407,7 @@ extension EditingView {
             }
             if motion.flowFPS == nil && blur == nil { return nil }
             switch engine.render(clipID: layer.clipID, pairIndex: delivered, a: current, b: next, alpha: alpha,
-                                 interpolate: motion.flowFPS != nil, blendOnly: motion.blendOnly, blur: blur) {
+                                 interpolate: motion.flowFPS != nil, blendOnly: motion.blendOnly, glitch: motion.glitch, blur: blur) {
             case .first: return nil
             case .second: return CIImage(cvPixelBuffer: next)
             case .picture(let image): return image

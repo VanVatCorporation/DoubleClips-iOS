@@ -28,12 +28,87 @@ extension EditingView {
         static let defaultFPS: Float = 60
         var enabled = true
         var fps: Float = ClipOpticalFlow.defaultFPS
-        /// "blend" = the two frames are only mixed (CapCut's "Frame blending": fast, soft); nil = optical flow.
+        /// "blend" = the two frames are only mixed (CapCut's "Frame blending": fast, soft); "glitch" = a glitch morph, blocks dragged to
+        /// whatever looks alike, also over a cut (GlitchMorph.swift); nil = optical flow.
         var mode: String?
+        /// The glitch morph's `Search`, by id; nil = the usual one.
+        var search: String?
+        /// "bilat" = the glitch morph's blocks stay in place and fill with what looks alike on opposite sides of them in the two frames
+        /// (ffmpeg's `me_mode`); nil = they are dragged from where they are in one frame to their match in the other.
+        var matching: String?
+        /// "aobmc" = blocks that stay in place fade less into neighbours that move differently (ffmpeg's `mc_mode`); nil = evenly.
+        var compensation: String?
         
-        var blends: Bool {
-            get { mode == "blend" }
-            set { mode = newValue ? "blend" : nil }
+        /// The ways to make the in-between frames, in the order the panels list them.
+        enum Method: Int, CaseIterable {
+            case blend, flow, glitch
+            
+            var title: String {
+                switch self {
+                case .blend: return "Frame blending (faster)"
+                case .flow: return "Optical flow (better quality)"
+                case .glitch: return "Glitch morph"
+                }
+            }
+        }
+        
+        /// How a glitch morph looks for each block of one frame in the other: ffmpeg's `me` option. A search that skips more places
+        /// makes more, and other, mistakes. The order is the one GlitchMorph.metal knows them by.
+        enum Search: Int, CaseIterable {
+            case esa, tss, tdls, ntss, fss, ds, hexbs, epzs, umh
+            
+            var id: String { String(describing: self) }
+            var title: String {
+                switch self {
+                case .esa: return "Full search (slowest)"
+                case .tss: return "Three step"
+                case .tdls: return "Logarithmic"
+                case .ntss: return "New three step"
+                case .fss: return "Four step"
+                case .ds: return "Diamond"
+                case .hexbs: return "Hexagon"
+                case .epzs: return "Neighbours"
+                case .umh: return "Wide rings (slow)"
+                }
+            }
+        }
+        
+        var method: Method {
+            get { mode == "blend" ? .blend : mode == "glitch" ? .glitch : .flow }
+            set { mode = newValue == .blend ? "blend" : newValue == .glitch ? "glitch" : nil }
+        }
+        
+        /// `search`; three step when it is missing or from a newer version.
+        var searchMethod: Search {
+            get { Search.allCases.first { $0.id == search } ?? .tss }
+            set { search = newValue.id }
+        }
+        
+        /// What the glitch morph's blocks do.
+        enum Blocks: CaseIterable {
+            case dragged, inPlace
+            var title: String { self == .dragged ? "Dragged along" : "Stay in place" }
+        }
+        
+        var blocks: Blocks {
+            get { matching == "bilat" ? .inPlace : .dragged }
+            set { matching = newValue == .inPlace ? "bilat" : nil }
+        }
+        
+        /// The edges of blocks that stay in place (ffmpeg has no adaptive ones for the others).
+        enum Edges: CaseIterable {
+            case soft, adaptive
+            var title: String { self == .soft ? "Soft" : "Adaptive" }
+        }
+        
+        var edges: Edges {
+            get { blocks == .inPlace && compensation == "aobmc" ? .adaptive : .soft }
+            set { compensation = newValue == .adaptive ? "aobmc" : nil }
+        }
+        
+        /// All of the glitch morph's choices in one number, as GlitchMorphEngine takes them.
+        var glitchLook: Int {
+            searchMethod.rawValue + (blocks == .inPlace ? GlitchMorphEngine.mirror : 0) + (edges == .adaptive ? GlitchMorphEngine.adaptive : 0)
         }
 
         init() {}
@@ -43,6 +118,9 @@ extension EditingView {
             enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
             fps = try c.decodeIfPresent(Float.self, forKey: .fps) ?? Self.defaultFPS
             mode = try c.decodeIfPresent(String.self, forKey: .mode)
+            search = try c.decodeIfPresent(String.self, forKey: .search)
+            matching = try c.decodeIfPresent(String.self, forKey: .matching)
+            compensation = try c.decodeIfPresent(String.self, forKey: .compensation)
         }
 
         /// The rate to interpolate at (never 0 or NaN, even for a project file with a bad value).
@@ -128,6 +206,8 @@ extension EditingView {
         var flowFPS: Float?
         /// The optical flow only mixes the two frames (frame blending).
         var blendOnly = false
+        /// The in-between frames are a glitch morph with this search (raw value of ClipOpticalFlow.Search); nil = not.
+        var glitch: Int?
         var blurOn: Bool
         var direction: Int
         var passes: Int
@@ -277,6 +357,8 @@ final class MotionFlowEngine {
         var base: MTLTexture?, ping: MTLTexture?, pong: MTLTexture?
         var uploadedPair = Int.min
         var pyramidPair = Int.min
+        /// Made when the clip first asks for a glitch morph.
+        var glitch: GlitchMorphEngine.State?
         var cutPair = Int.min
         var cut = false
 
@@ -303,6 +385,7 @@ final class MotionFlowEngine {
     private var order: [UUID] = []          // least recently used first
     private let maxStates = 4
     private var broken = false
+    private lazy var glitchMorph: GlitchMorphEngine? = GlitchMorphEngine(device: device)
 
     init?() {
         guard let device = MTLCreateSystemDefaultDevice(),
@@ -334,9 +417,10 @@ final class MotionFlowEngine {
 
     /// The picture `alpha` of the way from frame `a` (0) to frame `b` (1). `pairIndex` says which two frames these are (the same
     /// index = the same pair, so nothing is uploaded again). With `interpolate` false the picture is frame `a` and only the motion
-    /// between the two is used (a clip with motion blur but no optical flow). `blur` (or nil) then smears the picture.
+    /// between the two is used (a clip with motion blur but no optical flow). `blur` (or nil) then smears the picture. `glitch`: the
+    /// in-between picture is a glitch morph that looks like this (ClipOpticalFlow.glitchLook), nil = not.
     func render(clipID: UUID, pairIndex: Int, a: CVPixelBuffer, b: CVPixelBuffer, alpha: Double,
-                interpolate: Bool, blendOnly: Bool, blur: Blur?) -> Outcome {
+                interpolate: Bool, blendOnly: Bool, glitch: Int?, blur: Blur?) -> Outcome {
         var mode: MotionMath.Mode = interpolate ? MotionMath.mode(for: alpha) : .first
         func plain() -> Outcome { mode == .second ? .second : .first }
         if broken { return interpolate && alpha >= 0.5 ? .second : .first }
@@ -359,14 +443,15 @@ final class MotionFlowEngine {
             state.cut = MotionMath.isSceneCut(a, b)
         }
         var blur = blur
-        // A scene cut has no in-between picture and no motion to smear: the nearer frame is held.
+        // A scene cut has no in-between picture and no motion to smear: the nearer frame is held. A glitch morph melts one shot into the
+        // other: that is what it is for.
         if state.cut {
             blur = nil
-            if mode == .mix { mode = alpha < 0.5 ? .first : .second }
+            if glitch == nil && mode == .mix { mode = alpha < 0.5 ? .first : .second }
         }
         if blur == nil && mode != .mix { return plain() }
 
-        guard let commandBuffer = queue.makeCommandBuffer(),
+        guard var commandBuffer = queue.makeCommandBuffer(),
               let textureA = texture(from: a), let textureB = texture(from: b) else { return plain() }
 
         if state.uploadedPair != pairIndex {
@@ -380,33 +465,50 @@ final class MotionFlowEngine {
             state.uploadedPair = pairIndex
         }
 
-        guard let encoder = commandBuffer.makeComputeCommandEncoder() else { return plain() }
+        guard var encoder = commandBuffer.makeComputeCommandEncoder() else { return plain() }
         // the motion is looked for at the moment of the picture: A for the first frame, B for the second, between for a mix
         let searchAlpha: Float = mode == .first ? 0 : mode == .second ? 1 : Float(alpha)
-        let needsFlow = !blendOnly || blur != nil      // blending alone needs no motion
-        if needsFlow && state.pyramidPair != pairIndex {
+        let needsFlow = !blendOnly && glitch == nil || blur != nil      // blending needs no motion, a glitch morph finds its own
+        if (needsFlow || glitch != nil) && state.pyramidPair != pairIndex {
             buildPyramid(encoder, state)
             state.pyramidPair = pairIndex
         }
         if needsFlow { runPyramid(encoder, state, alpha: searchAlpha) }
+        /// The picture between the two frames, by the clip's method (plain mix where the GPU can't do a glitch morph).
+        func between(_ target: MTLTexture) -> Bool {
+            if let glitch, let engine = glitchMorph {
+                if state.glitch == nil { state.glitch = engine.makeState(width: width, height: height) }
+                if let kept = state.glitch {
+                    encoder.endEncoding()
+                    let lod = min(GlitchMorphEngine.level(width: width, height: height), state.pyrA.count - 1)
+                    let made = engine.encode(&commandBuffer, kept, pair: pairIndex, look: glitch, a: state.texA, b: state.texB,
+                                             sourceA: state.pyrA[lod], sourceB: state.pyrB[lod], alpha: Float(alpha), target: target)
+                    guard made, let next = commandBuffer.makeComputeCommandEncoder() else { return false }
+                    encoder = next
+                    return true
+                }
+            }
+            compose(encoder, state, plain: blendOnly || glitch != nil, alpha: Float(alpha), target: target)
+            return true
+        }
         if let blur {
             var base = state.texA
             if mode == .mix {
                 let target = ensure(&state.base, width, height)
-                compose(encoder, state, plain: blendOnly, alpha: Float(alpha), target: target)
+                guard between(target) else { return plain() }
                 base = target
             } else if mode == .second {
                 base = state.texB
             }
             smear(encoder, state, base: base, blur: blur)
         } else {
-            compose(encoder, state, plain: blendOnly, alpha: Float(alpha), target: state.outTexture)
+            guard between(state.outTexture) else { return plain() }
         }
         encoder.endEncoding()
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
         withExtendedLifetime((textureA, textureB)) {}
-        if commandBuffer.status == .error {
+        if commandBuffer.status == .error || glitch != nil && glitchMorph?.failed == true {
             broken = true       // a GPU that can't do it: every clip draws its nearer frame from now on
             return plain()
         }
