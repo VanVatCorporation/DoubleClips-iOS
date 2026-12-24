@@ -86,7 +86,8 @@ enum ClipAnimationLoader {
     
     /// The animations a clip's own In / Out picker offers: "text-..." ones are small moves for single letters, used by text animations.
     static func listForClips(_ direction: ClipAnimation.Direction) -> [ClipAnimation] {
-        list(direction).filter { !$0.id.hasPrefix("text-") }
+        let all = list(direction)
+        return all.filter { !$0.id.hasPrefix("text-") && !$0.spansClip } + all.filter(\.spansClip)
     }
     
     static func isBuiltIn(_ id: String?) -> Bool {
@@ -129,8 +130,8 @@ enum ClipAnimationLoader {
     private static func prefix(_ source: String) -> String { source.isEmpty ? "" : source + ": " }
     
     private static let topKeys: Set<String> = [
-        "schema", "id", "name", "direction", "defaultDuration", "referenceFrames",
-        "mirrorOf", "channels", "description", "author"
+        "schema", "id", "name", "direction", "span", "defaultDuration", "referenceFrames",
+        "mirrorOf", "artwork", "channels", "description", "author"
     ]
     
     /// Parses and validates without registering. `extraBases` are animations a "mirrorOf" may point
@@ -186,6 +187,13 @@ enum ClipAnimationLoader {
             }
         }
         
+        // "span": "clip" makes an "in" a combo: one animation over the whole clip (ClipAnimation.spansClip).
+        let spansClip = top["span"] != nil
+        if spansClip {
+            guard try reqString(top, "span", "$", 8) == "clip" else { throw ClipAnimationFormatError("$.span: must be \"clip\"") }
+            guard direction == .in else { throw ClipAnimationFormatError("$.span: only an \"in\" animation can span the clip") }
+        }
+        
         let hasMirror = top["mirrorOf"] != nil
         let hasChannels = top["channels"] != nil
         guard hasMirror != hasChannels else {
@@ -198,7 +206,9 @@ enum ClipAnimationLoader {
             guard let base else {
                 throw ClipAnimationFormatError("$.mirrorOf: '\(baseID)' is not registered (load it first)", missingMirrorBase: true)
             }
+            guard top["artwork"] == nil else { throw ClipAnimationFormatError("$.artwork: a mirrorOf animation shows its base's artwork") }
             guard baseID != id else { throw ClipAnimationFormatError("$.mirrorOf: can't mirror itself") }
+            guard !spansClip, !base.spansClip else { throw ClipAnimationFormatError("$.mirrorOf: a whole-clip animation has no mirror") }
             return ClipAnimation.mirror(of: base, id: id, name: name!, direction: direction, defaultDuration: Float(duration))
         }
         
@@ -224,7 +234,39 @@ enum ClipAnimationLoader {
             curves[channel] = try parseCurve(try asObject(value, path), channel, referenceFrames, path)
         }
         return ClipAnimation(id: id, name: name!, direction: direction, defaultDuration: Float(duration),
-                             curves: curves, reversed: false, referenceFrames: referenceFrames)
+                             curves: curves, reversed: false, referenceFrames: referenceFrames,
+                             art: top["artwork"] == nil ? [] : try parseArtwork(try asObject(top["artwork"], "$.artwork")), spansClip: spansClip)
+    }
+    
+    /// "artwork": { "shapes": [ { "kind", "x", "y", "w", "h", "turn", "color" }, ... ] }: same rules as ClipAnimationLoader.java.
+    private static func parseArtwork(_ m: [String: Any]) throws -> [ClipAnimation.ArtShape] {
+        try allowKeys(m, "$.artwork", ["shapes"])
+        guard let shapes = m["shapes"] as? [Any] else { throw ClipAnimationFormatError("$.artwork.shapes: must be an array") }
+        guard (1...ClipAnimation.maxArtShapes).contains(shapes.count) else {
+            throw ClipAnimationFormatError("$.artwork.shapes: 1 to \(ClipAnimation.maxArtShapes) shapes")
+        }
+        return try shapes.enumerated().map { index, item in
+            let path = "$.artwork.shapes[\(index)]"
+            let s = try asObject(item, path)
+            try allowKeys(s, path, ["kind", "x", "y", "w", "h", "turn", "color"])
+            guard let kind = ClipAnimation.artKinds.firstIndex(of: try reqString(s, "kind", path, 16)) else {
+                throw ClipAnimationFormatError("\(path).kind: one of \(ClipAnimation.artKinds.joined(separator: ", "))")
+            }
+            let color = try reqString(s, "color", path, 7)
+            guard color.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) != nil, let rgb = Int(color.dropFirst(), radix: 16) else {
+                throw ClipAnimationFormatError("\(path).color: a colour like #FFD60A")
+            }
+            func number(_ key: String, _ range: ClosedRange<Double>, _ fallback: Double?) throws -> Double {
+                if let fallback, s[key] == nil { return fallback }
+                let v = try reqNumber(s, key, path)
+                guard range.contains(v) else { throw ClipAnimationFormatError("\(path).\(key): \(fmt(range.lowerBound)) to \(fmt(range.upperBound))") }
+                return v
+            }
+            return ClipAnimation.ArtShape(kind: kind, x: try number("x", -4...4, 0), y: try number("y", -4...4, 0),
+                                          w: try number("w", 0.005...4, nil), h: try number("h", 0.005...4, nil),
+                                          turnDegrees: try number("turn", -360...360, 0),
+                                          red: Double(rgb >> 16) / 255, green: Double(rgb >> 8 & 255) / 255, blue: Double(rgb & 255) / 255)
+        }
     }
     
     static func parseCurve(_ m: [String: Any], _ channel: ClipAnimation.Channel,

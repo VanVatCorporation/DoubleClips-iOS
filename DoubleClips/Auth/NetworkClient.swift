@@ -95,6 +95,24 @@ class NetworkClient {
         }
     }
     
+    /// The old backend set authToken for this host and the new one sets it for the whole domain: two cookies to the store, which would
+    /// leave it open which account is signed in. The one just received wins.
+    private func dropReplacedCookies(_ response: URLResponse?) {
+        guard let http = response as? HTTPURLResponse, let url = http.url,
+              let headers = http.allHeaderFields as? [String: String] else { return }
+        for new in HTTPCookie.cookies(withResponseHeaderFields: headers, for: url) {
+            if let expires = new.expiresDate, expires <= Date() { continue }   // a deletion, done by the store itself
+            for old in cookieStorage.cookies(for: url) ?? [] where old.name == new.name && old.domain != new.domain {
+                cookieStorage.deleteCookie(old)
+            }
+        }
+    }
+    
+    func hasCookie(_ name: String) -> Bool {
+        guard let url = URL(string: baseURL) else { return false }
+        return cookieStorage.cookies(for: url)?.contains { $0.name == name } ?? false
+    }
+    
     func clearCookies() {
         if let cookies = cookieStorage.cookies {
             for cookie in cookies {
@@ -149,6 +167,7 @@ class NetworkClient {
             }
             
             // Save cookies after response
+            self?.dropReplacedCookies(response)
             self?.saveCookies()
             
             do {

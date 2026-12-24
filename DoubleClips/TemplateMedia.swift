@@ -55,10 +55,11 @@ enum TemplateMedia {
     }
 
     /// Normalize: the gain in the template was measured on the maker's sound, so it is measured again on the user's.
-    static func normalize(_ timeline: EditingView.Timeline, projectPath: String) async {
+    static func normalize(_ timeline: EditingView.Timeline, projectPath: String, changedSounds: Set<String>) async {
         var gains: [String: Float] = [:]        // the pieces of a repeated clip start on the same footage: one gain for all of them
         for clip in timeline.tracks.flatMap({ $0.clips })
-        where clip.audioNormalize && clip.type == .video && clip.isClipHasAudio && clip.clipName.hasPrefix("template-slot-") {
+        where clip.audioNormalize && (clip.type == .video && clip.isClipHasAudio && clip.clipName.hasPrefix("template-slot-")
+                                      || clip.type == .audio && changedSounds.contains(clip.clipName)) {
             let key = "\(clip.clipName)|" + (clip.isReverse ? "e\(clip.endClipTrim)" : "s\(clip.startClipTrim)")
             if gains[key] == nil {
                 let url = clip.mediaURL(projectPath: projectPath), from = Double(clip.startClipTrim)

@@ -142,6 +142,7 @@ extension EditingView {
     
     struct ClipPropertiesEditor: View {
         @ObservedObject var clip: EditingView.Clip
+        @ObservedObject private var gizmo = GizmoModeState.shared
         let commandManager: CommandManager
         let playhead: Float
         let frameRate: Int
@@ -204,6 +205,21 @@ extension EditingView {
                         .font(.system(size: 13)).foregroundColor(.white).tint(Color.mdPrimary)
                     prop("Pivot X", \.valuePivotX, 0...1, reset: 0.5)
                     prop("Pivot Y", \.valuePivotY, 0...1, reset: 0.5)
+                    Text(L("Handles on the preview"))
+                        .font(.system(size: 12)).foregroundColor(.white.opacity(0.7)).frame(maxWidth: .infinity, alignment: .leading)
+                    Picker("", selection: Binding(get: { gizmo.mode(for: clip.id) }, set: { gizmo.set($0, for: clip.id) })) {
+                        Text(L("Box")).tag(GizmoModeState.Mode.box)
+                        Text(L("Perspective")).tag(GizmoModeState.Mode.perspective)
+                        Text(L("Pivot")).tag(GizmoModeState.Mode.pivot)
+                    }
+                    .pickerStyle(.segmented)
+                    KeyedSectionTitle(text: "Perspective", mode: sectionKeyMode(EditingView.VideoProperties.ValueType.perspective), enabled: playheadInsideClip) {
+                        toggleSectionKeys(EditingView.VideoProperties.ValueType.perspective, name: "Perspective")
+                    }
+                    Button { resetPerspective() } label: {
+                        Text(L("Reset perspective")).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .tint(Color.mdPrimary)
                     
                     KeyedSectionTitle(text: "Look", mode: sectionKeyMode(Self.lookTypes), enabled: playheadInsideClip) {
                         toggleSectionKeys(Self.lookTypes, name: "Look")
@@ -392,6 +408,25 @@ extension EditingView {
                 redo: { target.videoProperties = props; target.keyframes = keys; target.duration = afterDuration; onChanged() }
             ))
             onChanged()
+        }
+        
+        private func resetPerspective() {
+            let beforeProps = clip.videoProperties, beforeKeys = clip.keyframes
+            var props = beforeProps, keys = beforeKeys
+            for type in EditingView.VideoProperties.ValueType.perspective {
+                if keys.isAnimated(type), playheadInsideClip {
+                    keys.setKey(type, atLocal: localTime, value: 0, base: beforeProps, clipStartTime: clip.startTime, frameRate: frameRate)
+                } else {
+                    props.setValue(0, type)
+                }
+            }
+            guard props != beforeProps || keys != beforeKeys else { return }
+            let target = clip
+            commandManager.execute(GenericCommand(
+                description: "Reset perspective: \(clip.clipName)",
+                undo: { target.videoProperties = beforeProps; target.keyframes = beforeKeys; onChanged() },
+                redo: { target.videoProperties = props; target.keyframes = keys; onChanged() }
+            ))
         }
         
         // MARK: Linked pairs and sections

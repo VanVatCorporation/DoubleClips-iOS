@@ -159,6 +159,8 @@ extension EditingView {
         /// Keys another platform (or a newer build) wrote that this build doesn't model: written back on save (UnknownKeys.swift).
         var unknownKeys: [String: JSONValue] = [:]
         @Published var isLockedForTemplate: Bool
+        /// Text: whoever uses this project as a template may also change the text's font and colour (its words can be changed unless it is locked).
+        @Published var allowTemplateStyle = false
         @Published var isReverse: Bool
         @Published var removeBackground: Bool = false
         /// Remove Background's Edge controls: feather 0...100, shift -100...100 (shrink / grow), sharpness 0...100 (same keys as Desktop and Android).
@@ -192,6 +194,9 @@ extension EditingView {
         @Published var audioDenoiseDb: Float = 12
         /// Voice clean-up of an audio clip (VoiceCleanup.swift): "echo", "enhance" or nil = off. Same key as Desktop / Android.
         @Published var voiceCleanup: String?
+        /// Voice filter (VoiceFilter.swift): its id, nil = none, and how strong it is (0 ... 1). Same keys as Android / Desktop.
+        @Published var voiceFilter: String?
+        @Published var voiceFilterAmount: Float = 1
         
         @Published var additionalFFmpegCommand: String?
         @Published var sceneConfig: String?        // SCENE_3D
@@ -262,11 +267,12 @@ extension EditingView {
             case isClipHasAudio
             case isMute
             case isLockedForTemplate
+            case allowTemplateStyle
             case isReverse
             case removeBackground, removeBackgroundFeather, removeBackgroundShift, removeBackgroundSharpness
             case audioVolume
             case audioGainDb, audioPan, audioVolumeL, audioVolumeR, audioFadeIn, audioFadeOut, audioPitchSemitones, audioAdjustPitch
-            case audioNormalize, audioNormalizeDb, audioDuck, audioDuckDb, audioDenoise, audioDenoiseDb, voiceCleanup
+            case audioNormalize, audioNormalizeDb, audioDuck, audioDuckDb, audioDenoise, audioDenoiseDb, voiceCleanup, voiceFilter, voiceFilterAmount
             case additionalFFmpegCommand
             case sceneConfig
             case textureClipName
@@ -342,6 +348,7 @@ extension EditingView {
             self.isClipHasAudio = try container.decodeIfPresent(Bool.self, forKey: .isClipHasAudio) ?? false
             self.isMute = try container.decodeIfPresent(Bool.self, forKey: .isMute) ?? false
             self.isLockedForTemplate = try container.decodeIfPresent(Bool.self, forKey: .isLockedForTemplate) ?? false
+            self.allowTemplateStyle = try container.decodeIfPresent(Bool.self, forKey: .allowTemplateStyle) ?? false
             self.isReverse = try container.decodeIfPresent(Bool.self, forKey: .isReverse) ?? false
             self.audioVolume = try container.decodeIfPresent(Float.self, forKey: .audioVolume) ?? (self.isClipHasAudio ? 1 : 0)
             self.audioGainDb = try container.decodeIfPresent(Float.self, forKey: .audioGainDb) ?? 0
@@ -359,6 +366,8 @@ extension EditingView {
             self.audioDenoise = try container.decodeIfPresent(Bool.self, forKey: .audioDenoise) ?? false
             self.audioDenoiseDb = try container.decodeIfPresent(Float.self, forKey: .audioDenoiseDb) ?? 12
             self.voiceCleanup = (try? container.decodeIfPresent(String.self, forKey: .voiceCleanup)) ?? nil
+            self.voiceFilter = (try? container.decodeIfPresent(String.self, forKey: .voiceFilter)) ?? nil
+            self.voiceFilterAmount = ((try? container.decodeIfPresent(Float.self, forKey: .voiceFilterAmount)) ?? nil) ?? 1
             self.removeBackground = try container.decodeIfPresent(Bool.self, forKey: .removeBackground) ?? false
             self.removeBackgroundFeather = try container.decodeIfPresent(Float.self, forKey: .removeBackgroundFeather) ?? 0
             self.removeBackgroundShift = try container.decodeIfPresent(Float.self, forKey: .removeBackgroundShift) ?? 0
@@ -425,6 +434,7 @@ extension EditingView {
             try container.encode(isClipHasAudio, forKey: .isClipHasAudio)
             try container.encode(isMute, forKey: .isMute)
             try container.encode(isLockedForTemplate, forKey: .isLockedForTemplate)
+            try container.encode(allowTemplateStyle, forKey: .allowTemplateStyle)
             try container.encode(isReverse, forKey: .isReverse)
             try container.encode(removeBackground, forKey: .removeBackground)
             try container.encode(removeBackgroundFeather, forKey: .removeBackgroundFeather)
@@ -446,6 +456,8 @@ extension EditingView {
             try container.encode(audioDenoise, forKey: .audioDenoise)
             try container.encode(audioDenoiseDb, forKey: .audioDenoiseDb)
             try container.encodeIfPresent(voiceCleanup, forKey: .voiceCleanup)
+            try container.encodeIfPresent(voiceFilter, forKey: .voiceFilter)
+            try container.encode(voiceFilterAmount, forKey: .voiceFilterAmount)
             try container.encodeIfPresent(additionalFFmpegCommand, forKey: .additionalFFmpegCommand)
             try container.encodeIfPresent(sceneConfig, forKey: .sceneConfig)
             try container.encodeIfPresent(textureClipName, forKey: .textureClipName)
@@ -488,6 +500,15 @@ extension EditingView {
         /// frame, and `valueCropPanX/Y` (-1...1) slide the visible window over it (0 = centred, +1 = right / bottom edge). Not keyframed.
         var valueCropZoom: Float = 1
         var valueCropPanX: Float = 0
+        /// Perspective: how far the corners 0 TL, 1 TR, 2 BR, 3 BL are pulled, as fractions of the clip's box (Perspective.swift).
+        var valuePerspX0: Float = 0
+        var valuePerspY0: Float = 0
+        var valuePerspX1: Float = 0
+        var valuePerspY1: Float = 0
+        var valuePerspX2: Float = 0
+        var valuePerspY2: Float = 0
+        var valuePerspX3: Float = 0
+        var valuePerspY3: Float = 0
         var valueCropPanY: Float = 0
         var hasCrop: Bool { valueCropZoom > 1.0001 }
         /// Mirror (left/right, top/bottom) of the clip's picture; the same `flipH` / `flipV` keys desktop and Android write.
@@ -526,6 +547,7 @@ extension EditingView {
             case audioGain, audioPan, audioLeft, audioRight, audioPitch
             case animInStrength, animOutStrength
             case cropZoom, cropPanX, cropPanY
+            case perspX0, perspY0, perspX1, perspY1, perspX2, perspY2, perspX3, perspY3
             case chromaIntensity0, chromaShadow0, chromaFeather0, chromaCleanUp0
             case chromaIntensity1, chromaShadow1, chromaFeather1, chromaCleanUp1
             case chromaIntensity2, chromaShadow2, chromaFeather2, chromaCleanUp2
@@ -553,6 +575,14 @@ extension EditingView {
             valueCropZoom = try c.decodeIfPresent(Float.self, forKey: .valueCropZoom) ?? 1
             valueCropPanX = try c.decodeIfPresent(Float.self, forKey: .valueCropPanX) ?? 0
             valueCropPanY = try c.decodeIfPresent(Float.self, forKey: .valueCropPanY) ?? 0
+            valuePerspX0 = try c.decodeIfPresent(Float.self, forKey: .valuePerspX0) ?? 0
+            valuePerspY0 = try c.decodeIfPresent(Float.self, forKey: .valuePerspY0) ?? 0
+            valuePerspX1 = try c.decodeIfPresent(Float.self, forKey: .valuePerspX1) ?? 0
+            valuePerspY1 = try c.decodeIfPresent(Float.self, forKey: .valuePerspY1) ?? 0
+            valuePerspX2 = try c.decodeIfPresent(Float.self, forKey: .valuePerspX2) ?? 0
+            valuePerspY2 = try c.decodeIfPresent(Float.self, forKey: .valuePerspY2) ?? 0
+            valuePerspX3 = try c.decodeIfPresent(Float.self, forKey: .valuePerspX3) ?? 0
+            valuePerspY3 = try c.decodeIfPresent(Float.self, forKey: .valuePerspY3) ?? 0
             flipH = try c.decodeIfPresent(Bool.self, forKey: .flipH) ?? false
             flipV = try c.decodeIfPresent(Bool.self, forKey: .flipV) ?? false
             valueHue = try c.decodeIfPresent(Float.self, forKey: .valueHue) ?? 0
@@ -725,12 +755,34 @@ extension EditingView {
         var startTime: Float
         var duration: Float
         var effect: EffectTemplate
+        /// What the file calls the mode. Ask `timing` for when the blend happens.
         var mode: TransitionMode
+        /// Seconds from the cut to the middle of the blend, used when `custom` is on. Nil in a file made before it existed: OVERLAP
+        /// ran up to the cut then. Every transition written since has a number here (the same on Android and desktop).
+        var offset: Float? = 0
+        /// The Custom mode. A separate flag, because older versions fail on a mode they don't know (they play Overlap).
+        var custom: Bool = false
+        
+        /// When the blend happens (TransitionPlan).
+        var timing: TransitionMode {
+            if custom { return .custom }
+            if mode == .overlap && offset == nil { return .endFirst }
+            return mode
+        }
+        
+        /// Chooses the mode; `offset` counts for the custom one only.
+        mutating func setTiming(_ chosen: TransitionMode, offset: Float = 0) {
+            custom = chosen == .custom
+            mode = custom ? .overlap : chosen
+            self.offset = custom ? offset : 0
+        }
         
         enum TransitionMode: String, Codable {
             case endFirst = "END_FIRST"
             case overlap = "OVERLAP"
             case beginSecond = "BEGIN_SECOND"
+            /// Never written: a file has `custom` and `offset` instead.
+            case custom = "CUSTOM"
             
             init(from decoder: Decoder) throws {
                 let raw = try decoder.singleValueContainer().decode(String.self)
@@ -796,7 +848,7 @@ extension EditingView {
 }
 
 extension EditingView.TransitionClip {
-    enum CodingKeys: String, CodingKey { case trackIndex, startTime, duration, effect, mode }
+    enum CodingKeys: String, CodingKey { case trackIndex, startTime, duration, effect, mode, offset, custom }
     
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -808,7 +860,9 @@ extension EditingView.TransitionClip {
             duration: length,
             effect: try c.decodeIfPresent(EditingView.EffectTemplate.self, forKey: .effect)
                 ?? EditingView.EffectTemplate(style: "none", duration: Double(length), offset: Double(start)),
-            mode: try c.decodeIfPresent(TransitionMode.self, forKey: .mode) ?? .overlap
+            mode: try c.decodeIfPresent(TransitionMode.self, forKey: .mode) ?? .overlap,
+            offset: try c.decodeIfPresent(Float.self, forKey: .offset),
+            custom: try c.decodeIfPresent(Bool.self, forKey: .custom) ?? false
         )
     }
 }

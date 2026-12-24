@@ -47,8 +47,10 @@ struct TextMotion {
             return TextMotion(slot: exit, part: .out, t: t, from: end - outSeconds, to: end)
         }
         guard let loop = Slot(layer.textAnimations.loop, .loop) else { return nil }
-        let clipIn: Float = ClipAnimationLoader.get(layer.inAnimation.type, direction: .in) != nil ? layer.inAnimation.duration : 0
-        let clipOut: Float = ClipAnimationLoader.get(layer.outAnimation.type, direction: .out) != nil ? layer.outAnimation.duration : 0
+        let inDef = ClipAnimationLoader.get(layer.inAnimation.type, direction: .in)      // (a combo moves the block all along: no window to wait for)
+        let outDef = ClipAnimation.outBeside(inDef, ClipAnimationLoader.get(layer.outAnimation.type, direction: .out))
+        let clipIn: Float = inDef.map { $0.spansClip ? 0 : layer.inAnimation.duration } ?? 0
+        let clipOut: Float = outDef != nil ? layer.outAnimation.duration : 0
         let from = max(start + inSeconds, start + ClipAnimation.fitDuration(clipIn, other: clipOut, clip: duration))
         let to = min(end - outSeconds, end - ClipAnimation.fitDuration(clipOut, other: clipIn, clip: duration))
         guard t >= from, t < to else { return nil }
@@ -64,23 +66,33 @@ struct TextMotion {
     var order: String { slot.style.order }
     
     /// The look of the whole text, when it is not (or can't be) split.
-    var whole: ClipAnimationFrame { frame(0, 0) }
+    var whole: ClipAnimationFrame { frame(0, 0, echo: 0, of: 0) }
     
     /// The look of one unit; `frac` is its rank as 0...1 (0 = first to start).
-    func unit(_ frac: Float) -> ClipAnimationFrame { frame(frac, min(max(slot.style.stagger, 0), 0.95)) }
+    func unit(_ frac: Float) -> ClipAnimationFrame { echo(frac, 0) }
     
-    private func frame(_ frac: Float, _ stagger: Float) -> ClipAnimationFrame {
+    /// How many ghosts follow each unit.
+    var echoes: Int { slot.style.echoes }
+    
+    /// The look of a unit's `k`th ghost: the unit's own, a little earlier. The same as `unit` while the unit stands still.
+    func echo(_ frac: Float, _ k: Int) -> ClipAnimationFrame { frame(frac, min(max(slot.style.stagger, 0), 0.95), echo: k, of: slot.style.echoes) }
+    
+    /// How much of the `k`th ghost shows (the unit itself, 0: all of it).
+    func echoOpacity(_ k: Int) -> Float { pow(slot.style.echoFade, Float(k)) }
+    
+    private func frame(_ frac: Float, _ stagger: Float, echo: Int, of echoes: Int) -> ClipAnimationFrame {
         let window = to - from
         var strength = slot.strength
         var look = ClipAnimationFrame.neutral
         if part == .loop {
-            let phase = (t - from) / slot.seconds - stagger * frac
+            let phase = (t - from) / slot.seconds - stagger * frac - Float(echo) * slot.style.echoGap
             look = slot.animation.evaluate(phase - phase.rounded(.down))
             if easeIn { strength *= min(1, (t - from) / Self.easeSeconds) }
             if easeOut { strength *= min(1, (to - t) / Self.easeSeconds) }
         } else {
-            let length = max(window * (1 - stagger), 0.001)
-            let e = t - from - stagger * window * frac
+            // The unit runs ahead a little, so its last ghost arrives as the window ends.
+            let length = max(window * (1 - stagger), 0.001) / (1 + Float(echoes) * slot.style.echoGap)
+            let e = t - from - stagger * window * frac - Float(echo) * slot.style.echoGap * length
             if e < 0 { if part == .in { look = slot.animation.evaluate(0) } }              // not started yet
             else if e >= length { if part == .out { look = slot.animation.evaluate(1) } }  // finished
             else { look = slot.animation.evaluate(e / length) }

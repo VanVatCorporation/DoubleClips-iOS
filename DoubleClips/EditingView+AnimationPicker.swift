@@ -13,6 +13,7 @@ extension EditingView {
         let current: String
         let onPick: (String) -> Void
         @Environment(\.dismiss) private var dismiss
+        @State private var query = ""
         
         private let columns = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top),
                                     count: Constants.STYLE_GRID_COLUMNS)
@@ -30,20 +31,28 @@ extension EditingView {
                 .padding()
                 .background(Color(hex: "#1A1A1A"))
                 
+                StyleSearchField(text: $query).padding(.horizontal).padding(.vertical, 8).background(Color(hex: "#1A1A1A"))
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 12) {
-                        tile(title: L("None"), selected: current.isEmpty || current == "none", animation: nil) { onPick("none"); dismiss() }
-                        ForEach(ClipAnimationLoader.listForClips(direction), id: \.id) { animation in
-                            tile(title: animation.name, selected: current == animation.id, animation: animation) {
+                        if query.isEmpty {
+                            tile(title: L("None"), selected: current.isEmpty || current == "none", animation: nil) { onPick("none"); dismiss() }
+                        }
+                        ForEach(found, id: \.id) { animation in
+                            tile(title: animation.listName, selected: current == animation.id, animation: animation) {
                                 onPick(animation.id); dismiss()
                             }
                         }
                     }
                     .padding()
+                    if found.isEmpty { StyleSearchEmpty() }
                 }
                 .background(Color(hex: "#111111"))
             }
             .background(Color(hex: "#111111"))
+        }
+        
+        private var found: [ClipAnimation] {
+            ClipAnimationLoader.listForClips(direction).filter { StyleSearch.matches(query, $0.listName, $0.id) }
         }
         
         private func tile(title: String, selected: Bool, animation: ClipAnimation?, action: @escaping () -> Void) -> some View {
@@ -134,7 +143,7 @@ extension EditingView {
         
         private var currentName: String {
             if isNone { return "None" }
-            return ClipAnimationLoader.get(animation.type, direction: direction)?.name
+            return ClipAnimationLoader.get(animation.type, direction: direction)?.listName
                 ?? "\(animation.type) (not installed)"
         }
         

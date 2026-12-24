@@ -4,23 +4,24 @@ import Foundation
 //
 // A transition belongs to the END of a clip ("A") and joins it to the next clip on the same track
 // ("B"): Android's Clip.endTransition / endTransitionEnabled. This file decides WHEN the blend
-// happens and how far each clip has to be shown beyond its own range, from the same numbers
-// Android's exporters use:
+// happens and how far each clip has to be shown beyond its own range, from the same numbers as
+// TransitionTiming.java on Android and desktop (T = end of A = the cut, d = duration, o = custom offset):
 //
-//   FXCommandEmitter (FFmpeg xfade offset, relative to the start of A, T = end of A, d = duration)
-//     END_FIRST     A - 2d   -> blend over [T - 2d, T - d)   done before the cut
-//     OVERLAP       A -  d   -> blend over [T -  d, T)       finishes at the cut
-//     BEGIN_SECOND  A        -> blend over [T, T + d)        starts at the cut
-//   OpenGLEdit.findActiveTransition (Android's GPU export) implements the OVERLAP row exactly:
-//   window [T - d, T), progress = (t - start) / d, A drawn as usual, B drawn BEFORE its own start.
+//     END_FIRST     [T - d, T)              the first clip ends inside the blend, which finishes at the cut
+//     OVERLAP       [T - d/2, T + d/2)      half on each side
+//     BEGIN_SECOND  [T, T + d)              starts at the cut
+//     CUSTOM        [T + o - d/2, T + o + d/2)   the middle of the blend sits o seconds from the cut (below 0 = earlier)
+//
+// Files made before the offset was stored have their OVERLAP where END_FIRST is now; `TransitionClip.timing`
+// reads them that way, so an older project keeps its look.
 //
 // While the blend runs, both clips draw at the SAME timeline position (not shifted):
 //   - B shows the footage that lies before its trim-in point (or its first frame, held, when the
 //     clip isn't trimmed there) -> "pre-roll", `preRoll[B]`
-//   - A keeps going past its nominal end when the window reaches beyond it (BEGIN_SECOND), with the
+//   - A keeps going past its nominal end when the window reaches beyond it, with the
 //     footage after its trim-out, or its last frame held -> "post-roll", `postRoll[A]`
 // and after the blend the new clip simply takes over: A is visible only until the window's end, B
-// from the window's start (END_FIRST finishes before B's nominal start, so B is already showing).
+// from the window's start (a custom blend may finish before the cut: B is then already showing).
 //
 // Same rules as the Android knot: the two clips must touch (within the snap threshold) and be the
 // neighbours in start-time order. Only pictures transition (video / image on both sides), as in
@@ -71,22 +72,48 @@ struct TransitionPlan {
         return pairs
     }
     
-    /// Longest blend that fits: OVERLAP needs A to last that long, END_FIRST twice that (it ends
-    /// one duration before the cut), BEGIN_SECOND needs B to last that long.
-    static func maxDuration(mode: EditingView.TransitionClip.TransitionMode, a: EditingView.Clip, b: EditingView.Clip) -> Float {
+    /// A custom offset kept where the shortest blend still fits: from the start of A to the end of B.
+    static func clampOffset(_ offset: Float, a: EditingView.Clip, b: EditingView.Clip) -> Float {
+        let least = Constants.TRANSITION_MIN_SECONDS / 2
+        guard offset.isFinite else { return 0 }
+        return max(min(0, least - a.duration), min(max(0, b.duration - least), offset))
+    }
+    
+    /// Longest blend that fits: END_FIRST lies in A and BEGIN_SECOND in B. OVERLAP takes half from each side and may be as long as the
+    /// shorter clip, so a clip with an overlap at both ends has room for both. CUSTOM must start after A does and finish before B does.
+    static func maxDuration(mode: EditingView.TransitionClip.TransitionMode, offset: Float, a: EditingView.Clip, b: EditingView.Clip) -> Float {
         switch mode {
-        case .overlap: return a.duration
-        case .endFirst: return a.duration / 2
+        case .endFirst: return a.duration
+        case .overlap: return min(a.duration, b.duration)
         case .beginSecond: return b.duration
+        case .custom:
+            let o = clampOffset(offset, a: a, b: b)
+            return max(0, 2 * min(a.duration + o, b.duration - o))
+        }
+    }
+    
+    static func maxDuration(_ t: EditingView.TransitionClip, a: EditingView.Clip, b: EditingView.Clip) -> Float {
+        maxDuration(mode: t.timing, offset: t.offset ?? 0, a: a, b: b)
+    }
+    
+    /// Seconds from the cut to the middle of the blend.
+    static func centre(mode: EditingView.TransitionClip.TransitionMode, duration: Float, offset: Float) -> Float {
+        switch mode {
+        case .endFirst: return -duration / 2
+        case .overlap: return 0
+        case .beginSecond: return duration / 2
+        case .custom: return offset
         }
     }
     
     /// The window's start and end for a transition of `duration` at the cut `cut`.
-    static func windowRange(mode: EditingView.TransitionClip.TransitionMode, cut: Float, duration: Float) -> (start: Float, end: Float) {
-        switch mode {
-        case .endFirst: return (cut - 2 * duration, cut - duration)
-        case .overlap: return (cut - duration, cut)
+    static func windowRange(mode: EditingView.TransitionClip.TransitionMode, cut: Float, duration: Float, offset: Float) -> (start: Float, end: Float) {
+        switch mode {       // the ends that lie on the cut are the cut exactly
+        case .endFirst: return (cut - duration, cut)
         case .beginSecond: return (cut, cut + duration)
+        case .overlap, .custom:
+            let middle = cut + centre(mode: mode, duration: duration, offset: offset)
+            return (middle - duration / 2, middle + duration / 2)
         }
     }
     
@@ -99,12 +126,13 @@ struct TransitionPlan {
             let style = normalizedStyle(transition.effect.style)
             guard style != "none", !style.isEmpty, isPicture(a), isPicture(b) else { continue }
             
-            let limit = maxDuration(mode: transition.mode, a: a, b: b)
+            let limit = maxDuration(transition, a: a, b: b)
             let duration = min(max(transition.duration, 0), limit)
-            guard duration >= Constants.TRANSITION_MIN_SECONDS else { continue }
+            guard duration >= Constants.TRANSITION_MIN_SECONDS - 0.0001 else { continue }
             
             let cut = a.startTime + a.duration
-            let range = windowRange(mode: transition.mode, cut: cut, duration: duration)
+            let range = windowRange(mode: transition.timing, cut: cut, duration: duration,
+                                    offset: clampOffset(transition.offset ?? 0, a: a, b: b))
             
             plan.windows.append(Window(aID: a.id, bID: b.id, style: style, start: range.start, end: range.end))
             plan.preRoll[b.id] = max(plan.preRoll[b.id] ?? 0, max(0, b.startTime - range.start))

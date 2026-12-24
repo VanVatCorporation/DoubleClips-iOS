@@ -427,11 +427,11 @@ extension EditingView {
         private func renderTextUnits(_ layer: RenderLayer, spec blockSpec: TextSpec, motion: TextMotion?, props: VideoProperties,
                                      canvas: CGSize, time t: Float) -> CIImage? {
             let inDef = ClipAnimationLoader.get(layer.inAnimation.type, direction: .in)
-            let outDef = ClipAnimationLoader.get(layer.outAnimation.type, direction: .out)
+            let outDef = ClipAnimation.outBeside(inDef, ClipAnimationLoader.get(layer.outAnimation.type, direction: .out))
             if motion == nil && inDef == nil && outDef == nil { return nil }
             var spec = blockSpec
             if let motion, let mode = motion.unitMode { spec.style.unitMode = mode; spec.style.order = motion.order }
-            let inRaw: Float = inDef != nil ? layer.inAnimation.duration : 0
+            let inRaw = ClipAnimation.inSeconds(inDef, slot: layer.inAnimation.duration, clip: layer.duration)
             let outRaw: Float = outDef != nil ? layer.outAnimation.duration : 0
             let inDur: Float = inDef != nil ? ClipAnimation.fitDuration(inRaw, other: outRaw, clip: layer.duration) : 0
             let outDur: Float = outDef != nil ? ClipAnimation.fitDuration(outRaw, other: inRaw, clip: layer.duration) : 0
@@ -457,6 +457,13 @@ extension EditingView {
             let pivotCanvasY = CGFloat(props.valuePosY) + CGFloat(block.offsetY) * canvas.height + originY + pivotY * th
             let blockRot = CGFloat(props.value(.rotInRadians)) + CGFloat(block.rotationDegrees) * .pi / 180
             let cosB = cos(blockRot), sinB = sin(blockRot)
+            
+            // The perspective is the whole block's: a unit is placed as without it, then goes through it.
+            let corners = props.perspective
+            let blockBox = [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 1, y: 1), CGPoint(x: 0, y: 1)].map { p -> CGPoint in
+                let x = (p.x - pivotX) * tw * scaleX, y = (p.y - pivotY) * th * scaleY
+                return CGPoint(x: pivotCanvasX + x * cosB - y * sinB, y: pivotCanvasY + x * sinB + y * cosB)
+            }
             
             // The background box stays still under the units.
             var result: CIImage?
@@ -490,32 +497,46 @@ extension EditingView {
                 }
                 
                 if motion == nil { anim = anim.scaledDeviation(Self.animStrength(layer, in: inOpen, at: t)) }
-                let look = block.merged(with: anim)     // colours and light of both; the moves are applied apart
-                
-                // Unit centre on the canvas (y down): block-relative, scaled and turned about the pivot.
-                let dx = (unit.rect.midX - pivotX * tw) * scaleX
-                let dy = (unit.rect.midY - pivotY * th) * scaleY
-                let cx = pivotCanvasX + dx * cosB - dy * sinB + CGFloat(anim.offsetX) * canvas.width
-                let cy = pivotCanvasY + dx * sinB + dy * cosB + CGFloat(anim.offsetY) * canvas.height
-                let rotation = blockRot + CGFloat(anim.rotationDegrees) * .pi / 180
-                // A letter has no shape pass; a 3D turn or a stretch narrows it instead (Android / desktop do the same).
-                let narrowX = cos(CGFloat(anim.value(.turnY)) * .pi / 180) * CGFloat(anim.value(.stretchX))
-                let narrowY = cos(CGFloat(anim.value(.turnX)) * .pi / 180) * CGFloat(anim.value(.stretchY))
-                let sx = scaleX * CGFloat(anim.scale) * narrowX, sy = scaleY * CGFloat(anim.scale) * narrowY
-                guard abs(sx) > 0.001, abs(sy) > 0.001 else { continue }
-                
-                var image = Self.colorAdjusted(unit.image, props, anim: look)
-                if anim.hasWarp { image = Self.warped(image, anim: anim) }
-                // Blur isn't applied per unit (Android doesn't either).
-                let w = unit.rect.width, h = unit.rect.height
-                let transform = CGAffineTransform(translationX: -w / 2, y: -h / 2)
-                    .concatenating(CGAffineTransform(scaleX: sx, y: sy))
-                    .concatenating(CGAffineTransform(rotationAngle: -rotation))      // y-up: clockwise is negative
-                    .concatenating(CGAffineTransform(translationX: cx, y: canvas.height - cy))
-                let placed = image.transformed(by: transform)
-                result = result.map { placed.composited(over: $0) } ?? placed
+                // Its ghosts first (the same letter, a little earlier and fainter), then the letter itself on top.
+                let own = anim
+                for k in stride(from: motion?.echoes ?? 0, through: 0, by: -1) {
+                    if k > 0, let motion {
+                        anim = motion.echo(frac, k)
+                        if anim.isNeutral && own.isNeutral { continue }
+                    } else { anim = own }
+                    let look = block.merged(with: anim)     // colours and light of both; the moves are applied apart
+                    
+                    // Unit centre on the canvas (y down): block-relative, scaled and turned about the pivot.
+                    let dx = (unit.rect.midX - pivotX * tw) * scaleX
+                    let dy = (unit.rect.midY - pivotY * th) * scaleY
+                    let cx = pivotCanvasX + dx * cosB - dy * sinB + CGFloat(anim.offsetX) * canvas.width
+                    let cy = pivotCanvasY + dx * sinB + dy * cosB + CGFloat(anim.offsetY) * canvas.height
+                    let rotation = blockRot + CGFloat(anim.rotationDegrees) * .pi / 180
+                    // A letter has no shape pass; a 3D turn or a stretch narrows it instead (Android / desktop do the same).
+                    let narrowX = cos(CGFloat(anim.value(.turnY)) * .pi / 180) * CGFloat(anim.value(.stretchX))
+                    let narrowY = cos(CGFloat(anim.value(.turnX)) * .pi / 180) * CGFloat(anim.value(.stretchY))
+                    let sx = scaleX * CGFloat(anim.scale) * narrowX, sy = scaleY * CGFloat(anim.scale) * narrowY
+                    guard abs(sx) > 0.001, abs(sy) > 0.001 else { continue }
+                    
+                    var image = Self.colorAdjusted(unit.image, props, anim: look)
+                    if anim.hasWarp { image = Self.warped(image, anim: anim) }
+                    // Blur isn't applied per unit (Android doesn't either).
+                    let w = unit.rect.width, h = unit.rect.height
+                    let transform = CGAffineTransform(translationX: -w / 2, y: -h / 2)
+                        .concatenating(CGAffineTransform(scaleX: sx, y: sy))
+                        .concatenating(CGAffineTransform(rotationAngle: -rotation))      // y-up: clockwise is negative
+                        .concatenating(CGAffineTransform(translationX: cx, y: canvas.height - cy))
+                    if k > 0, let motion { image = Self.faded(image, motion.echoOpacity(k)) }
+                    guard let placed = Perspective.draw(image, transform, box: blockBox, corners: corners, canvasHeight: canvas.height) else { continue }
+                    result = result.map { placed.composited(over: $0) } ?? placed
+                }
             }
             return result
+        }
+        
+        /// The picture with only `amount` of its opacity left.
+        private static func faded(_ image: CIImage, _ amount: Float) -> CIImage {
+            image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(amount))])
         }
         
         /// Color adjustments (same order as FFmpegEdit: hue/sat/brightness → temperature → opacity),
@@ -578,7 +599,20 @@ extension EditingView {
             let transform = CGAffineTransform(translationX: -pivotLocal.x, y: -pivotLocal.y)
                 .concatenating(CGAffineTransform(rotationAngle: -theta))
                 .concatenating(CGAffineTransform(translationX: pivotCanvas.x, y: pivotCanvas.y))
-            var placed = scaledPicture.transformed(by: transform)
+            // Perspective (Perspective.swift): the box as it is placed, its corners pulled.
+            let corners = props.perspective
+            var placed: CIImage
+            if Perspective.isFlat(corners) {
+                placed = scaledPicture.transformed(by: transform)
+            } else {
+                let c = cos(theta), s = sin(theta)
+                let box = [CGPoint(x: 0, y: 0), CGPoint(x: 1, y: 0), CGPoint(x: 1, y: 1), CGPoint(x: 0, y: 1)].map { p -> CGPoint in
+                    let x = (p.x - pivotX) * scaledW, y = (p.y - pivotY) * scaledH
+                    return CGPoint(x: pivotCanvasDown.x + x * c - y * s, y: pivotCanvasDown.y + x * s + y * c)
+                }
+                guard let bent = Perspective.draw(scaledPicture, transform, box: box, corners: corners, canvasHeight: canvas.height) else { return nil }
+                placed = bent
+            }
             
             // Blur sigma is a fraction of the canvas WIDTH, applied to the drawn layer in canvas
             // pixels (Android blurs the layer after drawing it). Transparent surroundings fade in
@@ -681,14 +715,15 @@ extension EditingView {
         /// The clip's In / Out animation alone.
         private static func inOutFrame(_ layer: RenderLayer, at t: Float) -> ClipAnimationFrame {
             let inDef = ClipAnimationLoader.get(layer.inAnimation.type, direction: .in)
-            let outDef = ClipAnimationLoader.get(layer.outAnimation.type, direction: .out)
+            let outDef = ClipAnimation.outBeside(inDef, ClipAnimationLoader.get(layer.outAnimation.type, direction: .out))
             if inDef == nil && outDef == nil { return .neutral }
             
-            let inRaw: Float = inDef != nil ? layer.inAnimation.duration : 0
+            let inRaw = ClipAnimation.inSeconds(inDef, slot: layer.inAnimation.duration, clip: layer.duration)
             let outRaw: Float = outDef != nil ? layer.outAnimation.duration : 0
             if let inDef {
                 let inDur = ClipAnimation.fitDuration(inRaw, other: outRaw, clip: layer.duration)
-                let p = ClipAnimation.progress(elapsed: t - layer.startTime, duration: inDur)
+                var p = ClipAnimation.progress(elapsed: t - layer.startTime, duration: inDur)
+                if inDef.spansClip, t >= layer.startTime + layer.duration { p = 1 }     // held through a transition, like an Out
                 if p >= 0 { return inDef.evaluate(p).scaledDeviation(Self.animStrength(layer, in: true, at: t)) }
             }
             if let outDef {

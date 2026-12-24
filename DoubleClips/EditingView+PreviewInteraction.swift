@@ -37,6 +37,9 @@ extension EditingView {
         
         // Handle resizing + snapping (EditingView+PreviewHandles.swift)
         private var handle: Int?
+        /// What the grabbed handle does: resize the box, pull the corners, or move the pivot (GizmoModeState).
+        private var kind = GizmoModeState.Mode.box
+        private var flatQuad: [CGPoint] = []
         private var startQuad: [CGPoint] = []
         private var canvas: CGSize = .zero
         private var stretchToFull = false
@@ -51,7 +54,7 @@ extension EditingView {
         private var localTime: Float = 0
         private var frameRate = 30
         /// The properties a gesture can change.
-        private static let gestureChannels: [VideoProperties.ValueType] = [.posX, .posY, .rot, .scaleX, .scaleY]
+        private static let gestureChannels: [VideoProperties.ValueType] = [.posX, .posY, .rot, .scaleX, .scaleY] + VideoProperties.ValueType.perspective
         
         private var translation: CGSize = .zero
         private var scale: CGFloat = 1
@@ -63,7 +66,8 @@ extension EditingView {
         /// `handle`: the resize handle the gesture grabbed (nil = a move / pinch / twist). `otherQuads` are
         /// the other visible clips' boxes at the playhead, which the gesture can snap to.
         func begin(clip: Clip, playhead: Float, fit: CGFloat, frameRate: Int,
-                   canvas: CGSize, stretchToFull: Bool, otherQuads: [[CGPoint]], handle: Int? = nil, timeline: Timeline? = nil) {
+                   canvas: CGSize, stretchToFull: Bool, otherQuads: [[CGPoint]], handle: Int? = nil, kind: GizmoModeState.Mode = .box, timeline: Timeline? = nil) {
+            self.kind = handle == nil ? .box : kind
             target = clip
             trackTarget = timeline.flatMap { MotionTrackApply.trackedTarget($0, clip) }
             self.fit = max(fit, 0.0001)
@@ -83,7 +87,9 @@ extension EditingView {
             feedback.prepare()
             // The box the gesture started from (what is drawn at the playhead).
             startQuad = clip.quad(for: basis, canvas: canvas, stretchToFull: stretchToFull) ?? []
-            if startQuad.count != 4 { self.handle = nil }
+            flatQuad = clip.quad(for: basis, canvas: canvas, stretchToFull: stretchToFull, flat: true) ?? []
+            if startQuad.count != 4 || flatQuad.count != 4 { self.handle = nil; self.kind = .box }
+            livePivot = kind == .pivot ? basis : nil
         }
         
         func pan(_ t: CGSize) { translation = t; recompute() }
@@ -92,9 +98,15 @@ extension EditingView {
         
         private func recompute() {
             guard let clip = target else { return }
+            if kind == .pivot { movePivot(); return }
             var p = basis
             if let h = handle {
-                p = scaledByHandle(h)
+                if kind == .perspective {
+                    guard let pulled = pulledCorners(h) else { return }
+                    p = pulled
+                } else {
+                    p = scaledByHandle(h)
+                }
             } else {
             p.valuePosX = basis.valuePosX + Float(translation.width / fit)
             p.valuePosY = basis.valuePosY + Float(translation.height / fit)
@@ -136,9 +148,93 @@ extension EditingView {
             let state = LiveClipState(properties: props, keyframes: keys)
             LiveOverrides.shared.set(state, for: clip.id)
             
+            if kind == .perspective, let h = handle {
+                let c = p.perspective, i = h < 4 ? h : h - CanvasGizmo.top
+                infoText = L("Perspective") + String(format: ": %+.1f%% | %+.1f%%", c[i * 2] * 100, c[i * 2 + 1] * 100)
+            } else {
             infoText = String(format: "Pos X: %.0f | Pos Y: %.0f\nScale X: %.2f | Scale Y: %.2f | Rot: %.1f",
                               p.valuePosX, p.valuePosY, p.valueScaleX, p.valueScaleY, p.valueRot)
+            }
             tick += 1
+        }
+        
+        // MARK: Perspective and pivot
+        
+        /// The grabbed corner (or both corners of the grabbed edge) follows the finger; nil when the picture couldn't be drawn any more.
+        private func pulledCorners(_ h: Int) -> VideoProperties? {
+            var d = CGSize(width: translation.width / fit, height: translation.height / fit)
+            let first = h < 4 ? h : h - CanvasGizmo.top
+            var x: CGFloat?, y: CGFloat?
+            if snappingOn, h < 4 {
+                let limit = Constants.CANVAS_SNAP_SCREEN_POINTS / fit
+                let at = CGPoint(x: startQuad[h].x + d.width, y: startQuad[h].y + d.height)
+                x = snapLines.xs.min { abs($0 - at.x) < abs($1 - at.x) }.flatMap { abs($0 - at.x) <= limit ? $0 : nil }
+                y = snapLines.ys.min { abs($0 - at.y) < abs($1 - at.y) }.flatMap { abs($0 - at.y) <= limit ? $0 : nil }
+                if let x { d.width += x - at.x }
+                if let y { d.height += y - at.y }
+            }
+            guard let step = Perspective.boxStep(flatQuad, d) else { return nil }
+            var c = basis.perspective
+            for i in h < 4 ? [first] : [first, (first + 1) % 4] { c[i * 2] += step.x; c[i * 2 + 1] += step.y }
+            guard Perspective.drawable(c) else { return nil }
+            setGuides(x: x, y: y)
+            var p = basis
+            p.perspective = c
+            return p
+        }
+        
+        /// The clip's values while its pivot is dragged (the picture doesn't change, so nothing is rendered).
+        private(set) var livePivot: VideoProperties?
+        
+        /// The pivot follows the finger inside the box; the position changes with it so that the picture stays where it is.
+        private func movePivot() {
+            guard let clip = target,
+                  let step = Perspective.boxStep(flatQuad, CGSize(width: translation.width / fit, height: translation.height / fit)) else { return }
+            let w = hypot(flatQuad[1].x - flatQuad[0].x, flatQuad[1].y - flatQuad[0].y) * fit
+            let h = hypot(flatQuad[3].x - flatQuad[0].x, flatQuad[3].y - flatQuad[0].y) * fit
+            func at(_ value: CGFloat, _ length: CGFloat) -> Float {
+                if snappingOn, let stop = [0, 0.5, 1].first(where: { abs($0 - value) * length <= Constants.CANVAS_SNAP_SCREEN_POINTS }) { return Float(stop) }
+                return Float(min(max(value, 0), 1))
+            }
+            var p = basis
+            p.valuePivotX = at(CGFloat(basis.valuePivotX) + step.x, w)
+            p.valuePivotY = at(CGFloat(basis.valuePivotY) + step.y, h)
+            if let moved = clip.quad(for: p, canvas: canvas, stretchToFull: stretchToFull, flat: true) {
+                p.valuePosX += Float(flatQuad[0].x - moved[0].x)
+                p.valuePosY += Float(flatQuad[0].y - moved[0].y)
+            }
+            livePivot = p
+            infoText = String(format: "Pivot X: %.2f | Pivot Y: %.2f", p.valuePivotX, p.valuePivotY)
+            tick += 1
+        }
+        
+        /// The new pivot, and the position that goes with it: for the whole clip (every position keyframe moves along), or as a keyframe
+        /// where the pivot is animated.
+        private func finishPivot(_ clip: Clip, commandManager: CommandManager, onChanged: @escaping () -> Void) {
+            guard let to = livePivot, to.valuePivotX != basis.valuePivotX || to.valuePivotY != basis.valuePivotY else { return }
+            let beforeProps = startProps, beforeKeys = startKeys
+            var props = beforeProps, keys = beforeKeys
+            if keys.isAnimated(.pivotX) || keys.isAnimated(.pivotY) {
+                for type in [VideoProperties.ValueType.pivotX, .pivotY, .posX, .posY] {
+                    if keys.isAnimated(type) {
+                        keys.setKey(type, atLocal: localTime, value: to.value(type), base: beforeProps, clipStartTime: clip.startTime, frameRate: frameRate)
+                    } else {
+                        props.setValue(props.value(type) + to.value(type) - basis.value(type), type)
+                    }
+                }
+            } else {
+                func move(_ p: inout VideoProperties) {
+                    p.valuePivotX = to.valuePivotX; p.valuePivotY = to.valuePivotY
+                    p.valuePosX += to.valuePosX - basis.valuePosX; p.valuePosY += to.valuePosY - basis.valuePosY
+                }
+                move(&props)
+                for i in keys.keyframes.indices { move(&keys.keyframes[i].value) }
+            }
+            commandManager.execute(GenericCommand(
+                description: "Pivot: \(clip.clipName)",
+                undo: { clip.videoProperties = beforeProps; clip.keyframes = beforeKeys; onChanged() },
+                redo: { clip.videoProperties = props; clip.keyframes = keys; onChanged() }
+            ))
         }
         
         // MARK: Resize handles + snapping
@@ -218,8 +314,10 @@ extension EditingView {
                 LiveOverrides.shared.clear(clip.id)
                 infoText = nil
                 guideX = nil; guideY = nil
+                kind = .box; livePivot = nil
                 tick += 1
             }
+            if kind == .pivot { finishPivot(clip, commandManager: commandManager, onChanged: onChanged); return }
             guard let state = LiveOverrides.shared.state(for: clip.id) else { return }
             
             let beforeProps = startProps, beforeKeys = startKeys
@@ -231,7 +329,7 @@ extension EditingView {
             if beforeTracking?.isApplied == true, let followed = trackTarget {
                 let at = clip.startTime + localTime
                 let end = afterKeys.resolved(base: afterProps, clipStartTime: clip.startTime, at: at)
-                if end.valueRot == basis.valueRot {
+                if end.valueRot == basis.valueRot, end.perspective == basis.perspective {
                     MotionTrackApply.adjust(clip, followed, MotionTrackApply.Stage(canvas: canvas, stretch: stretchToFull, frameRate: frameRate), at: at,
                                             dx: Double(end.valuePosX - basis.valuePosX), dy: Double(end.valuePosY - basis.valuePosY),
                                             scaleX: basis.valueScaleX == 0 ? 1 : Double(end.valueScaleX / basis.valueScaleX),
@@ -350,6 +448,7 @@ extension EditingView {
         
         /// Mask editing (EditingView+Mask.swift): while on, every gesture drives the selected clip's mask.
         @ObservedObject private var maskEdit = MaskEditState.shared
+        @ObservedObject private var gizmo = GizmoModeState.shared
         /// The Background panel's eyedropper (EditingView+Background.swift): while it waits, a tap takes a colour instead of selecting.
         @ObservedObject private var chromaEdit = ChromaEditState.shared
         @StateObject private var maskSession = MaskEditSession()
@@ -392,10 +491,18 @@ extension EditingView {
                                let quad = selected.previewQuad(at: playhead, canvas: canvas, stretchToFull: settings.isStretchToFull,
                                                                live: LiveOverrides.shared.state(for: selected.id)) {
                                 let screen = quad.map { CGPoint(x: origin.x + $0.x * fit, y: origin.y + $0.y * fit) }
-                                if let h = CanvasGizmo.hit(screenQuad: screen, at: point) {
+                                let kind = gizmo.mode(for: selected.id)
+                                let grabbed: Int?
+                                if kind == .pivot {
+                                    let at = pivotPoint(selected, canvas: canvas, fit: fit, origin: origin)
+                                    grabbed = at.map { hypot(point.x - $0.x, point.y - $0.y) <= Constants.CANVAS_HANDLE_HIT_POINTS * 1.3 } == true ? 0 : nil
+                                } else {
+                                    grabbed = CanvasGizmo.hit(screenQuad: screen, at: point)
+                                }
+                                if let h = grabbed {
                                     session.begin(clip: selected, playhead: playhead, fit: fit, frameRate: settings.frameRate,
                                                   canvas: canvas, stretchToFull: settings.isStretchToFull,
-                                                  otherQuads: otherQuads(excluding: selected.id, canvas: canvas), handle: h, timeline: timeline)
+                                                  otherQuads: otherQuads(excluding: selected.id, canvas: canvas), handle: h, kind: kind, timeline: timeline)
                                     return
                                 }
                             }
@@ -508,7 +615,7 @@ extension EditingView {
                         CGPoint(x: canvas.width, y: canvas.height), CGPoint(x: 0, y: canvas.height)]
             }
             return clip.previewQuad(at: playhead, canvas: canvas, stretchToFull: settings.isStretchToFull,
-                                    live: LiveOverrides.shared.state(for: clip.id))
+                                    live: LiveOverrides.shared.state(for: clip.id), flat: true)     // a mask works in the clip's own box
         }
         
         /// The selected clip's mask outline + handles (live while a mask gesture is running), with a Done pill.
@@ -548,6 +655,17 @@ extension EditingView {
                 guard clip.id != id, clip.isActive(at: playhead) else { return nil }
                 return clip.previewQuad(at: playhead, canvas: canvas, stretchToFull: settings.isStretchToFull)
             }
+        }
+        
+        /// The clip's pivot on the screen (live while it is dragged).
+        private func pivotPoint(_ clip: Clip, canvas: CGSize, fit: CGFloat, origin: CGPoint) -> CGPoint? {
+            let live = LiveOverrides.shared.state(for: clip.id)
+            let p = session.target?.id == clip.id ? session.livePivot : nil
+            let props = p ?? (live?.keyframes ?? clip.keyframes).resolved(base: live?.properties ?? clip.videoProperties, clipStartTime: clip.startTime, at: playhead)
+            guard let q = clip.quad(for: props, canvas: canvas, stretchToFull: settings.isStretchToFull, flat: true), q.count == 4 else { return nil }
+            let u = CGFloat(props.valuePivotX), v = CGFloat(props.valuePivotY)
+            return CGPoint(x: origin.x + (q[0].x + u * (q[1].x - q[0].x) + v * (q[3].x - q[0].x)) * fit,
+                           y: origin.y + (q[0].y + u * (q[1].y - q[0].y) + v * (q[3].y - q[0].y)) * fit)
         }
         
         /// The boxes of followed objects (motion tracking) whose clip asks for it, also while playing.
@@ -601,19 +719,31 @@ extension EditingView {
                let quad = clip.previewQuad(at: playhead, canvas: canvas, stretchToFull: settings.isStretchToFull,
                                            live: LiveOverrides.shared.state(for: clip.id)) {
                 let pts = quad.map { CGPoint(x: origin.x + $0.x * fit, y: origin.y + $0.y * fit) }
+                let kind = gizmo.mode(for: id)
+                let accent = Color(hex: "#FFB340")
+                let color = kind == .perspective ? accent : Color.white
                 ZStack {
                     Path { path in
                         path.move(to: pts[0])
                         for p in pts.dropFirst() { path.addLine(to: p) }
                         path.closeSubpath()
                     }
-                    .stroke(Color.white, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+                    .stroke(color, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
                     
+                    if kind == .pivot, let at = pivotPoint(clip, canvas: canvas, fit: fit, origin: origin) {
+                        Circle().fill(Color.black.opacity(0.35)).overlay(Circle().stroke(accent, lineWidth: 2)).frame(width: 18, height: 18).position(at)
+                        Path { path in
+                            path.move(to: CGPoint(x: at.x - 15, y: at.y)); path.addLine(to: CGPoint(x: at.x + 15, y: at.y))
+                            path.move(to: CGPoint(x: at.x, y: at.y - 15)); path.addLine(to: CGPoint(x: at.x, y: at.y + 15))
+                        }
+                        .stroke(accent, lineWidth: 2)
+                    }
                     // Edge handles (a short bar along the edge) where the edge is long enough on screen.
+                    if kind != .pivot {
                     ForEach(0..<4, id: \.self) { i in
                         if CanvasGizmo.edgeIsLongEnough(pts, edge: i) {
                             let a = pts[i], b = pts[(i + 1) % 4]
-                            Capsule().fill(Color.white)
+                            Capsule().fill(color)
                                 .frame(width: 18, height: 6)
                                 .overlay(Capsule().stroke(Color.black.opacity(0.4), lineWidth: 0.5))
                                 .rotationEffect(.radians(atan2(b.y - a.y, b.x - a.x)))
@@ -621,9 +751,10 @@ extension EditingView {
                         }
                     }
                     ForEach(0..<4, id: \.self) { i in
-                        Circle().fill(Color.white).frame(width: 11, height: 11)
+                        Circle().fill(color).frame(width: 11, height: 11)
                             .overlay(Circle().stroke(Color.black.opacity(0.4), lineWidth: 0.5))
                             .position(pts[i])
+                    }
                     }
                 }
             }

@@ -37,7 +37,11 @@ extension EditingView.VideoProperties {
         (.audioGain, \.valueAudioGain), (.audioPan, \.valueAudioPan), (.audioLeft, \.valueAudioLeft),
         (.audioRight, \.valueAudioRight), (.audioPitch, \.valueAudioPitch),
         (.animInStrength, \.valueAnimInStrength), (.animOutStrength, \.valueAnimOutStrength),
-        (.cropZoom, \.valueCropZoom), (.cropPanX, \.valueCropPanX), (.cropPanY, \.valueCropPanY)
+        (.cropZoom, \.valueCropZoom), (.cropPanX, \.valueCropPanX), (.cropPanY, \.valueCropPanY),
+        (.perspX0, \.valuePerspX0), (.perspY0, \.valuePerspY0),
+        (.perspX1, \.valuePerspX1), (.perspY1, \.valuePerspY1),
+        (.perspX2, \.valuePerspX2), (.perspY2, \.valuePerspY2),
+        (.perspX3, \.valuePerspX3), (.perspY3, \.valuePerspY3)
     ]
     
     static func channel(for keyPath: WritableKeyPath<EditingView.VideoProperties, Float>) -> ValueType? {
@@ -72,6 +76,14 @@ extension EditingView.VideoProperties {
         case .animOutStrength: return "Out animation strength"
         case .cropZoom: return "Crop zoom"
         case .cropPanX: return "Crop pan X"
+        case .perspX0: return "Perspective top left X"
+        case .perspY0: return "Perspective top left Y"
+        case .perspX1: return "Perspective top right X"
+        case .perspY1: return "Perspective top right Y"
+        case .perspX2: return "Perspective bottom right X"
+        case .perspY2: return "Perspective bottom right Y"
+        case .perspX3: return "Perspective bottom left X"
+        case .perspY3: return "Perspective bottom left Y"
         case .cropPanY: return "Crop pan Y"
         default:
             // "Key 2 Intensity" (EditingView+ChromaKey.swift)

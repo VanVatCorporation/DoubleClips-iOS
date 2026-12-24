@@ -142,6 +142,9 @@ extension EditingView {
                 }
                 sectionTitle("Template")
                 stateRow("Lock media for template", { _ in true }, { $0.isLockedForTemplate }) { $0.isLockedForTemplate = $1 }
+                if clips.contains(where: { $0.type == .text }) {
+                    stateRow("Let template users change font and color", { $0.type == .text }, { $0.allowTemplateStyle }) { $0.allowTemplateStyle = $1 }
+                }
             }
             .id(revision)
         }

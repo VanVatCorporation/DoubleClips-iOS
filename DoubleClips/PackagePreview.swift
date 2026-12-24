@@ -68,7 +68,7 @@ struct PackageDraftScene {
         var layer = image("", start: 0, length: seconds)
         layer.kind = .text(spec)
         let shown = PackageTextAnimation(id: SharedPackage.draftTextID, name: t.name, author: nil, colorHex: nil, outlineColorHex: nil, outlineWidth: -1,
-                                         unit: t.unit, stagger: t.stagger, order: t.order, inId: inSlot?.type, outId: outSlot?.type, loopId: loopSlot?.type)
+                                         unit: t.unit, stagger: t.stagger, order: t.order, echoes: t.echoes, echoGap: t.echoGap, echoFade: t.echoFade, inId: inSlot?.type, outId: outSlot?.type, loopId: loopSlot?.type)
         SharedPackage.putDraft(shown)
         func part(_ s: EditingView.AnimationClip?) -> EditingView.AnimationClip? { s.map { .init(type: SharedPackage.draftTextID, duration: $0.duration) } }
         layer.textAnimations = .init(entrance: part(inSlot), exit: part(outSlot), loop: part(loopSlot))

@@ -85,14 +85,16 @@ extension EditingView.TransitionClip.TransitionMode {
         case .endFirst: return "End first"
         case .overlap: return "Overlap"
         case .beginSecond: return "Begin second"
+        case .custom: return "Custom"
         }
     }
     
     var explanation: String {
         switch self {
-        case .endFirst: return "The blend finishes right before the cut: the first clip's last moments blend into the second clip's opening footage."
-        case .overlap: return "The blend runs up to the cut: the second clip slides in while the first one ends."
+        case .endFirst: return "The blend finishes at the cut: the first clip ends inside it."
+        case .overlap: return "Half of the blend is before the cut, half after it."
         case .beginSecond: return "The blend starts at the cut: the first clip carries on while the second one is already playing."
+        case .custom: return "You choose how far the blend sits from the cut. Below 0 is earlier."
         }
     }
 }
@@ -176,6 +178,9 @@ extension EditingView {
         let onClose: () -> Void
         
         @State private var durationBefore: Float?
+        @State private var query = ""
+        /// The transition as it was when an offset drag began (one undo step for the whole drag).
+        @State private var offsetBefore: EditingView.TransitionClip?
         
         private var transition: EditingView.TransitionClip {
             clipA.endTransition ?? TransitionEditing.make(a: clipA, b: clipB)
@@ -187,7 +192,7 @@ extension EditingView {
             // Never a zero-width slider range, even for a very short clip.
             max(Constants.TRANSITION_MIN_SECONDS + 0.05,
                 min(Constants.TRANSITION_MAX_SECONDS,
-                    TransitionPlan.maxDuration(mode: transition.mode, a: clipA, b: clipB)))
+                    TransitionPlan.maxDuration(transition, a: clipA, b: clipB)))
         }
         
         var body: some View {
@@ -231,19 +236,22 @@ extension EditingView {
         }
         
         private var windowStart: Float {
-            TransitionPlan.windowRange(mode: transition.mode, cut: cut,
-                                       duration: min(transition.duration, maxDuration)).start
+            TransitionPlan.windowRange(mode: transition.timing, cut: cut,
+                                       duration: min(transition.duration, maxDuration), offset: transition.offset ?? 0).start
         }
         
         // MARK: Sections
         
         private var styleGrid: some View {
             let styles = TransitionCatalog.styles
+            let found = styles.filter { StyleSearch.matches(query, $0.title, $0.key) }
             return VStack(alignment: .leading, spacing: 8) {
                 Text("STYLE").font(.system(size: 11, weight: .bold)).foregroundColor(Color.mdPrimary)
+                StyleSearchField(text: $query)
+                if found.isEmpty { StyleSearchEmpty() }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
                                          count: Constants.STYLE_GRID_COLUMNS), spacing: 10) {
-                    ForEach(styles) { style in
+                    ForEach(found) { style in
                         let selected = TransitionPlan.normalizedStyle(transition.effect.style) == style.normalized
                         Button { setStyle(style.key) } label: { tile(style, selected: selected) }
                             .buttonStyle(.plain)
@@ -310,15 +318,24 @@ extension EditingView {
         private var modeSection: some View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("TIMING").font(.system(size: 11, weight: .bold)).foregroundColor(Color.mdPrimary)
-                Picker("Timing", selection: Binding(get: { transition.mode }, set: { setMode($0) })) {
-                    ForEach([EditingView.TransitionClip.TransitionMode.endFirst, .overlap, .beginSecond], id: \.self) { mode in
+                Picker("Timing", selection: Binding(get: { transition.timing }, set: { setMode($0) })) {
+                    ForEach([EditingView.TransitionClip.TransitionMode.endFirst, .overlap, .beginSecond, .custom], id: \.self) { mode in
                         Text(L(mode.title)).tag(mode)
                     }
                 }
                 .pickerStyle(.segmented)
-                Text(L(transition.mode.explanation))
+                Text(L(transition.timing.explanation))
                     .font(.system(size: 11))
                     .foregroundColor(.white.opacity(0.6))
+                if transition.timing == .custom {
+                    PropertySlider(
+                        label: "Offset (s)",
+                        value: Binding(get: { transition.offset ?? 0 }, set: { liveOffset($0) }),
+                        range: TransitionPlan.clampOffset(-.greatestFiniteMagnitude, a: clipA, b: clipB)...TransitionPlan.clampOffset(.greatestFiniteMagnitude, a: clipA, b: clipB),
+                        resetTo: 0,
+                        onEditingBegan: { if offsetBefore == nil { offsetBefore = transition } },
+                        onEditingEnded: commitOffset)
+                }
             }
         }
         
@@ -366,7 +383,7 @@ extension EditingView {
                 t.duration = min(max(t.duration, Constants.TRANSITION_MIN_SECONDS),
                                  max(Constants.TRANSITION_MIN_SECONDS,
                                      min(Constants.TRANSITION_MAX_SECONDS,
-                                         next.map { TransitionPlan.maxDuration(mode: t.mode, a: clip, b: $0) } ?? t.duration)))
+                                         next.map { TransitionPlan.maxDuration(t, a: clip, b: $0) } ?? t.duration)))
                 records.append((clip, before, TransitionEditing.normalized(t, cut: clip.startTime + clip.duration)))
             }
             let changed = onChanged
@@ -395,7 +412,32 @@ extension EditingView {
         }
         
         private func setMode(_ mode: EditingView.TransitionClip.TransitionMode) {
-            edit("Transition timing", targets: [(clipA, clipB)]) { $0.mode = mode }
+            guard mode != transition.timing else { return }
+            // Custom starts from where the blend is now, so nothing jumps until the offset is changed.
+            let now = TransitionPlan.centre(mode: transition.timing, duration: min(transition.duration, maxDuration), offset: transition.offset ?? 0)
+            let offset = TransitionPlan.clampOffset(now, a: clipA, b: clipB)
+            edit("Transition timing", targets: [(clipA, clipB)]) { $0.setTiming(mode, offset: offset) }
+        }
+        
+        /// While dragging: the offset, and a shorter blend where the chosen length no longer fits.
+        private func liveOffset(_ value: Float) {
+            var t = transition
+            t.setTiming(.custom, offset: value)
+            t.duration = min(offsetBefore?.duration ?? t.duration,
+                             max(Constants.TRANSITION_MIN_SECONDS, TransitionPlan.maxDuration(t, a: clipA, b: clipB)))
+            clipA.endTransition = TransitionEditing.normalized(t, cut: cut)
+        }
+        
+        private func commitOffset() {
+            guard let before = offsetBefore else { return }
+            offsetBefore = nil
+            let after = transition
+            guard abs((before.offset ?? 0) - (after.offset ?? 0)) > 0.0005 else { return }
+            let target = clipA
+            let changed = onChanged
+            commandManager.execute(GenericCommand(description: "Transition offset",
+                undo: { target.endTransition = before; changed() },
+                redo: { target.endTransition = after; changed() }))
         }
         
         /// While dragging: change the value directly (no undo step per tick, no rebuild).
@@ -432,7 +474,7 @@ extension EditingView {
             edit("Apply transition to all", targets: targets) { t in
                 t.effect.style = source.effect.style
                 t.duration = source.duration
-                t.mode = source.mode
+                t.setTiming(source.timing, offset: source.offset ?? 0)
             }
         }
     }

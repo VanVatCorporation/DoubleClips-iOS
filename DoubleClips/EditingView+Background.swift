@@ -46,14 +46,9 @@ extension EditingView {
         /// on the canvas (it may be scaled, rotated or mirrored); nil when the point is outside it.
         static func boxPoint(of point: CGPoint, in quad: [CGPoint]) -> CGPoint? {
             guard quad.count == 4 else { return nil }
-            let o = quad[0]
-            let ex = CGPoint(x: quad[1].x - o.x, y: quad[1].y - o.y)
-            let ey = CGPoint(x: quad[3].x - o.x, y: quad[3].y - o.y)
-            let det = ex.x * ey.y - ex.y * ey.x
-            guard abs(det) > 0.0001 else { return nil }
-            let d = CGPoint(x: point.x - o.x, y: point.y - o.y)
-            let u = (d.x * ey.y - d.y * ey.x) / det
-            let v = (ex.x * d.y - ex.y * d.x) / det
+            // the box may be pulled into a perspective (Perspective.swift)
+            guard let at = Perspective.Map(quad)?.back(point) else { return nil }
+            let u = at.x, v = at.y
             guard u >= 0, u <= 1, v >= 0, v <= 1 else { return nil }
             return CGPoint(x: u, y: v)
         }
