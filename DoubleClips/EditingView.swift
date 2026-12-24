@@ -75,6 +75,10 @@ struct EditingView: View {
     @State private var showMediaSource = false            // "Photos & Videos or Files?" for the Import / Add media buttons
     /// Clip and track files (EditingView+FileExchange.swift): the file waiting to be saved, the open sheet, and what it is for.
     @State private var jsonExport: JSONExport?
+    /// Clip presets (ClipPresetsView.swift): the list, the clips being saved, and what the last one says.
+    @State private var showPresets = false
+    @State private var presetClips: [EditingView.Clip]?
+    @State private var presetToast: String?
     @State private var showJSONImporter = false
     @State private var jsonImportKind: JSONImportKind = .clip
     @State private var fileExchangeNote: String?
@@ -666,6 +670,7 @@ struct EditingView: View {
                                         onImport: { showMediaSource = true },
                                         onImportTrack: { jsonImportKind = .track; showJSONImporter = true },
                                         onPaste: { pasteFromClipboard() },
+                                        onPresets: { showPresets = true },
                                         onVoiceover: { openVoiceover() },
                                         onCaptions: { openTextAi(.captions) },
                                         onTranslate: { openTextAi(.translate) }
@@ -704,6 +709,7 @@ struct EditingView: View {
                                         onRestate: { restateSelectedClip() },
                                         onCaptions: { openTextAi(.captions) },
                                         onTranslate: { openTextAi(.translate) },
+                                        onSavePreset: { savePreset() },
                                         onExport: { exportSelectedClipsFile() }
                                     )
                                 case .track:
@@ -741,6 +747,7 @@ struct EditingView: View {
                                         onRestate: { restateSelectedClips() },
                                         onCaptions: { openTextAi(.captions) },
                                         onTranslate: { openTextAi(.translate) },
+                                        onSavePreset: { savePreset() },
                                         onExport: { exportSelectedClipsFile() }
                                     )
                                 }
@@ -798,7 +805,8 @@ struct EditingView: View {
             .frame(height: isPreview ? nil : 300 + (hasToolbarZone ? Self.homeIndicatorHeight : 0))
             .background(Color(hex: "#111111"))
             // The root ignores every safe area, so the keyboard never moves the panel by itself: lift it while an overlay is open.
-            .keyboardLift(enabled: activeOverlay != nil)
+            // Not for Project files: that panel is above this zone, already clear of the keyboard, and the lifted timeline would cover it.
+            .keyboardLift(enabled: activeOverlay != nil && activeOverlay != .projectFiles)
                 }
             }
         }
@@ -987,6 +995,8 @@ struct EditingView: View {
         .modifier(JoinDialogs(request: $pendingJoin, notice: $joinNotice) { request, policy in
             finishJoin(request.left, request.right, policy)
         })
+        .modifier(ClipPresetDialogs(showList: $showPresets, saving: $presetClips, canvas: { presetCanvas }, note: $fileExchangeNote,
+                                    toast: $presetToast, onAdd: { addPreset($0) }))
         .modifier(FileExchangeDialogs(export: $jsonExport, showImporter: $showJSONImporter, importKind: jsonImportKind,
                                       note: $fileExchangeNote) { kind, url in importJSONFile(kind, url) })
         .fileImporter(
@@ -2364,6 +2374,10 @@ struct EditingView: View {
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else { fileExchangeNote = L("The file could not be read."); return }
         let root = try? JSONSerialization.jsonObject(with: data)
+        if (root as? [String: Any])?["format"] as? String == ClipPreset.format {
+            do { addPreset(try ClipPreset.parse(data)) } catch { fileExchangeNote = error.localizedDescription }
+            return
+        }
         let isTrackFile = (root as? [String: Any]).map { $0["clips"] != nil && $0["type"] == nil } ?? false
         switch kind {
         case .clip:
@@ -2383,6 +2397,26 @@ struct EditingView: View {
             }
             insertTrackCopy(track)
         }
+    }
+
+    /// "Save preset" on the clip toolbars: the selected clips (the dialog asks for the name).
+    private func savePreset() {
+        let clips = orderedSelectionClips()
+        if !clips.isEmpty { presetClips = clips }
+    }
+
+    private var presetCanvas: (width: Int, height: Int, frameRate: Int) {
+        (engine.settings.videoWidth, engine.settings.videoHeight, projectFrameRate)
+    }
+
+    /// A preset picked in the list goes in like a paste, at the playhead.
+    private func addPreset(_ preset: ClipPreset) {
+        do {
+            let hasMedia = !preset.media.isEmpty
+            pasteClips(try preset.clips(forProject: project.projectPath, frameRate: projectFrameRate))
+            if preset.usesMissingFont(inProject: project.projectPath) { presetToast = L("This preset uses a font that isn't in the project.") }
+            else if hasMedia { presetToast = L("Added. Open Files and replace the grey file with your own.") }
+        } catch { fileExchangeNote = error.localizedDescription }
     }
 
     // MARK: - Default / Track Toolbar Actions
@@ -3278,6 +3312,7 @@ private struct DefaultToolbarView: View {
     var onImport: () -> Void = {}
     var onImportTrack: () -> Void = {}
     var onPaste: () -> Void = {}
+    var onPresets: () -> Void = {}
     var onVoiceover: () -> Void = {}
     var onCaptions: () -> Void = {}
     var onTranslate: () -> Void = {}
@@ -3292,6 +3327,7 @@ private struct DefaultToolbarView: View {
                 ToolbarButton(icon: "rectangle.stack.badge.plus", label: "Add Track") { onAddTrack() }
                 ToolbarButton(icon: "scissors", label: "Cut") { onSplit() }
                 ToolbarButton(icon: "doc.on.clipboard", label: "Paste") { onPaste() }
+                ToolbarButton(icon: "bookmark", label: "Presets") { onPresets() }
                 ToolbarButton(icon: "mic", label: "Voiceover") { onVoiceover() }
                 ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }
                 ToolbarButton(icon: "character.bubble", label: "Translate") { onTranslate() }
@@ -3339,6 +3375,7 @@ private struct ClipToolbarView: View {
     var onRestate: () -> Void = {}
     var onCaptions: () -> Void = {}
     var onTranslate: () -> Void = {}
+    var onSavePreset: () -> Void = {}
     var onExport: () -> Void = {}
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -3373,6 +3410,7 @@ private struct ClipToolbarView: View {
                 ToolbarButton(icon: "arrow.counterclockwise", label: "Restate") { onRestate() }
                 ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }
                 ToolbarButton(icon: "character.bubble", label: "Translate") { onTranslate() }
+                ToolbarButton(icon: "bookmark", label: "Save preset") { onSavePreset() }
                 ToolbarButton(icon: "square.and.arrow.up", label: "Export") { onExport() }
             }
             .padding(.horizontal, 4)
@@ -3442,6 +3480,7 @@ private struct ClipsToolbarView: View {
     var onRestate: () -> Void = {}
     var onCaptions: () -> Void = {}
     var onTranslate: () -> Void = {}
+    var onSavePreset: () -> Void = {}
     var onExport: () -> Void = {}
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -3469,6 +3508,7 @@ private struct ClipsToolbarView: View {
                 ToolbarButton(icon: "arrow.counterclockwise", label: "Restate") { onRestate() }
                 ToolbarButton(icon: "captions.bubble", label: "Captions") { onCaptions() }
                 ToolbarButton(icon: "character.bubble", label: "Translate") { onTranslate() }
+                ToolbarButton(icon: "bookmark", label: "Save preset") { onSavePreset() }
                 ToolbarButton(icon: "square.and.arrow.up", label: "Export") { onExport() }
                 ToolbarButton(icon: "checkmark.circle", label: "Done") { onMultiToggle() }
             }

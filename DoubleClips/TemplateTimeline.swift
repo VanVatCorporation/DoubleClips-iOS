@@ -77,6 +77,8 @@ struct TemplateSlotInfo: Identifiable {
     var group: String? = nil
     /// Where the template's own clip starts inside its source (seconds): where a grouped clip starts by default.
     var sourceTrim: Double = 0
+    /// Seconds of footage the clip plays in `duration` at its speed (a 4 s clip at 2x plays 8 s).
+    var sourceLength: Double = 0
 }
 
 struct TemplateTimelineInfo {
@@ -110,7 +112,7 @@ struct TemplateTimelineInfo {
             let id = UUID()
             clips.append(TemplateStripClip(id: id, start: Double(i) * each, duration: each, row: 0,
                                            role: .replaceable, slotNumber: i + 1))
-            slots.append(TemplateSlotInfo(id: id, number: i + 1, start: Double(i) * each, duration: each, isImage: false))
+            slots.append(TemplateSlotInfo(id: id, number: i + 1, start: Double(i) * each, duration: each, isImage: false, sourceLength: each))
         }
         return TemplateTimelineInfo(clips: clips, rowCount: 1, duration: duration, slots: slots, timeline: nil)
     }
@@ -138,7 +140,8 @@ struct TemplateTimelineInfo {
             numbers[c.clip.id] = i + 1
             slots.append(TemplateSlotInfo(id: c.clip.id, number: i + 1, start: Double(c.clip.startTime),
                                           duration: Double(c.clip.duration), isImage: c.clip.type == .image,
-                                          group: c.clip.templateGroup, sourceTrim: Double(c.clip.startClipTrim)))
+                                          group: c.clip.templateGroup, sourceTrim: Double(c.clip.startClipTrim),
+                                          sourceLength: c.clip.timeMap.sourceOffset(atLocal: Double(c.clip.duration))))
         }
         
         var clips: [TemplateStripClip] = []

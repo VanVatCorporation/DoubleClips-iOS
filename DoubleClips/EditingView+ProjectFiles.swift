@@ -120,6 +120,10 @@ extension EditingView {
         @State private var sort: FileSort = .newest
         /// The folder being looked at, relative to Clips ("" = Clips itself). A clip stores its file as "Folder/Sub/file.mp4".
         @State private var currentFolder = ""
+        /// The search field in the header is open; while it holds something, every folder is looked through.
+        @State private var searching = false
+        @State private var query = ""
+        @FocusState private var searchFocused: Bool
         @State private var showNewFolder = false
         @State private var newFolderText = ""
         @State private var moveTarget: ProjectFileItem?
@@ -185,16 +189,19 @@ extension EditingView {
         
         /// Direct sub-folders of the folder being looked at.
         private var subfolders: [String] {
-            model.folders.filter { ProjectLibrary.parentFolder(of: $0) == currentFolder }
+            isSearch ? model.folders.filter { StyleSearch.matches(query, ($0 as NSString).lastPathComponent) }
+                : model.folders.filter { ProjectLibrary.parentFolder(of: $0) == currentFolder }
         }
         
+        private var isSearch: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
+
         private func fileCount(in folder: String) -> Int {
             model.items.filter { $0.name.hasPrefix(folder + "/") }.count
         }
         
         private func visibleItems(_ counts: [String: Int]) -> [ProjectFileItem] {
             // "Unused" is a clean-up view: it lists those files from every folder. The other filters stay in the folder.
-            var list = model.items.filter { filter == .unused || $0.folder == currentFolder }.filter { item in
+            var list = model.items.filter { isSearch ? StyleSearch.matches(query, $0.name) : filter == .unused || $0.folder == currentFolder }.filter { item in
                 switch filter {
                 case .all: return true
                 case .video: return item.kind == .video
@@ -221,7 +228,7 @@ extension EditingView {
             VStack(spacing: 0) {
                 header(counts: counts, unused: unused)
                 filterBar
-                if filter != .unused && (!currentFolder.isEmpty || !model.folders.isEmpty) { breadcrumb }
+                if filter != .unused && !isSearch && (!currentFolder.isEmpty || !model.folders.isEmpty) { breadcrumb }
                 content(visible: visible, counts: counts)
             }
             .frame(maxHeight: .infinity)          // the editor decides the height (the panel sits above the timeline)
@@ -335,15 +342,32 @@ extension EditingView {
             if !unused.isEmpty { summary += Lf(" · %lld unused", unused.count) }
             
             return HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Project Files")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(.white)
-                    Text(summary)
-                        .font(.system(size: 10))
-                        .foregroundColor(.white.opacity(0.55))
+                if searching {
+                    TextField(L("Search files"), text: $query)
+                        .font(.system(size: 14)).foregroundColor(.white)
+                        .submitLabel(.done)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($searchFocused)
+                        .onAppear { searchFocused = true }
+                } else {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Project Files")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.white)
+                        Text(summary)
+                            .font(.system(size: 10))
+                            .foregroundColor(.white.opacity(0.55))
+                    }
+                    .lineLimit(1)
                 }
-                Spacer()
+                Spacer(minLength: 0)
+                
+                Button {
+                    searching.toggle()
+                    if !searching { query = "" }
+                } label: { headerIcon(searching ? "xmark.circle.fill" : "magnifyingglass") }
+                    .accessibilityLabel(Text("Search files"))
                 
                 Button { showAssets = true } label: { headerIcon("paintpalette") }
                     .accessibilityLabel(Text("Assets"))
@@ -470,7 +494,7 @@ extension EditingView {
             if model.items.isEmpty && model.folders.isEmpty {
                 emptyState(model.isLoading ? "Loading…" : "No media in this project yet.\nTap + to import files.")
             } else if visible.isEmpty && folders.isEmpty {
-                emptyState(filter == .all && !currentFolder.isEmpty ? "This folder is empty.\nTap + to import files here." : "Nothing matches this filter.")
+                emptyState(isSearch ? "Nothing found" : filter == .all && !currentFolder.isEmpty ? "This folder is empty.\nTap + to import files here." : "Nothing matches this filter.")
             } else {
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top),
@@ -888,11 +912,13 @@ extension EditingView {
                 clip.originalDuration = source
                 if clip.startClipTrim >= source - 0.1 { clip.startClipTrim = 0 }
                 let room = max(0.1, source - clip.startClipTrim)
-                if clip.duration > room {
-                    clip.duration = room
+                var used = Float(clip.timeMap.sourceOffset(atLocal: Double(clip.duration)))   // seconds of the file the clip plays at its speed
+                if used > room + 0.0005 {
+                    clip.duration = clip.duration * room / used
+                    used = Float(clip.timeMap.sourceOffset(atLocal: Double(clip.duration)))
                     shortened = true
                 }
-                clip.endClipTrim = max(0, source - clip.startClipTrim - clip.duration)
+                clip.endClipTrim = max(0, source - clip.startClipTrim - used)
             }
             if info.kind != .audio {
                 if clip.mediaWidth > 0, clip.mediaHeight > 0 {       // a template's frame: it stays, the new picture is cut to it

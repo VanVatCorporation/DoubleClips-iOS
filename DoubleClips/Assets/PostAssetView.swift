@@ -158,9 +158,12 @@ struct PostAssetView: View {
     private func adopt(name: String, file: URL?) {
         errorText = nil
         if folderChosen { kind = .folder }
-        else if let detected = AssetKind.detect(fileName: name) { kind = detected }
+        else if let detected = AssetKind.detect(fileName: name) {
+            kind = detected
+            if detected == .effect, let file, (try? ClipPresetLibrary.read(file)) != nil { kind = .preset }     // a preset exported under another name
+        }
         else if kind == .folder { kind = .pack }
-        if title.trimmingCharacters(in: .whitespaces).isEmpty { title = folderChosen ? name : (name as NSString).deletingPathExtension }
+        if title.trimmingCharacters(in: .whitespaces).isEmpty { title = folderChosen ? name : ((name.lowercased().hasSuffix(ClipPreset.suffix) ? (name as NSString).deletingPathExtension : name) as NSString).deletingPathExtension }
         preview = nil
         if let file { Task { preview = await AssetPreviewMaker.jpeg(for: file, kind: kind) } }
     }

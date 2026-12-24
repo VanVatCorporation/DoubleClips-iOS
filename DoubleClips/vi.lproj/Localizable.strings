@@ -1081,7 +1081,7 @@
 "The project couldn't be downloaded (error %lld)." = "Không tải được dự án (lỗi %lld).";
 "The timeline couldn't be read." = "Không đọc được dòng thời gian.";
 "Clip %lld is shorter than the template's clip" = "Clip %d ngắn hơn clip của mẫu";
-"Your video is %.1fs and the template keeps this clip for %.1fs. What should happen for the rest?" = "Video của bạn dài %.1fs còn mẫu giữ clip này %.1fs. Phần còn lại nên thế nào?";
+"Your video is %.1fs and this clip plays %.1fs of video. What should happen for the rest?" = "Video của bạn dài %.1fs còn clip này phát %.1fs video. Phần còn lại nên thế nào?";
 "Repeat it" = "Lặp lại";
 "Hold the last picture" = "Giữ khung hình cuối";
 "Slow it down" = "Làm chậm lại";
@@ -1543,3 +1543,32 @@
 "Devices" = "Thiết bị";
 "Places" = "Không gian";
 "Characters" = "Nhân vật";
+
+/* Clip presets, search */
+"The preset keeps everything about the clips except their media files." = "Mẫu giữ mọi thứ của clip, trừ tệp phương tiện.";
+"The preset keeps everything about the clips." = "Mẫu giữ mọi thứ của clip.";
+"Add at the playhead" = "Thêm tại vị trí phát";
+"This preset uses a font that isn't in the project." = "Mẫu này dùng một phông chữ không có trong dự án.";
+"The preset could not be added." = "Không thể thêm mẫu.";
+"Import presets" = "Nhập mẫu";
+"Clips you already added from it stay in your projects." = "Các clip bạn đã thêm từ mẫu vẫn còn trong dự án.";
+"Select a clip first." = "Hãy chọn một clip trước.";
+"This preset file is too big." = "Tệp mẫu này quá lớn.";
+"This file is not a clip preset." = "Tệp này không phải mẫu clip.";
+"This preset was made with a newer version of the app. Update the app to use it." = "Mẫu này được tạo bằng phiên bản ứng dụng mới hơn. Hãy cập nhật ứng dụng để dùng.";
+"This preset has no clips." = "Mẫu này không có clip nào.";
+"Clip preset" = "Mẫu clip";
+"No files match this filter." = "Không có tệp nào khớp bộ lọc này.";
+"Save preset" = "Lưu mẫu";
+"Preset name" = "Tên mẫu";
+"No presets yet.\nSelect a clip and tap Save preset. It keeps the clip's look, keyframes, effects and text, to use in any project." = "Chưa có mẫu nào.\nChọn một clip rồi chạm Lưu mẫu. Mẫu giữ kiểu dáng, khung hình chính, hiệu ứng và chữ của clip để dùng trong mọi dự án.";
+"Added. Open Files and replace the grey file with your own." = "Đã thêm. Mở Tệp và thay tệp màu xám bằng tệp của bạn.";
+"Preset “%@” installed. Find it under Presets in the editor." = "Đã cài mẫu “%@”. Tìm trong Mẫu có sẵn của trình chỉnh sửa.";
+"Saved “%@” to Presets" = "Đã lưu “%@” vào Mẫu có sẵn";
+"Delete the preset “%@”?" = "Xóa mẫu “%@”?";
+"%lld clips" = "%lld clip";
+"Share as an asset" = "Chia sẻ thành tài nguyên";
+"Export to a file" = "Xuất ra tệp";
+"Search files" = "Tìm tệp";
+"Import a preset file" = "Nhập tệp mẫu";
+"Search presets" = "Tìm mẫu";

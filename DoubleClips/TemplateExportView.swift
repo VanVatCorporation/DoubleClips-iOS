@@ -38,6 +38,8 @@ struct TemplateClipSlot: Identifiable {
     var endTrim: Double = 0
     /// How long the template keeps this clip on screen (seconds; 0 = unknown, an old template).
     var targetDuration: Double = 0
+    /// Seconds of footage that takes at the clip's speed (2x: twice `targetDuration`); 0 = unknown.
+    var sourceLength: Double = 0
     /// Id of the group the template put this clip in (clips that share one source), nil = it stands alone.
     var group: String?
     /// The person gave this clip its own media after the group was filled: the group no longer sets it.
@@ -55,7 +57,7 @@ struct TemplateClipSlot: Identifiable {
     var trimmedLength: Double { max(0, endTrim - startTrim) }
     
     /// A video that ends before the template's clip does.
-    var endsEarly: Bool { kind == .video && targetDuration > 0 && trimmedLength < targetDuration - 0.05 }
+    var endsEarly: Bool { kind == .video && targetDuration > 0 && trimmedLength < sourceLength - 0.05 }
     /// Too short and no answer yet.
     var needsShortChoice: Bool { endsEarly && shortFix == nil }
 }
@@ -139,10 +141,14 @@ final class TemplateExportModel: ObservableObject {
             slots = info.slots.map { slotInfo in
                 var slot = TemplateClipSlot()
                 slot.targetDuration = slotInfo.duration
+                slot.sourceLength = slotInfo.sourceLength
                 return slot
             }
         } else {
-            for i in slots.indices { slots[i].targetDuration = info.slots[i].duration }
+            for i in slots.indices {
+                slots[i].targetDuration = info.slots[i].duration
+                slots[i].sourceLength = info.slots[i].sourceLength
+            }
         }
         for i in slots.indices where info.slots.indices.contains(i) {
             slots[i].group = info.slots[i].group
@@ -286,6 +292,7 @@ final class TemplateExportModel: ObservableObject {
             slot.thumbnail = origin.thumbnail
             slot.mediaDuration = origin.mediaDuration
             slot.targetDuration = slots[m].targetDuration
+            slot.sourceLength = slots[m].sourceLength
             slot.group = slots[m].group
             slot.sourceTrim = slots[m].sourceTrim
             applyDefaultTrim(&slot)
@@ -298,7 +305,7 @@ final class TemplateExportModel: ObservableObject {
     private func applyDefaultTrim(_ slot: inout TemplateClipSlot) {
         guard slot.kind == .video else { return }
         let media = slot.mediaDuration
-        let want = slot.targetDuration > 0 ? min(media, slot.targetDuration) : media
+        let want = slot.sourceLength > 0 ? min(media, slot.sourceLength) : media
         let start = slot.group != nil ? min(max(0, slot.sourceTrim), max(0, media - want)) : 0
         slot.startTrim = start
         slot.endTrim = min(media, start + want)
@@ -313,6 +320,7 @@ final class TemplateExportModel: ObservableObject {
         var slot = TemplateClipSlot()
         if slots.indices.contains(index) {
             slot.targetDuration = slots[index].targetDuration
+            slot.sourceLength = slots[index].sourceLength
             slot.group = slots[index].group
             slot.sourceTrim = slots[index].sourceTrim
         }
@@ -334,7 +342,7 @@ final class TemplateExportModel: ObservableObject {
             slot.fileName = destination.lastPathComponent
             slot.typeDescription = UTType(filenameExtension: ext)?.localizedDescription ?? ext.uppercased()
             slot.mediaDuration = duration.isFinite ? max(0, duration) : 0
-            // The template keeps this clip on screen for `targetDuration`: start with that much of the video.
+            // Start with the footage the template clip plays.
             applyDefaultTrim(&slot)
             slot.thumbnail = await Self.videoThumbnail(asset)
         } else {
@@ -367,6 +375,7 @@ final class TemplateExportModel: ObservableObject {
         guard slots.indices.contains(index) else { return }
         var empty = TemplateClipSlot()
         empty.targetDuration = slots[index].targetDuration
+        empty.sourceLength = slots[index].sourceLength
         empty.group = slots[index].group
         empty.sourceTrim = slots[index].sourceTrim
         slots[index] = empty
@@ -379,6 +388,7 @@ final class TemplateExportModel: ObservableObject {
         for m in entry.members where !slots[m].detached || entry.members.count == 1 {
             var empty = TemplateClipSlot()
             empty.targetDuration = slots[m].targetDuration
+            empty.sourceLength = slots[m].sourceLength
             empty.group = slots[m].group
             empty.sourceTrim = slots[m].sourceTrim
             slots[m] = empty
@@ -848,7 +858,7 @@ struct TemplateExportView: View {
         }
         .overlay(alignment: .topTrailing) {
             // A video that ends before the template clip does: the clip just ends early.
-            if slot.kind == .video, slot.targetDuration > 0, slot.trimmedLength < slot.targetDuration - 0.05 {
+            if slot.endsEarly {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 13))
                     .foregroundColor(.orange)
@@ -1149,8 +1159,8 @@ struct TemplateShortClipSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(Lf("Clip %lld is shorter than the template's clip", number))
                 .font(.system(size: 18, weight: .bold))
-            Text(Lf("Your video is %.1fs and the template keeps this clip for %.1fs. What should happen for the rest?",
-                    slot.trimmedLength, slot.targetDuration))
+            Text(Lf("Your video is %.1fs and this clip plays %.1fs of video. What should happen for the rest?",
+                    slot.trimmedLength, slot.sourceLength))
                 .font(.system(size: 14))
                 .foregroundColor(.secondary)
             choice("Repeat it", "repeat") { answer(.loop) }

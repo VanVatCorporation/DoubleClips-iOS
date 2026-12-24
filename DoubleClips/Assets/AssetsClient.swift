@@ -8,7 +8,7 @@ import Combine
 // file in Drive or OpenEditz (or trashing it) takes it off the tab by itself. Contract: docs/vanvat-drive-assets-api.md.
 
 enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
-    case video, image, audio, font, effect, pack, package, folder
+    case video, image, audio, font, effect, pack, package, preset, folder
     /// A pack of other assets (a playlist): listed among the normal assets, opened as a pack, never posted as a file.
     case collection
 
@@ -24,6 +24,7 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .effect: return "Effects"
         case .pack: return "Packs"
         case .package: return "Packages"
+        case .preset: return "Presets"
         case .folder: return "Folders"
         case .collection: return "Collections"
         }
@@ -39,6 +40,7 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .effect: return "Effect"
         case .pack: return "Animation pack"
         case .package: return "Package"
+        case .preset: return "Clip preset"
         case .folder: return "Folder"
         case .collection: return "Collection"
         }
@@ -53,6 +55,7 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .effect: return "wand.and.stars"
         case .pack: return "shippingbox"
         case .package: return "square.stack.3d.up"
+        case .preset: return "bookmark"
         case .folder: return "folder"
         case .collection: return "play.square.stack"
         }
@@ -68,12 +71,14 @@ enum AssetKind: String, CaseIterable, Identifiable, Codable, Hashable {
         case .effect: return ["json"]
         case .pack: return ["zip"]
         case .package: return ["json"]      // one .json: animations, effects, transitions and text animations (SharedPackage)
+        case .preset: return ["json"]       // clips with their look, keyframes and texts, without their media (ClipPreset)
         case .folder: return []          // a folder, not a file
         case .collection: return []      // made in the collection editor, not posted as a file
         }
     }
 
     static func detect(fileName: String) -> AssetKind? {
+        if fileName.lowercased().hasSuffix(ClipPreset.suffix) { return .preset }
         let ext = (fileName as NSString).pathExtension.lowercased()
         return allCases.first { $0.extensions.contains(ext) }
     }

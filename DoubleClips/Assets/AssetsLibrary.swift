@@ -3,6 +3,7 @@ import AVFoundation
 import CoreText
 import ImageIO
 import UIKit
+import SwiftUI
 import UniformTypeIdentifiers
 
 // MARK: - What a downloaded asset becomes
@@ -97,7 +98,7 @@ enum AssetLibrary {
             }
             try FileManager.default.copyItem(at: file, to: URL(fileURLWithPath: IOHelper.combinePath(dir, name)))
             return name
-        case .effect, .pack, .package, .folder, .collection:
+        case .effect, .pack, .package, .preset, .folder, .collection:
             throw AssetInstallError(L("This kind is installed in the app, not added to a project."))
         }
     }
@@ -164,6 +165,7 @@ enum AssetPreviewMaker {
         case .video: return encode(await videoFrame(file))
         case .font: return encode(fontSample(file))
         case .package: return jpegForPackage((try? String(contentsOf: file, encoding: .utf8)) ?? "")
+        case .preset: return (try? ClipPresetLibrary.read(file)).flatMap { encode(presetCard($0)) }
         case .audio, .effect, .pack, .folder, .collection: return nil
         }
     }
@@ -208,6 +210,31 @@ enum AssetPreviewMaker {
             if !author.isEmpty { draw("by \(author)", y: 288, size: 20, weight: .regular, alpha: 0.66) }
         }
         return image.cgImage
+    }
+
+    /// A clip preset's card: the words of its text in their colour (else its name), and what it holds.
+    private static func presetCard(_ preset: ClipPreset) -> CGImage? {
+        let size = CGSize(width: 640, height: 360)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let colors = [UIColor(red: 20/255, green: 28/255, blue: 48/255, alpha: 1).cgColor, UIColor(red: 30/255, green: 112/255, blue: 128/255, alpha: 1).cgColor] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+                context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: size.width, y: size.height), options: [])
+            }
+            let words = preset.words.split(separator: "\n").first.map(String.init) ?? ""
+            let centred = NSMutableParagraphStyle()
+            centred.alignment = .center
+            centred.lineBreakMode = .byTruncatingTail
+            let title = (words.isEmpty ? preset.name : words) as NSString
+            let wide = title.size(withAttributes: [.font: UIFont.systemFont(ofSize: 64, weight: .bold)]).width
+            let font = UIFont.systemFont(ofSize: wide > size.width - 72 ? max(28, 64 * (size.width - 72) / wide) : 64, weight: .bold)
+            title.draw(in: CGRect(x: 36, y: 168 - font.lineHeight / 2, width: size.width - 72, height: font.lineHeight), withAttributes: [
+                .font: font, .paragraphStyle: centred, .foregroundColor: preset.wordsColor.isEmpty ? UIColor.white : UIColor(Color(hex: preset.wordsColor))])
+            let n = preset.clips.count
+            ("Clip preset  ·  " + (n == 1 ? "1 clip" : "\(n) clips") + String(format: "  ·  %.1fs", preset.seconds) as NSString)
+                .draw(at: CGPoint(x: 36, y: 292), withAttributes: [.font: UIFont.systemFont(ofSize: 24), .foregroundColor: UIColor(white: 1, alpha: 0.8)])
+        }.cgImage
     }
 
     /// A picture the user picked (from Photos), shrunk to fit.
