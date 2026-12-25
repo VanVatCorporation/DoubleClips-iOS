@@ -127,8 +127,6 @@ final class TimelineExporter: ObservableObject {
     
     private let workQueue = DispatchQueue(label: "com.vanvatcorporation.doubleclips.export", qos: .userInitiated)
     private var control = ExportControl()
-    private var reader: AVAssetReader?
-    private var writer: AVAssetWriter?
     private var backgroundObserver: NSObjectProtocol?
     private var startedAt = Date()
     
@@ -202,7 +200,6 @@ final class TimelineExporter: ObservableObject {
             forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
         ) { [weak self] _ in
             activeControl.cancel(reason: L("Export stopped because DoubleClips went to the background. Keep the app open while exporting and try again."))
-            self?.reader?.cancelReading()
         }
         
         let composition = built.composition
@@ -215,8 +212,9 @@ final class TimelineExporter: ObservableObject {
     
     func cancel() {
         guard state == .exporting else { return }
+        // The pumps see it before their next sample; run() stops the reader once they are done. Not here: cancelReading() while a pump
+        // is in copyNextSampleBuffer() crashes.
         control.cancel()
-        reader?.cancelReading()
     }
     
     func reset() {
@@ -336,11 +334,6 @@ final class TimelineExporter: ObservableObject {
             }
             writer.startSession(atSourceTime: .zero)
             log("Encoder ready, rendering…")
-            
-            DispatchQueue.main.async { [weak self] in
-                self?.reader = reader
-                self?.writer = writer
-            }
             
             // ── Pump both streams until they run dry.
             let group = DispatchGroup()
@@ -552,8 +545,6 @@ final class TimelineExporter: ObservableObject {
                 break
             }
             self.state = newState
-            self.reader = nil
-            self.writer = nil
             UIApplication.shared.isIdleTimerDisabled = false
             if let observer = self.backgroundObserver {
                 NotificationCenter.default.removeObserver(observer)
