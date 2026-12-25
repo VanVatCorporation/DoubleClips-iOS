@@ -12,6 +12,9 @@ final class CaptionsModel: ObservableObject {
     private static let captionOffsetY: Float = 0.30
     private static let minClipDuration: Float = 0.1
     private static let prefLanguage = "captions_language"
+    private static let prefWords = "captions_words_per_clip"
+    /// The choices of "Words per caption"; 0 = as the speech service hears it, usually a sentence.
+    static let wordChoices = [0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15]
 
     let host: TextAiHost
     private let stt = OpenEditzServices.stt
@@ -25,6 +28,10 @@ final class CaptionsModel: ObservableObject {
     }
     @Published var translateTo = ""                      // "" = don't translate (translation always starts off: it costs credits)
     @Published var keepOriginal = false
+    /// The most words one caption shows (0 = automatic).
+    @Published var wordsPerClip = CaptionsModel.wordChoices.first { $0 == UserDefaults.standard.integer(forKey: CaptionsModel.prefWords) } ?? 0 {
+        didSet { UserDefaults.standard.set(wordsPerClip, forKey: Self.prefWords) }
+    }
     @Published var deleteOld = false
 
     // What is known
@@ -94,7 +101,7 @@ final class CaptionsModel: ObservableObject {
         guard let m = me, let r = range else { return nil }
         return SttPricing.estimate(seconds: max(0, r.end - r.start), creditsPerAudioMinute: m.creditsPerAudioMinute,
                                    minBilledSeconds: m.minBilledSeconds, autoDetectSurcharge: m.autoDetectSurchargeCredits,
-                                   wordTimestampsMultiplier: m.wordTimestampsMultiplier, autoDetect: spoken == Self.auto, words: false,
+                                   wordTimestampsMultiplier: m.wordTimestampsMultiplier, autoDetect: spoken == Self.auto, words: wordsPerClip > 0 && !translating,
                                    translateCreditsPerAudioMinute: m.translateCreditsPerAudioMinute, translate: translating)
     }
 
@@ -152,7 +159,7 @@ final class CaptionsModel: ObservableObject {
         let code: String? = spoken == Self.auto ? nil : spoken
         let target: String? = translating ? translateTo : nil
         let bothLines = target != nil && keepOriginal
-        let replace = deleteOld
+        let replace = deleteOld, perClip = wordsPerClip
         let ids = Set(clips(audioPicks).map { $0.id })
         let mix = ids.isEmpty ? host.timeline : CaptionAudio.onlyClips(of: host.timeline, ids: ids)
         // The look is fixed NOW, so editing the clip while the job runs changes nothing.
@@ -165,11 +172,11 @@ final class CaptionsModel: ObservableObject {
         progress = nil
         transcript = ""
         setStatus(L("Preparing the audio…"))
-        Task { await run(rangeStart: r.start, rangeEnd: r.end, code: code, target: target, bothLines: bothLines,
+        Task { await run(rangeStart: r.start, rangeEnd: r.end, code: code, target: target, bothLines: bothLines, perClip: perClip,
                          replaceOld: replace, mix: mix, pattern: pattern) }
     }
 
-    private func run(rangeStart: Double, rangeEnd: Double, code: String?, target: String?, bothLines: Bool, replaceOld: Bool,
+    private func run(rangeStart: Double, rangeEnd: Double, code: String?, target: String?, bothLines: Bool, perClip: Int, replaceOld: Bool,
                      mix: EditingView.Timeline, pattern: EditingView.Clip?) async {
         let flag = cancelFlag
         var audio: URL?
@@ -186,7 +193,7 @@ final class CaptionsModel: ObservableObject {
             if flag.isSet { throw CancellationError() }
 
             setStatus(L("Sending the audio…"))
-            var job = try await stt.submit(audio: file, language: code, wordTimestamps: false, translateTo: target)
+            var job = try await stt.submit(audio: file, language: code, wordTimestamps: perClip > 0 && target == nil, translateTo: target)
             let id = job.id
             jobId = id
             last = job
@@ -234,7 +241,7 @@ final class CaptionsModel: ObservableObject {
         }
         if let audio { try? FileManager.default.removeItem(at: audio) }
         if let quotaRefusal { quotaMessage = quotaRefusalText(quotaRefusal) }
-        finish(last: last, heard: heard, translated: translated, target: target, bothLines: bothLines, failure: failure,
+        finish(last: last, heard: heard, translated: translated, target: target, bothLines: bothLines, perClip: perClip, failure: failure,
                rangeStart: rangeStart, rangeEnd: rangeEnd, pattern: pattern, replaceOld: replaceOld)
     }
 
@@ -255,7 +262,7 @@ final class CaptionsModel: ObservableObject {
 
     // MARK: - The result
 
-    private func finish(last: SttClient.Job?, heard: [SttClient.Segment], translated: [Int: String], target: String?, bothLines: Bool,
+    private func finish(last: SttClient.Job?, heard: [SttClient.Segment], translated: [Int: String], target: String?, bothLines: Bool, perClip: Int,
                         failure: String?, rangeStart: Double, rangeEnd: Double, pattern: EditingView.Clip?, replaceOld: Bool) {
         let canceled = cancelFlag.isSet
         let jobFailed = last?.isFailed ?? false
@@ -273,38 +280,27 @@ final class CaptionsModel: ObservableObject {
         } else {
             // done, or failed half way: whatever was heard is kept.
             // What each caption says: the original, or (when translating) the translation of the same segment, falling back to the
-            // original wherever a segment has none. Both lists have the same times, so they plan into the same clips.
+            // original wherever a segment has none; with both lines, the original above it. Then cut to the words per caption: at the
+            // times the words were said when they are known (they are only for the original).
             let useTranslation = target != nil && !translated.isEmpty
-            var originalSegs: [CaptionPlanner.Seg] = []
             var segs: [CaptionPlanner.Seg] = []
             for sg in heard {
-                originalSegs.append(.init(start: sg.start, end: sg.end, text: sg.text))
                 let t = useTranslation ? translated[sg.id] : nil
-                let shown = (t == nil || t!.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ? sg.text : t!
-                segs.append(.init(start: sg.start, end: sg.end, text: shown))
+                let translation = t?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? t : nil
+                let said = translation != nil ? nil : sg.words?.map { CaptionPlanner.Seg(start: $0.start, end: $0.end, text: $0.text) }
+                segs += CaptionPlanner.split(.init(start: sg.start, end: sg.end, text: translation ?? sg.text,
+                                                   above: translation != nil && bothLines ? sg.text : nil), words: said, perClip: perClip)
             }
             let fps = host.frameRate > 0 ? host.frameRate : 30
             let specs = CaptionPlanner.plan(segs, offset: rangeStart, limit: rangeEnd, fps: fps, minDuration: Self.minClipDuration)
-            var texts: [String]?                          // two-line captions: the original, then the translation
-            if useTranslation && bothLines {
-                let originals = CaptionPlanner.plan(originalSegs, offset: rangeStart, limit: rangeEnd, fps: fps, minDuration: Self.minClipDuration)
-                var same = originals.count == specs.count
-                if same { for i in specs.indices where originals[i].start != specs[i].start { same = false; break } }
-                if same {
-                    texts = specs.indices.map { i -> String in
-                        let a = originals[i].text, b = specs[i].text
-                        return a == b ? b : a + "\n" + b
-                    }
-                }
-            }
             if specs.isEmpty {
                 message = (jobFailed && jobError != nil) ? jobError! : L("No speech was found in that part.")
                 error = jobFailed
             } else {
                 let group = Self.groupPrefix + String(ClipGrouping.newId().dropFirst(2))
                 var clips: [EditingView.Clip] = []
-                for (i, spec) in specs.enumerated() {
-                    clips.append(makeClip(spec, text: texts?[i] ?? spec.text, group: group, pattern: pattern))
+                for spec in specs {
+                    clips.append(makeClip(spec, text: spec.text, group: group, pattern: pattern))
                 }
                 host.placeCaptions(clips, replaceOld)
                 message = Lf("%lld captions added", clips.count)
@@ -427,6 +423,8 @@ struct CaptionsSheet: View {
         _model = StateObject(wrappedValue: CaptionsModel(host: host))
     }
 
+    @State private var showPlans = false
+
     var body: some View {
         NavigationStack {
             Form {
@@ -447,6 +445,12 @@ struct CaptionsSheet: View {
                     if model.translating {
                         Toggle("Also show the original text (two lines)", isOn: $model.keepOriginal)
                     }
+                    Picker("Words per caption", selection: $model.wordsPerClip) {
+                        ForEach(CaptionsModel.wordChoices, id: \.self) { n in
+                            Text(verbatim: n == 0 ? L("Automatic (by sentence)") : n == 1 ? L("1 word") : Lf("Up to %lld words", n)).tag(n)
+                        }
+                    }
+                    .disabled(model.running)
                 }
                 Section(header: Text("Copy a text clip with its keyframes")) {
                     ClipPickRows(button: "Use selected text", none: "No text clip chosen: the plain caption look is used.",
@@ -489,8 +493,10 @@ struct CaptionsSheet: View {
         .interactiveDismissDisabled(model.running)       // a job keeps running only while the sheet is locked open (use Cancel)
         .onAppear { model.onAppear() }
         .alert("Compute quota", isPresented: Binding(get: { model.quotaMessage != nil }, set: { if !$0 { model.quotaMessage = nil } })) {
+            SeePlansButton(isPresented: $showPlans)
             Button("OK", role: .cancel) {}
         } message: { Text(model.quotaMessage ?? "") }
+        .plansSheet($showPlans)
         .openEditzTerms()
     }
 }

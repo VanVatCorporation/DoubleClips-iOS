@@ -8,6 +8,7 @@ struct ProfileView: View {
     /// Feedback: GitHub issues or an email.
     @State private var showFeedback: Bool = false
     @State private var showLegal: Bool = false
+    @State private var showPlans: Bool = false
     @Environment(\.openURL) private var openURL
     /// Statistics: the phone's own numbers, plus (signed in) how the account's templates perform.
     @State private var showStatistics: Bool = false
@@ -167,6 +168,10 @@ struct ProfileView: View {
                         // Liquid Glass Card
                         VStack(spacing: 0) {
                             if isLoggedIn {
+                                if PlanStore.isEnabled {
+                                    Button(action: { showPlans = true }) { SettingsRow(icon: "checkmark.seal", title: "Plans", height: 50) }
+                                    Divider().padding(.leading, 56)
+                                }
                                 Button(action: { templateCollection = .mine }) {
                                     SettingsRow(icon: "film.stack", title: "My Templates", height: 50)
                                 }
@@ -244,6 +249,7 @@ struct ProfileView: View {
                 FeedbackView()
             }
             .sheet(isPresented: $showLegal) { LegalInfoView() }
+            .plansSheet($showPlans)
             .sheet(isPresented: $showSettingsView) {
                 NavigationStack {
                     SettingsView()

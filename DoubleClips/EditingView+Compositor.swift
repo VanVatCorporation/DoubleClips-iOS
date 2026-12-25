@@ -570,7 +570,7 @@ extension EditingView {
             }
             let cut = chroma.isEmpty ? framed : Self.applyChromaKeys(chroma, to: framed, hasAlpha: sourceHasAlpha)
             // The colour grading (GradeFx.swift) comes next, before the clip's own hue / saturation / brightness.
-            let keyed = GradeFx.apply(look, to: cut, aspect: abs(scaledW / scaledH), zoom: props.hasCrop ? CGFloat(min(props.valueCropZoom, 20)) : 1)
+            let keyed = GradeFx.apply(look, to: cut, aspect: abs(scaledW / scaledH), zoom: props.hasCrop ? CGFloat(max(1, min(props.valueCropZoom, 20))) : 1)
             var colored = Self.colorAdjusted(keyed, props, anim: anim)
             // Top-centre squish (warp.* channels) happens on the clip's own box, before scale/rotate.
             if anim.hasWarp { colored = Self.warped(colored, anim: anim) }
@@ -627,17 +627,20 @@ extension EditingView {
         /// Clip properties plus the animation's channels: hue / brightness / temperature add,
         /// saturation / opacity multiply, contrast stands alone (the clip has none). Brightness is in
         /// Android's -10..10 units for both the clip and the animation; the shader scales the sum by 0.1.
-        /// The clip's own picture magnified by the crop zoom and slid by the pan, back at the full extent (the clip's frame is unchanged).
+        /// What the clip's crop shows of its own picture, back at the full extent (the clip's frame is unchanged). Beside a box of another
+        /// shape than the frame there is nothing.
         static func internallyCropped(_ image: CIImage, _ p: VideoProperties, _ fill: FrameFill = FrameFill()) -> CIImage {
             let e = image.extent
             guard e.width > 0, e.height > 0, !e.isInfinite else { return image }
-            let shown = fill.window(zoom: CGFloat(p.valueCropZoom), panX: CGFloat(p.valueCropPanX), panY: CGFloat(p.valueCropPanY))
-            let w = e.width / shown.x, h = e.height / shown.y
-            let rect = CGRect(x: e.midX + shown.shiftX * e.width - w / 2, y: e.midY - shown.shiftY * e.height - h / 2, width: w, height: h)   // CI is y-up: pan down = lower y
-            return image.cropped(to: rect)
-                .transformed(by: CGAffineTransform(translationX: -rect.minX, y: -rect.minY))
-                .transformed(by: CGAffineTransform(scaleX: shown.x, y: shown.y))
-                .transformed(by: CGAffineTransform(translationX: e.minX, y: e.minY))
+            let w = Double(e.width), h = Double(e.height), shown = p.cropBox(pw: w, ph: h, fill: fill).window, m = shown.inverse
+            // The box works y down from the top left corner, Core Image y up: there and back around the map picture -> frame.
+            let toDown = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: -e.minX, ty: e.maxY)
+            let map = CGAffineTransform(a: m.a, b: m.c * h / w, c: m.b * w / h, d: m.d, tx: m.e * w, ty: m.g * h)
+            let toUp = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: e.minX, ty: e.maxY)
+            let cut = image.clampedToExtent().transformed(by: toDown.concatenating(map).concatenating(toUp))
+            guard shown.fitX < 1 || shown.fitY < 1 else { return cut.cropped(to: e) }
+            let part = e.insetBy(dx: e.width * (1 - shown.fitX) / 2, dy: e.height * (1 - shown.fitY) / 2)
+            return cut.cropped(to: part).composited(over: CIImage(color: .clear).cropped(to: e))
         }
         
         static func colorAdjusted(_ image: CIImage, _ p: VideoProperties, anim: ClipAnimationFrame) -> CIImage {

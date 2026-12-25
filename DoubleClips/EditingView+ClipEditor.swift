@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 // MARK: - Clip editor panels
 //
@@ -113,34 +114,72 @@ extension EditingView {
         }
     }
     
-    // MARK: Section header
+    // MARK: Collapsible sections
     
-    private struct SectionTitle: View {
-        let text: String
+    /// Which sections of the property panels are open: only "Clip" at first; what is opened stays open until the app closes
+    /// (the same on every clip, as on desktop).
+    final class PanelSections: ObservableObject {
+        static let shared = PanelSections()
+        @Published var open: Set<String> = ["Clip"]
+        func toggle(_ name: String) { if open.contains(name) { open.remove(name) } else { open.insert(name) } }
+    }
+    
+    /// A title that opens and closes what is under it, with a reset and a keyframe diamond for everything in it where it has them.
+    struct PanelSection<Content: View>: View {
+        let name: String
+        /// Shown in place of the name ("Keyframes (3)").
+        var title: String? = nil
+        /// nil = no reset; `canReset` false = everything is at its default already.
+        var canReset = true
+        var onReset: (() -> Void)? = nil
+        var diamond: KeyDiamond? = nil
+        @ViewBuilder let content: () -> Content
+        @ObservedObject private var sections = PanelSections.shared
+        
         var body: some View {
-            Text(L(text).uppercased())
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(Color.mdPrimary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 6)
+            let isOpen = sections.open.contains(name)
+            VStack(spacing: 12) {
+                HStack(spacing: 4) {
+                    Button { withAnimation(.easeInOut(duration: 0.2)) { sections.toggle(name) } } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .bold))
+                                .rotationEffect(.degrees(isOpen ? 90 : 0))
+                            Text((title ?? L(name)).uppercased())
+                                .font(.system(size: 11, weight: .bold))
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundColor(Color.mdPrimary)
+                        .frame(minHeight: 30)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(L(isOpen ? "Expanded" : "Collapsed"))
+                    if let onReset { ResetButton(label: "Reset everything in this section", enabled: canReset, action: onReset) }
+                    if let diamond { diamond }
+                }
+                if isOpen { content() }
+            }
         }
     }
     
-    /// A section title with one diamond for the whole section: keys every property in it at the playhead, or takes those keys off.
-    private struct KeyedSectionTitle: View {
-        let text: String
-        let mode: KeyDiamond.Mode
-        let enabled: Bool
+    /// The round arrow that puts a property (or a whole section) back to its default.
+    struct ResetButton: View {
+        var label = "Reset to default"
+        var enabled = true
         let action: () -> Void
         var body: some View {
-            HStack(spacing: 4) {
-                Text(L(text).uppercased())
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundColor(Color.mdPrimary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                KeyDiamond(mode: mode, enabled: enabled, action: action)
+            Button(action: action) {
+                Image(systemName: "arrow.counterclockwise")
+                    .font(.system(size: 12))
+                    .foregroundColor(.white.opacity(0.7))
+                    .frame(width: 26, height: 30)
+                    .contentShape(Rectangle())
             }
-            .padding(.top, 6)
+            .buttonStyle(.plain)
+            .disabled(!enabled)
+            .opacity(enabled ? 1 : 0.3)
+            .accessibilityLabel(L(label))
         }
     }
     
@@ -184,8 +223,7 @@ extension EditingView {
                 }
                 .pickerStyle(.segmented)
                 
-                SectionTitle(text: "Clip")
-                
+                PanelSection(name: "Clip") {
                 // Trim — only meaningful for media with a source duration.
                 if clip.type == .video || clip.type == .audio {
                     NumberField(label: "Start trim", value: trimBinding(start: true)) { onChanged() }
@@ -197,20 +235,20 @@ extension EditingView {
                     Spacer()
                     Text(String(format: "of %.2fs", clip.originalDuration)).font(.system(size: 11)).foregroundColor(.white.opacity(0.5))
                 }
+                }
                 
                 if isVisual {
-                    KeyedSectionTitle(text: "Transform", mode: sectionKeyMode(Self.transformTypes), enabled: playheadInsideClip) {
-                        toggleSectionKeys(Self.transformTypes, name: "Transform")
-                    }
-                    prop("Position X", \.valuePosX, -4000...4000, reset: 0)
-                    prop("Position Y", \.valuePosY, -4000...4000, reset: 0)
-                    prop("Rotation", \.valueRot, -360...360, reset: 0)
-                    prop("Scale X", \.valueScaleX, 0...5, reset: 1)
-                    prop("Scale Y", \.valueScaleY, 0...5, reset: 1)
+                    PanelSection(name: "Transform", canReset: canReset(Self.transformTypes), onReset: { reset(Self.transformTypes) },
+                                 diamond: KeyDiamond(mode: sectionKeyMode(Self.transformTypes), enabled: playheadInsideClip) { toggleSectionKeys(Self.transformTypes, name: "Transform") }) {
+                    prop("Position X", \.valuePosX, -4000...4000)
+                    prop("Position Y", \.valuePosY, -4000...4000)
+                    prop("Rotation", \.valueRot, -360...360)
+                    prop("Scale X", \.valueScaleX, 0...5)
+                    prop("Scale Y", \.valueScaleY, 0...5)
                     Toggle("Uniform scale", isOn: $uniformScale)
                         .font(.system(size: 13)).foregroundColor(.white).tint(Color.mdPrimary)
-                    prop("Pivot X", \.valuePivotX, 0...1, reset: 0.5)
-                    prop("Pivot Y", \.valuePivotY, 0...1, reset: 0.5)
+                    prop("Pivot X", \.valuePivotX, 0...1)
+                    prop("Pivot Y", \.valuePivotY, 0...1)
                     Text(L("Handles on the preview"))
                         .font(.system(size: 12)).foregroundColor(.white.opacity(0.7)).frame(maxWidth: .infinity, alignment: .leading)
                     Picker("", selection: Binding(get: { gizmo.mode(for: clip.id) }, set: { gizmo.set($0, for: clip.id) })) {
@@ -220,52 +258,52 @@ extension EditingView {
                     .pickerStyle(.segmented)
                     Text(L("Drag the cross on the preview: scaling and rotation happen around it"))
                         .font(.system(size: 11)).foregroundColor(.white.opacity(0.5)).frame(maxWidth: .infinity, alignment: .leading)
-                    KeyedSectionTitle(text: "Perspective", mode: sectionKeyMode(EditingView.VideoProperties.ValueType.perspective), enabled: playheadInsideClip) {
-                        toggleSectionKeys(EditingView.VideoProperties.ValueType.perspective, name: "Perspective")
                     }
-                    prop("Top left X", \.valuePerspX0, -1...1, reset: 0)
-                    prop("Top left Y", \.valuePerspY0, -1...1, reset: 0)
-                    prop("Top right X", \.valuePerspX1, -1...1, reset: 0)
-                    prop("Top right Y", \.valuePerspY1, -1...1, reset: 0)
-                    prop("Bottom right X", \.valuePerspX2, -1...1, reset: 0)
-                    prop("Bottom right Y", \.valuePerspY2, -1...1, reset: 0)
-                    prop("Bottom left X", \.valuePerspX3, -1...1, reset: 0)
-                    prop("Bottom left Y", \.valuePerspY3, -1...1, reset: 0)
-                    Button { resetPerspective() } label: {
-                        Text(L("Reset perspective")).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .tint(Color.mdPrimary)
+                    PanelSection(name: "Perspective", canReset: canReset(EditingView.VideoProperties.ValueType.perspective), onReset: { reset(EditingView.VideoProperties.ValueType.perspective) },
+                                 diamond: KeyDiamond(mode: sectionKeyMode(EditingView.VideoProperties.ValueType.perspective), enabled: playheadInsideClip) { toggleSectionKeys(EditingView.VideoProperties.ValueType.perspective, name: "Perspective") }) {
+                    prop("Top left X", \.valuePerspX0, -1...1)
+                    prop("Top left Y", \.valuePerspY0, -1...1)
+                    prop("Top right X", \.valuePerspX1, -1...1)
+                    prop("Top right Y", \.valuePerspY1, -1...1)
+                    prop("Bottom right X", \.valuePerspX2, -1...1)
+                    prop("Bottom right Y", \.valuePerspY2, -1...1)
+                    prop("Bottom left X", \.valuePerspX3, -1...1)
+                    prop("Bottom left Y", \.valuePerspY3, -1...1)
                     
-                    KeyedSectionTitle(text: "Look", mode: sectionKeyMode(Self.lookTypes), enabled: playheadInsideClip) {
-                        toggleSectionKeys(Self.lookTypes, name: "Look")
                     }
-                    prop("Opacity", \.valueOpacity, 0...1, reset: 1)
-                    prop("Saturation", \.valueSaturation, 0...3, reset: 1)
-                    prop("Brightness", \.valueBrightness, -10...10, reset: 0)
-                    prop("Temperature", \.valueTemperature, 1000...12000, reset: 6500)
-                    prop("Hue", \.valueHue, -180...180, reset: 0)
+                    PanelSection(name: "Look", canReset: canReset(Self.lookTypes), onReset: { reset(Self.lookTypes) },
+                                 diamond: KeyDiamond(mode: sectionKeyMode(Self.lookTypes), enabled: playheadInsideClip) { toggleSectionKeys(Self.lookTypes, name: "Look") }) {
+                    prop("Opacity", \.valueOpacity, 0...1)
+                    prop("Saturation", \.valueSaturation, 0...3)
+                    prop("Brightness", \.valueBrightness, -10...10)
+                    prop("Temperature", \.valueTemperature, 1000...12000)
+                    prop("Hue", \.valueHue, -180...180)
                     
-                    SectionTitle(text: "Effect")
+                    }
+                    PanelSection(name: "Effect") {
                     EditingView.ClipEffectSection(clip: clip, commandManager: commandManager,
                                                   playhead: playhead, frameRate: frameRate, onChanged: onChanged)
+                    }
                 }
                 
                 if clip.type == .video || clip.type == .audio {
-                    SectionTitle(text: "Playback")
-                    prop("Speed", \.valueSpeed, 0.1...5, reset: 1)
-                    prop("Volume", \.valueVolume, 0...2, reset: 1)
+                    PanelSection(name: "Playback", canReset: canReset([.speed, .volume]), onReset: { reset([.speed, .volume]) }) {
+                    prop("Speed", \.valueSpeed, 0.1...5)
+                    prop("Volume", \.valueVolume, 0...2)
                     toggle("Mute audio", clip.isMute) { $0.isMute = $1 }
                     if clip.type == .video {
                         // pre-processes a reversed copy of the footage (EditingView+Reverse.swift); shows "Processing 52.6%"
                         EditingView.ReverseRow(clip: clip)
                     }
+                    }
                 }
                 
-                SectionTitle(text: "Template")
-                toggle("Lock media for template", clip.isLockedForTemplate) { $0.isLockedForTemplate = $1 }
+                PanelSection(name: "Template") {
+                    toggle("Lock media for template", clip.isLockedForTemplate) { $0.isLockedForTemplate = $1 }
+                }
                 
                 if isVisual {
-                    SectionTitle(text: "Animation")
+                    PanelSection(name: "Animation") {
                     AnimationRow(label: "In", clip: clip, kp: \.inAnimation, direction: .in, commandManager: commandManager,
                                  playhead: playhead, frameRate: frameRate, onChanged: onChanged)
                     AnimationRow(label: "Out", clip: clip, kp: \.outAnimation, direction: .out, commandManager: commandManager,
@@ -277,12 +315,14 @@ extension EditingView {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.plain)
+                    }
                 }
                 
                 // Audio clips animate their volume, so they get the same list: every key with its easing chip.
                 if isVisual || clip.type == .audio {
-                    SectionTitle(text: "Keyframes (\(clip.keyframes.keyframes.count))")
-                    keyframeList
+                    PanelSection(name: "Keyframes", title: "\(L("Keyframes")) (\(clip.keyframes.keyframes.count))") {
+                        keyframeList
+                    }
                 }
             }
             .sheet(isPresented: $showAnimationPacks) {
@@ -434,23 +474,38 @@ extension EditingView {
             onChanged()
         }
         
-        private func resetPerspective() {
-            let beforeProps = clip.videoProperties, beforeKeys = clip.keyframes
-            var props = beforeProps, keys = beforeKeys
-            for type in EditingView.VideoProperties.ValueType.perspective {
-                if keys.isAnimated(type), playheadInsideClip {
-                    keys.setKey(type, atLocal: localTime, value: 0, base: beforeProps, clipStartTime: clip.startTime, frameRate: frameRate)
+        /// Properties back to their defaults, one undo step: a key at the playhead for the animated ones, else the plain value.
+        private func reset(_ types: [EditingView.VideoProperties.ValueType]) {
+            beginEdit()
+            for type in types {
+                let value = EditingView.VideoProperties.defaultValue(type)
+                if clip.keyframes.isAnimated(type) {
+                    // outside the clip there is no place for a key
+                    if playheadInsideClip {
+                        clip.keyframes.setKey(type, atLocal: localTime, value: value, base: clip.videoProperties,
+                                              clipStartTime: clip.startTime, frameRate: frameRate)
+                    }
                 } else {
-                    props.setValue(0, type)
+                    clip.videoProperties.setValue(value, type)
                 }
             }
-            guard props != beforeProps || keys != beforeKeys else { return }
-            let target = clip
-            commandManager.execute(GenericCommand(
-                description: "Reset perspective: \(clip.clipName)",
-                undo: { target.videoProperties = beforeProps; target.keyframes = beforeKeys; onChanged() },
-                redo: { target.videoProperties = props; target.keyframes = keys; onChanged() }
-            ))
+            endEdit()
+        }
+        
+        private func canReset(_ types: [EditingView.VideoProperties.ValueType]) -> Bool {
+            types.contains { type in
+                abs(valueNow(type, keys: clip.keyframes) - EditingView.VideoProperties.defaultValue(type)) > 1e-4
+                    && (!clip.keyframes.isAnimated(type) || playheadInsideClip)
+            }
+        }
+        
+        /// The reset beside one property. With Uniform scale on, both axes go back together.
+        @ViewBuilder
+        private func resetButton(_ type: EditingView.VideoProperties.ValueType?) -> some View {
+            if let type {
+                let types: [EditingView.VideoProperties.ValueType] = uniformScale && (type == .scaleX || type == .scaleY) ? [.scaleX, .scaleY] : [type]
+                ResetButton(enabled: canReset(types)) { reset(types) }
+            }
         }
         
         // MARK: Linked pairs and sections
@@ -533,6 +588,7 @@ extension EditingView {
                                              @ViewBuilder _ content: () -> Content) -> some View {
             HStack(spacing: 4) {
                 content()
+                resetButton(type)
                 if let type {
                     KeyDiamond(mode: keyMode(type), enabled: playheadInsideClip) { toggleKey(type, kp) }
                 }
@@ -547,8 +603,8 @@ extension EditingView {
         /// Simple mode: a slider over `range`. Advanced mode: a text box.
         @ViewBuilder
         private func prop(_ label: String, _ kp: WritableKeyPath<EditingView.VideoProperties, Float>,
-                          _ range: ClosedRange<Float>, reset: Float) -> some View {
-            if advanced { field(label, kp) } else { slider(label, kp, range, reset: reset) }
+                          _ range: ClosedRange<Float>) -> some View {
+            if advanced { field(label, kp) } else { slider(label, kp, range) }
         }
         
         private func field(_ label: String, _ kp: WritableKeyPath<EditingView.VideoProperties, Float>) -> some View {
@@ -565,7 +621,7 @@ extension EditingView {
         }
         
         private func slider(_ label: String, _ kp: WritableKeyPath<EditingView.VideoProperties, Float>,
-                            _ range: ClosedRange<Float>, reset: Float) -> some View {
+                            _ range: ClosedRange<Float>) -> some View {
             let type = EditingView.VideoProperties.channel(for: kp)
             return keyedRow(type, kp) {
                 PropertySlider(
@@ -575,7 +631,7 @@ extension EditingView {
                         set: { newValue in
                             if let type { writeValue(type, kp, newValue) } else { clip.videoProperties[keyPath: kp] = newValue }
                         }),
-                    range: range, resetTo: reset,
+                    range: range,
                     onEditingBegan: beginEdit, onEditingEnded: endEdit)
             }
         }

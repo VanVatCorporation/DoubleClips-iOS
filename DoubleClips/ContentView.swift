@@ -66,6 +66,7 @@ struct ContentView: View {
             _ = AuthRepository.shared      // creates the network client, which loads the saved login cookies
             if DoubleClipsDrive.sessionToken() != nil { AuthRepository.shared.checkSession { _ in } }
         }
+        .planSessions { await storageModel.refreshQuota() }
         // A project ZIP opened from Files is imported by HomeView: make sure it is on screen.
         .onChange(of: incoming.pendingZip) { _, newValue in
             if newValue != nil { selection = .home }

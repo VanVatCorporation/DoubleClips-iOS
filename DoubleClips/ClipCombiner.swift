@@ -115,7 +115,10 @@ enum ClipCombiner {
     /// A transition that does something sits at the end of the left clip (a placeholder with style "none" does not count).
     private static func transitionOnSeam(_ left: Clip) -> Bool {
         guard left.endTransitionEnabled, let t = left.endTransition else { return false }
-        return t.effect.style.lowercased() != "none" || t.duration > 0
+        // Only pictures are ever blended, and touching clips have a placeholder with a duration: its style says whether anything is drawn.
+        guard TransitionPlan.isPicture(left) else { return false }
+        let style = TransitionPlan.normalizedStyle(t.effect.style)
+        return !style.isEmpty && style != "none"
     }
 
     /// The rules, plus what differs at the seam.

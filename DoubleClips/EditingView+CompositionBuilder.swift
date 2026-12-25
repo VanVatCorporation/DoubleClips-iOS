@@ -259,7 +259,7 @@ extension EditingView {
                         let pitchedSource = reversedCopy == nil ? AudioPitchMedia.asset(for: clip, projectPath: projectDir.path)?.tracks(withMediaType: .audio).first : nil
                         // Noise reduction on: the cleaned copy (AudioDenoiseMedia.swift) once it is made; a pitched copy is made from it.
                         let cleanedSource = reversedCopy == nil ? AudioDenoiseMedia.asset(for: clip, projectPath: projectDir.path)?.tracks(withMediaType: .audio).first : nil
-                        // Voice clean-up on (audio clips): its cleaned copy (VoiceCleanup.swift) once it is made; a pitched copy is made from it.
+                        // Voice clean-up on: its cleaned copy (VoiceCleanup.swift) once it is made; a pitched copy is made from it.
                         let voiceSource = reversedCopy == nil ? VoiceCleanupMedia.asset(for: clip, projectPath: projectDir.path)?.tracks(withMediaType: .audio).first : nil
                         if clip.isClipHasAudio && !clip.isMute && !trackModel.muted, let audioSource = pitchedSource ?? voiceSource ?? cleanedSource ?? asset.tracks(withMediaType: .audio).first {
                             if compositionAudioTrack == nil {

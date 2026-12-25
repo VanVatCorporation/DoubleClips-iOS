@@ -11,6 +11,7 @@ struct StorageView: View {
     @ObservedObject private var openEditzTerms = OpenEditzTerms.shared
 
     @State private var showFolderAlert = false
+    @State private var showPlans = false
     @State private var folderName = ""
     @State private var renameTarget: DriveNode?
     @State private var renameText = ""
@@ -65,8 +66,10 @@ struct StorageView: View {
             }
             .quotaWarning($model.warning)
             .alert("Storage", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil; model.errorIsQuota = false } })) {
+                if model.errorIsQuota { SeePlansButton(isPresented: $showPlans) }
                 Button("OK", role: .cancel) {}
             } message: { Text(L(model.errorMessage ?? "")) }
+            .plansSheet($showPlans)
             .confirmationDialog("Delete “\(deleteTarget?.name ?? "")” for good?",
                                 isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }),
                                 titleVisibility: .visible) {

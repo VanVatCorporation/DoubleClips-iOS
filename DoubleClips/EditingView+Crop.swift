@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - Internal crop / zoom / pan of one clip
 //
-// Magnifies the clip's OWN picture inside its frame (VideoProperties.valueCropZoom / PanX / PanY); the media file, the clip's box on
+// Magnifies the clip's OWN picture inside its frame (VideoProperties.valueCropZoom / PanX / PanY; shape and turn: the crop window); the media file, the clip's box on
 // the canvas and every other clip of the same file are untouched. The preview follows live while a slider is dragged; letting go
 // records one undo step.
 
@@ -14,6 +14,7 @@ extension EditingView {
         let onChanged: () -> Void
         
         @State private var dragStart: VideoProperties?
+        private var box: CropBox { clip.videoProperties.cropBox(pw: clip.pictureAspect, ph: 1, fill: clip.frameFill) }
         
         var body: some View {
             VStack(spacing: 14) {
@@ -21,10 +22,10 @@ extension EditingView {
                     range: 1...8, text: String(format: "%.2fx", clip.videoProperties.valueCropZoom))
                 row("Pan X", value: Binding(get: { clip.videoProperties.valueCropPanX }, set: { clip.videoProperties.valueCropPanX = $0 }),
                     range: -1...1, text: String(format: "%.0f%%", clip.videoProperties.valueCropPanX * 100))
-                    .disabled(clip.frameFill.roomX(CGFloat(clip.videoProperties.valueCropZoom)) <= 0)
+                    .disabled(box.roomX < 1e-5)
                 row("Pan Y", value: Binding(get: { clip.videoProperties.valueCropPanY }, set: { clip.videoProperties.valueCropPanY = $0 }),
                     range: -1...1, text: String(format: "%.0f%%", clip.videoProperties.valueCropPanY * 100))
-                    .disabled(clip.frameFill.roomY(CGFloat(clip.videoProperties.valueCropZoom)) <= 0)
+                    .disabled(box.roomY < 1e-5)
                 HStack {
                     Button(L("Reset")) { reset() }
                         .foregroundColor(Color.mdPrimary)
@@ -62,7 +63,7 @@ extension EditingView {
         private func reset() {
             let before = clip.videoProperties
             var after = before
-            after.valueCropZoom = 1; after.valueCropPanX = 0; after.valueCropPanY = 0
+            after.valueCropZoom = 1; after.valueCropRatio = 1; after.valueCropRot = 0; after.valueCropPanX = 0; after.valueCropPanY = 0
             guard before != after else { return }
             clip.videoProperties = after
             onChanged()

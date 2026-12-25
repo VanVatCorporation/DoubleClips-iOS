@@ -24,6 +24,15 @@ final class SttClient: @unchecked Sendable {
         let start: Double
         let end: Double
         let text: String
+        /// When each word is said, or nil when word timestamps weren't asked for.
+        let words: [Word]?
+    }
+
+    /// One spoken word, in seconds of the audio that was sent.
+    struct Word {
+        let start: Double
+        let end: Double
+        let text: String
     }
 
     /// One translated segment: `id` is the id of the `Segment` it translates.
@@ -160,7 +169,8 @@ final class SttClient: @unchecked Sendable {
             job.language = result.string("language")
             var heard: [Segment] = []
             for s in result.objects("segments") {
-                heard.append(Segment(id: s.integer("id", heard.count), start: s.double("start"), end: s.double("end"), text: s.string("text") ?? ""))
+                let words = s.objects("words").map { Word(start: $0.double("start"), end: $0.double("end"), text: $0.string("text") ?? "") }
+                heard.append(Segment(id: s.integer("id", heard.count), start: s.double("start"), end: s.double("end"), text: s.string("text") ?? "", words: words.isEmpty ? nil : words))
             }
             job.segments = heard
         }

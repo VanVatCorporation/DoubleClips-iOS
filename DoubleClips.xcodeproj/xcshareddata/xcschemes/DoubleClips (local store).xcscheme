@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion = "2600" version = "1.7">
+   <BuildAction parallelizeBuildables = "YES" buildImplicitDependencies = "YES">
+      <BuildActionEntries>
+         <BuildActionEntry buildForTesting = "YES" buildForRunning = "YES" buildForProfiling = "NO" buildForArchiving = "NO" buildForAnalyzing = "YES">
+            <BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "A8DCD58B2F0B38C4001A6B0B" BuildableName = "DoubleClips.app" BlueprintName = "DoubleClips" ReferencedContainer = "container:DoubleClips.xcodeproj"/>
+         </BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+   <LaunchAction buildConfiguration = "Debug" selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle = "0" useCustomWorkingDirectory = "NO" ignoresPersistentStateOnLaunch = "NO" debugDocumentVersioning = "YES" debugServiceExtension = "internal" allowLocationSimulation = "YES">
+      <BuildableProductRunnable runnableDebuggingMode = "0">
+         <BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "A8DCD58B2F0B38C4001A6B0B" BuildableName = "DoubleClips.app" BlueprintName = "DoubleClips" ReferencedContainer = "container:DoubleClips.xcodeproj"/>
+      </BuildableProductRunnable>
+      <CommandLineArguments>
+         <CommandLineArgument argument = "-FakePay" isEnabled = "YES"/>
+         <CommandLineArgument argument = "-FakePayScenario none" isEnabled = "YES"/>
+      </CommandLineArguments>
+      <StoreKitConfigurationFileReference identifier = "../../OpenEditz.storekit"/>
+   </LaunchAction>
+</Scheme>

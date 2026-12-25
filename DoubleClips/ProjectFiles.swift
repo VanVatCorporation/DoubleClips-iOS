@@ -284,14 +284,36 @@ enum ProjectLibrary {
     
     /// Makes a folder called `typed` inside `folder` (a taken name gets "(1)"); returns its path relative to Clips.
     static func createFolder(_ typed: String, in folder: String, projectPath: String) throws -> String {
-        let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
-        var name = typed.components(separatedBy: forbidden).joined(separator: "_").trimmingCharacters(in: .whitespacesAndNewlines)
-        while name.hasPrefix(".") { name.removeFirst() }
+        let name = cleanFolderName(typed)
         guard !name.isEmpty else { throw ProjectLibraryError.emptyName }
         let parent = try directory(projectPath, folder: folder, create: true)
         let unique = uniqueName(name, in: parent)
         try FileManager.default.createDirectory(at: parent.appendingPathComponent(unique, isDirectory: true), withIntermediateDirectories: false)
         return join(folder, unique)
+    }
+    
+    private static func cleanFolderName(_ typed: String) -> String {
+        let forbidden = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
+        var name = typed.components(separatedBy: forbidden).joined(separator: "_").trimmingCharacters(in: .whitespacesAndNewlines)
+        while name.hasPrefix(".") { name.removeFirst() }
+        return name
+    }
+    
+    /// The media files of a folder and of all the folders in it, with the folder of Clips each belongs in: folders of the same names under
+    /// `into`. Hidden files and anything that isn't media are left out. The caller owns the security-scoped access to `folder`.
+    static func mediaFiles(in folder: URL, into: String) -> [(url: URL, folder: String)] {
+        let name = cleanFolderName(folder.lastPathComponent)
+        let target = join(into, name.isEmpty ? "Folder" : name)
+        let inside = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                                                                  options: [.skipsHiddenFiles])) ?? []
+        var files: [(url: URL, folder: String)] = [], folders: [URL] = []
+        for url in inside.sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
+            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            if values?.isSymbolicLink == true { continue }
+            if values?.isDirectory == true { folders.append(url) }
+            else if MediaKind(url: url) != .other { files.append((url, target)) }
+        }
+        return files + folders.flatMap { mediaFiles(in: $0, into: target) }
     }
     
     /// Removes a folder with everything in it (and the proxies of its files).

@@ -153,7 +153,7 @@ extension EditingView {
                     .font(.system(size: 11)).foregroundColor(.white.opacity(0.55))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 normalizeBlock
-                if let voice = everyone.first(where: { $0.clip.type == .audio }) { voiceCleanupBlock(voice.clip) }
+                if let voice = everyone.first(where: { $0.clip.canCleanVoice }) { voiceCleanupBlock(voice.clip) }
                 denoiseBlock
                 duckBlock
                 Button(L("Reset audio effects")) { each("Reset audio effects") { $0.resetAll() } }
@@ -228,9 +228,9 @@ extension EditingView {
         private func voiceCleanupBlock(_ voice: Clip) -> some View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(L("Voice clean-up")).font(.system(size: 13)).foregroundColor(.white.opacity(0.85))
-                Picker("", selection: Binding(get: { mixed { $0.clip.type == .audio ? $0.clip.voiceCleanupMode ?? "" : nil } ? "-" : voice.voiceCleanupMode ?? "" }, set: { value in
+                Picker("", selection: Binding(get: { mixed { $0.clip.canCleanVoice ? $0.clip.voiceCleanupMode ?? "" : nil } ? "-" : voice.voiceCleanupMode ?? "" }, set: { value in
                     each("Voice clean-up") { p in
-                        if p.clip.type == .audio { p.set { $0.voiceCleanup = value.isEmpty ? nil : value } }
+                        if p.clip.canCleanVoice { p.set { $0.voiceCleanup = value.isEmpty ? nil : value } }
                     }
                 })) {
                     Text(L("Off")).tag("")

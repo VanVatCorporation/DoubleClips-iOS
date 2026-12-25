@@ -117,7 +117,7 @@ extension EditingView {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 
                 if clips.contains(where: isVisual) {
-                    sectionTitle("Transform")
+                    PanelSection(name: "Transform", canReset: canReset(ClipPropertiesEditor.transformTypes, isVisual), onReset: { reset("Transform", ClipPropertiesEditor.transformTypes, isVisual) }) {
                     row("Position X", \.valuePosX, -4000...4000, isVisual)
                     row("Position Y", \.valuePosY, -4000...4000, isVisual)
                     row("Rotation", \.valueRot, -360...360, isVisual)
@@ -127,34 +127,30 @@ extension EditingView {
                         .font(.system(size: 13)).foregroundColor(.white).tint(Color.mdPrimary)
                     row("Pivot X", \.valuePivotX, 0...1, isVisual)
                     row("Pivot Y", \.valuePivotY, 0...1, isVisual)
-                    sectionTitle("Look")
+                    }
+                    PanelSection(name: "Look", canReset: canReset(ClipPropertiesEditor.lookTypes, isVisual), onReset: { reset("Look", ClipPropertiesEditor.lookTypes, isVisual) }) {
                     row("Opacity", \.valueOpacity, 0...1, isVisual)
                     row("Saturation", \.valueSaturation, 0...3, isVisual)
                     row("Brightness", \.valueBrightness, -10...10, isVisual)
                     row("Temperature", \.valueTemperature, 1000...12000, isVisual)
                     row("Hue", \.valueHue, -180...180, isVisual)
+                    }
                 }
                 if clips.contains(where: hasAudio) {
-                    sectionTitle("Playback")
+                    PanelSection(name: "Playback", canReset: canReset([.speed, .volume], hasAudio), onReset: { reset("Playback", [.speed, .volume], hasAudio) }) {
                     row("Speed", \.valueSpeed, 0.1...5, hasAudio)
                     row("Volume", \.valueVolume, 0...2, hasAudio)
                     stateRow("Mute audio", hasAudio, { $0.isMute }) { $0.isMute = $1 }
+                    }
                 }
-                sectionTitle("Template")
+                PanelSection(name: "Template") {
                 stateRow("Lock media for template", { _ in true }, { $0.isLockedForTemplate }) { $0.isLockedForTemplate = $1 }
                 if clips.contains(where: { $0.type == .text }) {
                     stateRow("Let template users change font and color", { $0.type == .text }, { $0.allowTemplateStyle }) { $0.allowTemplateStyle = $1 }
                 }
+                }
             }
             .id(revision)
-        }
-        
-        private func sectionTitle(_ text: String) -> some View {
-            Text(L(text).uppercased())
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(Color.mdPrimary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 6)
         }
         
         // MARK: Numbers
@@ -167,7 +163,7 @@ extension EditingView {
             return c.keyframes.value(for: type, base: c.videoProperties, clipStartTime: c.startTime, at: c.startTime + local(c))
         }
         
-        private func row(_ label: String, _ kp: KP, _ range: ClosedRange<Float>, _ applies: (EditingView.Clip) -> Bool) -> some View {
+        private func row(_ label: String, _ kp: KP, _ range: ClosedRange<Float>, _ applies: @escaping (EditingView.Clip) -> Bool) -> some View {
             let targets = clips.filter(applies)
             let type = EditingView.VideoProperties.channel(for: kp)
             let values = targets.map { value($0, type, kp) }
@@ -184,6 +180,8 @@ extension EditingView {
                     }
                 }
                 if let type {
+                    let types: [EditingView.VideoProperties.ValueType] = uniformScale && (type == .scaleX || type == .scaleY) ? [.scaleX, .scaleY] : [type]
+                    ResetButton(enabled: canReset(types, applies)) { reset(label, types, applies) }
                     KeyDiamond(mode: keyMode(type, targets), enabled: targets.contains(where: inside)) { toggleKeys(label, type, targets) }
                 }
             }
@@ -262,6 +260,35 @@ extension EditingView {
                 if type == .speed, c.type == .video || c.type == .audio { c.refitDuration() }
             }
             commit(label, before)
+        }
+        
+        private func now(_ c: EditingView.Clip, _ type: EditingView.VideoProperties.ValueType) -> Float {
+            c.keyframes.isAnimated(type)
+                ? c.keyframes.value(for: type, base: c.videoProperties, clipStartTime: c.startTime, at: c.startTime + local(c))
+                : c.videoProperties.value(type)
+        }
+        
+        private func canReset(_ types: [EditingView.VideoProperties.ValueType], _ applies: (EditingView.Clip) -> Bool) -> Bool {
+            clips.filter(applies).contains { c in
+                types.contains { abs(now(c, $0) - EditingView.VideoProperties.defaultValue($0)) > 1e-4 && (!c.keyframes.isAnimated($0) || inside(c)) }
+            }
+        }
+        
+        /// Properties back to their defaults on every clip they apply to, one undo step (a key at the playhead for the animated ones).
+        private func reset(_ name: String, _ types: [EditingView.VideoProperties.ValueType], _ applies: (EditingView.Clip) -> Bool) {
+            let targets = clips.filter(applies), before = targets.map(Snap.init)
+            for c in targets {
+                for type in types {
+                    let value = EditingView.VideoProperties.defaultValue(type)
+                    if !c.keyframes.isAnimated(type) {
+                        c.videoProperties.setValue(value, type)
+                    } else if inside(c) {
+                        c.keyframes.setKey(type, atLocal: local(c), value: value, base: c.videoProperties, clipStartTime: c.startTime, frameRate: frameRate)
+                    }
+                }
+                if types.contains(.speed) { c.refitDuration() }
+            }
+            commit("Reset \(name)", before)
         }
         
         /// One property of one clip: a key at the playhead when it has keyframes (skipped when the playhead is outside the clip), else static.

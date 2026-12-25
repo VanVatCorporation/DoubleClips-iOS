@@ -195,13 +195,15 @@ enum MotionTrackApply {
     
     static func pictureToCanvas(_ target: Clip, _ t: Float, _ s: Stage) -> Map {
         let q = quad(target, t, s)
-        let w = (s.stretch ? FrameFill() : target.frameFill)
-            .window(zoom: value(target, t, .cropZoom), panX: value(target, t, .cropPanX), panY: value(target, t, .cropPanY))
-        var ax = Double(w.x), bx = 0.5 - (0.5 + w.shiftX) * w.x, ay = Double(w.y), by = 0.5 - (0.5 + w.shiftY) * w.y
-        if target.videoProperties.flipH { ax = -ax; bx = 1 - bx }
-        if target.videoProperties.flipV { ay = -ay; by = 1 - by }
+        var p = target.videoProperties
+        for type in [Value.cropZoom, .cropRatio, .cropRot, .cropPanX, .cropPanY] { p.setValue(Float(value(target, t, type)), type) }
+        // picture -> the clip's frame, then mirrored
+        var m = p.cropBox(pw: target.pictureAspect, ph: 1, fill: s.stretch ? FrameFill() : target.frameFill).window.inverse
+        if p.flipH { m.a = -m.a; m.b = -m.b; m.e = 1 - m.e }
+        if p.flipV { m.c = -m.c; m.d = -m.d; m.g = 1 - m.g }
         let rx = Double(q[1].x - q[0].x), ry = Double(q[1].y - q[0].y), dx = Double(q[3].x - q[0].x), dy = Double(q[3].y - q[0].y)
-        return Map(a: rx * ax, b: dx * ay, tx: Double(q[0].x) + rx * bx + dx * by, c: ry * ax, d: dy * ay, ty: Double(q[0].y) + ry * bx + dy * by)
+        return Map(a: rx * m.a + dx * m.c, b: rx * m.b + dx * m.d, tx: Double(q[0].x) + rx * m.e + dx * m.g,
+                   c: ry * m.a + dy * m.c, d: ry * m.b + dy * m.d, ty: Double(q[0].y) + ry * m.e + dy * m.g)
     }
     
     /// The last smoothed track of each clip, so the preview doesn't fit the lines again for every frame.

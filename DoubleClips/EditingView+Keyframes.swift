@@ -48,6 +48,8 @@ extension EditingView.VideoProperties {
         case .audioPitch: return valueAudioPitch
         case .animInStrength: return valueAnimInStrength
         case .cropZoom: return valueCropZoom
+        case .cropRatio: return valueCropRatio
+        case .cropRot: return valueCropRot
         case .cropPanX: return valueCropPanX
         case .cropPanY: return valueCropPanY
         case .perspX0: return valuePerspX0
@@ -93,6 +95,8 @@ extension EditingView.VideoProperties {
         case .audioPitch: valueAudioPitch = v
         case .animInStrength: valueAnimInStrength = v
         case .cropZoom: valueCropZoom = v
+        case .cropRatio: valueCropRatio = v
+        case .cropRot: valueCropRot = v
         case .cropPanX: valueCropPanX = v
         case .cropPanY: valueCropPanY = v
         case .perspX0: valuePerspX0 = v

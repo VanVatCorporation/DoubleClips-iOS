@@ -81,11 +81,12 @@ enum QuotaText {
 }
 
 /// Storage + daily limits + plan, for the top of the Storage tab. Minimalist: only the storage bar shows;
-/// the chevron animates open to reveal the plan, and the daily limits. (No link to buy more: the App Store
-/// allows paid plans only through In-App Purchase, 3.1.1.)
+/// the chevron animates open to reveal the plan, and the daily limits, and the plans to buy (never a link to
+/// the website: the App Store allows paid plans only through In-App Purchase, 3.1.1.)
 struct QuotaSummary: View {
     let me: Me
     @State private var expanded = false
+    @State private var showPlans = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -121,10 +122,12 @@ struct QuotaSummary: View {
                                      label: Lf("Today: compute %@ / %@ credits", QuotaText.credits(usage.computeUsed ?? 0), QuotaText.credits(limit)), caption: reset)
                         }
                     }
+                    SeePlansButton(isPresented: $showPlans).font(.footnote.weight(.semibold)).buttonStyle(.borderless)
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
         .clipped()
+        .plansSheet($showPlans)
     }
 }

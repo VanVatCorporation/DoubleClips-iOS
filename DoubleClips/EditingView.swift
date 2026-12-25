@@ -1005,13 +1005,14 @@ struct EditingView: View {
                                     dropTarget: { fileDropTarget(at: $0) }))
         .modifier(FileExchangeDialogs(export: $jsonExport, showImporter: $showJSONImporter, importKind: jsonImportKind,
                                       note: $fileExchangeNote) { kind, url in importJSONFile(kind, url) })
-        .fileImporter(
+        // On a view of its own: around the whole editor it would keep every file importer inside (Project Files, LUTs...) from opening.
+        .background(Color.clear.fileImporter(
             isPresented: $showFileImporter,
             allowedContentTypes: MediaCompat.importTypes,
             allowsMultipleSelection: true
         ) { result in
             handleFileImport(result)
-        }
+        })
         .mediaSourceChooser(isPresented: $showMediaSource,
                             onFiles: { showFileImporter = true },
                             onPhotos: { result in handleFileImport(result) })

@@ -1,0 +1,150 @@
+{
+  "identifier": "5E7A1C4C",
+  "nonRenewingSubscriptions": [],
+  "products": [],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_askToBuyEnabled": false
+  },
+  "subscriptionGroups": [
+    {
+      "id": "21600000",
+      "localizations": [],
+      "name": "OpenEditz",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "3.00",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6750000001",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "OpenEditz Business, billed monthly",
+              "displayName": "Business (monthly)",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "vv.openeditz.business.month",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Business monthly",
+          "subscriptionGroupID": "21600000",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "30.00",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6750000002",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "OpenEditz Business, billed yearly",
+              "displayName": "Business (yearly)",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "vv.openeditz.business.year",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Business yearly",
+          "subscriptionGroupID": "21600000",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "2.00",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "6750000003",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "OpenEditz Pro, billed monthly",
+              "displayName": "Pro (monthly)",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "vv.openeditz.pro.month",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Pro monthly",
+          "subscriptionGroupID": "21600000",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "20.00",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "6750000004",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "OpenEditz Pro, billed yearly",
+              "displayName": "Pro (yearly)",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "vv.openeditz.pro.year",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Pro yearly",
+          "subscriptionGroupID": "21600000",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "1.00",
+          "familyShareable": false,
+          "groupNumber": 3,
+          "internalID": "6750000005",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "OpenEditz Personal, billed monthly",
+              "displayName": "Personal (monthly)",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "vv.openeditz.personal.month",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Personal monthly",
+          "subscriptionGroupID": "21600000",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "10.00",
+          "familyShareable": false,
+          "groupNumber": 3,
+          "internalID": "6750000006",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "OpenEditz Personal, billed yearly",
+              "displayName": "Personal (yearly)",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "vv.openeditz.personal.year",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Personal yearly",
+          "subscriptionGroupID": "21600000",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

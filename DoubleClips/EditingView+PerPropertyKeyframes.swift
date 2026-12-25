@@ -37,6 +37,7 @@ extension EditingView.VideoProperties {
         (.audioGain, \.valueAudioGain), (.audioPan, \.valueAudioPan), (.audioLeft, \.valueAudioLeft),
         (.audioRight, \.valueAudioRight), (.audioPitch, \.valueAudioPitch),
         (.animInStrength, \.valueAnimInStrength), (.animOutStrength, \.valueAnimOutStrength),
+        (.cropRatio, \.valueCropRatio), (.cropRot, \.valueCropRot),
         (.cropZoom, \.valueCropZoom), (.cropPanX, \.valueCropPanX), (.cropPanY, \.valueCropPanY),
         (.perspX0, \.valuePerspX0), (.perspY0, \.valuePerspY0),
         (.perspX1, \.valuePerspX1), (.perspY1, \.valuePerspY1),
@@ -75,6 +76,8 @@ extension EditingView.VideoProperties {
         case .animInStrength: return "In animation strength"
         case .animOutStrength: return "Out animation strength"
         case .cropZoom: return "Crop zoom"
+        case .cropRatio: return "Crop shape"
+        case .cropRot: return "Crop rotation"
         case .cropPanX: return "Crop pan X"
         case .perspX0: return "Perspective top left X"
         case .perspY0: return "Perspective top left Y"

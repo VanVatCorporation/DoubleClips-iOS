@@ -134,7 +134,7 @@ extension EditingView {
         @State private var toast: String?
         @State private var message: String?
         
-        private enum PickerMode { case library, replace(ProjectFileItem) }
+        private enum PickerMode { case library, folder, replace(ProjectFileItem) }
         @State private var showPicker = false
         @State private var showPhotoPicker = false
         @State private var pickerMode: PickerMode = .library
@@ -260,8 +260,8 @@ extension EditingView {
             // sheet / alert / dialog per view.
             .background(Color.clear.fileImporter(
                 isPresented: $showPicker,
-                allowedContentTypes: MediaCompat.importTypes,
-                allowsMultipleSelection: isLibraryPicker
+                allowedContentTypes: isFolderPicker ? [.folder] : MediaCompat.importTypes,       // one importer for all: SwiftUI shows only one
+                allowsMultipleSelection: isLibraryPicker || isFolderPicker
             ) { result in handlePicked(result) })
             .background(Color.clear.sheet(isPresented: $showPhotoPicker) {
                 PhotoLibraryPicker { result in
@@ -329,6 +329,7 @@ extension EditingView {
             })
         }
         
+        private var isFolderPicker: Bool { if case .folder = pickerMode { return true } else { return false } }
         private var isLibraryPicker: Bool {
             if case .library = pickerMode { return true }
             return false
@@ -378,6 +379,9 @@ extension EditingView {
                     }
                     Button { pick(.library) } label: {
                         Label("Import files…", systemImage: "folder")
+                    }
+                    Button { pick(.folder) } label: {
+                        Label("Import folder…", systemImage: "folder.badge.gearshape")
                     }
                     Button { showSolidSheet = true } label: {
                         Label("Solid colour image…", systemImage: "square.fill")
@@ -871,36 +875,62 @@ extension EditingView {
                 guard !urls.isEmpty else { return }
                 switch pickerMode {
                 case .library: importToLibrary(urls)
+                case .folder: importFolders(urls)
                 case .replace(let old): if let url = urls.first { replaceFile(old, with: url) }
                 }
             }
         }
         
         private func importToLibrary(_ urls: [URL]) {
-            busyText = "Importing…"
-            let path = projectPath
             let folder = currentFolder
+            busyText = L("Importing…")
             Task { @MainActor in
-                var imported = 0
-                var failure: String?
-                for url in urls {
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                    do {
-                        let name = try await Task.detached(priority: .userInitiated) {
-                            try ProjectLibrary.importFile(url, projectPath: path, folder: folder)
-                        }.value
-                        if MediaCompat.needsConversion(name) { ConvertManager.shared.ensure(source: name) }     // .mkv / .avi ...: made playable
-                        imported += 1
-                    } catch {
-                        failure = error.localizedDescription
-                    }
-                }
-                busyText = nil
-                model.reload()
-                if let failure { message = failure }
-                if imported > 0 { showToast(Lf(imported == 1 ? "Imported %lld file" : "Imported %lld files", imported)) }
+                await importFiles(urls.map { ($0, folder) })
             }
+        }
+        
+        /// Whole folders: their media and that of every folder inside, in folders of the same names.
+        private func importFolders(_ folders: [URL]) {
+            let into = currentFolder
+            busyText = L("Importing…")
+            Task { @MainActor in
+                let scoped = folders.filter { $0.startAccessingSecurityScopedResource() }
+                defer { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
+                let files = await Task.detached(priority: .userInitiated) {
+                    folders.flatMap { ProjectLibrary.mediaFiles(in: $0, into: into) }
+                }.value
+                if files.isEmpty {
+                    busyText = nil
+                    message = L("There is no video, image or audio in that folder.")
+                    return
+                }
+                await importFiles(files)
+            }
+        }
+        
+        /// One file that can't be read doesn't stop the others.
+        @MainActor private func importFiles(_ files: [(url: URL, folder: String)]) async {
+            let path = projectPath
+            var imported = 0
+            var failure: String?
+            for (i, file) in files.enumerated() {
+                if files.count > 1 { busyText = L("Importing…") + " \(i + 1) / \(files.count)" }
+                let scoped = file.url.startAccessingSecurityScopedResource()
+                defer { if scoped { file.url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let name = try await Task.detached(priority: .userInitiated) {
+                        try ProjectLibrary.importFile(file.url, projectPath: path, folder: file.folder)
+                    }.value
+                    if MediaCompat.needsConversion(name) { ConvertManager.shared.ensure(source: name) }     // .mkv / .avi ...: made playable
+                    imported += 1
+                } catch {
+                    failure = error.localizedDescription
+                }
+            }
+            busyText = nil
+            model.reload()
+            if let failure { message = failure }
+            if imported > 0 { showToast(Lf(imported == 1 ? "Imported %lld file" : "Imported %lld files", imported)) }
         }
         
         /// Points a clip at a new file. Returns true when the clip had to be shortened.

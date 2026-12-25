@@ -17,7 +17,7 @@ extension EditingView.VideoProperties.ValueType {
     /// The In / Out animation strength: also held only by a keyframe that lists it.
     /// (The crop / zoom / pan channels are explicit-only the same way, so they ride on this flag too.)
     var isAnimStrength: Bool { self == .animInStrength || self == .animOutStrength || isCrop || isPerspective }
-    var isCrop: Bool { self == .cropZoom || self == .cropPanX || self == .cropPanY }
+    var isCrop: Bool { self == .cropZoom || self == .cropRatio || self == .cropRot || self == .cropPanX || self == .cropPanY }
     var isPerspective: Bool { Self.perspective.contains(self) }
     /// The perspective corners: x, y of TL, TR, BR, BL.
     static let perspective: [Self] = [.perspX0, .perspY0, .perspX1, .perspY1, .perspX2, .perspY2, .perspX3, .perspY3]

@@ -496,9 +496,12 @@ extension EditingView {
         var valueOpacity: Float = 1
         var valueSpeed: Float = 1
         var valueVolume: Float = 1
-        /// Internal crop of THIS clip's picture (not the media file): the content is magnified by `valueCropZoom` (>= 1) inside the clip's own
-        /// frame, and `valueCropPanX/Y` (-1...1) slide the visible window over it (0 = centred, +1 = right / bottom edge). Not keyframed.
+        /// Internal crop of THIS clip's picture (not the media file), a box on it (CropBox.swift): magnified by `valueCropZoom` inside the
+        /// clip's own frame, slid by `valueCropPanX/Y` (-1...1; 0 = centred, +1 = right / bottom edge), `valueCropRatio` = how many times
+        /// more it is magnified vertically (1 = the box has the frame's shape), `valueCropRot` = the box turned, degrees clockwise.
         var valueCropZoom: Float = 1
+        var valueCropRatio: Float = 1
+        var valueCropRot: Float = 0
         var valueCropPanX: Float = 0
         /// Perspective: how far the corners 0 TL, 1 TR, 2 BR, 3 BL are pulled, as fractions of the clip's box (Perspective.swift).
         var valuePerspX0: Float = 0
@@ -510,7 +513,7 @@ extension EditingView {
         var valuePerspX3: Float = 0
         var valuePerspY3: Float = 0
         var valueCropPanY: Float = 0
-        var hasCrop: Bool { valueCropZoom > 1.0001 }
+        var hasCrop: Bool { valueCropZoom > 1.0001 || valueCropRatio != 1 || valueCropRot != 0 }
         /// Mirror (left/right, top/bottom) of the clip's picture; the same `flipH` / `flipV` keys desktop and Android write.
         var flipH: Bool = false
         var flipV: Bool = false
@@ -546,7 +549,7 @@ extension EditingView {
             case posX, posY, rot, rotInRadians, scaleX, scaleY, pivotX, pivotY, opacity, speed, volume, hue, saturation, brightness, temperature, strength, motionBlur, motionBlend
             case audioGain, audioPan, audioLeft, audioRight, audioPitch
             case animInStrength, animOutStrength
-            case cropZoom, cropPanX, cropPanY
+            case cropZoom, cropPanX, cropPanY, cropRatio, cropRot
             case perspX0, perspY0, perspX1, perspY1, perspX2, perspY2, perspX3, perspY3
             case chromaIntensity0, chromaShadow0, chromaFeather0, chromaCleanUp0
             case chromaIntensity1, chromaShadow1, chromaFeather1, chromaCleanUp1
@@ -555,6 +558,9 @@ extension EditingView {
             case chromaIntensity4, chromaShadow4, chromaFeather4, chromaCleanUp4
             case chromaIntensity5, chromaShadow5, chromaFeather5, chromaCleanUp5
         }
+        
+        /// What the reset buttons go back to.
+        static func defaultValue(_ type: ValueType) -> Float { VideoProperties().value(type) }
         
         init() {}
         
@@ -573,6 +579,8 @@ extension EditingView {
             valueSpeed = try c.decodeIfPresent(Float.self, forKey: .valueSpeed) ?? 1
             valueVolume = try c.decodeIfPresent(Float.self, forKey: .valueVolume) ?? 1
             valueCropZoom = try c.decodeIfPresent(Float.self, forKey: .valueCropZoom) ?? 1
+            valueCropRatio = try c.decodeIfPresent(Float.self, forKey: .valueCropRatio) ?? 1
+            valueCropRot = try c.decodeIfPresent(Float.self, forKey: .valueCropRot) ?? 0
             valueCropPanX = try c.decodeIfPresent(Float.self, forKey: .valueCropPanX) ?? 0
             valueCropPanY = try c.decodeIfPresent(Float.self, forKey: .valueCropPanY) ?? 0
             valuePerspX0 = try c.decodeIfPresent(Float.self, forKey: .valuePerspX0) ?? 0

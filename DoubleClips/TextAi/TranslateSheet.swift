@@ -239,6 +239,8 @@ struct TranslateSheet: View {
         _model = StateObject(wrappedValue: TranslateModel(host: host))
     }
 
+    @State private var showPlans = false
+
     var body: some View {
         let snap = model.snapshot
         let line = model.line(snap)
@@ -300,8 +302,10 @@ struct TranslateSheet: View {
         .interactiveDismissDisabled(model.running)
         .onAppear { model.onAppear() }
         .alert("Compute quota", isPresented: Binding(get: { model.quotaMessage != nil }, set: { if !$0 { model.quotaMessage = nil } })) {
+            SeePlansButton(isPresented: $showPlans)
             Button("OK", role: .cancel) {}
         } message: { Text(model.quotaMessage ?? "") }
+        .plansSheet($showPlans)
         .openEditzTerms()
     }
 }

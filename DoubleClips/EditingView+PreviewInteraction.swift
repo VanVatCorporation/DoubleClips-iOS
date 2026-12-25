@@ -590,9 +590,9 @@ extension EditingView {
             let p = clip.keyframes.resolved(clip: clip, at: playhead)
             if clip.videoProperties.flipH { uv.x = 1 - uv.x }
             if clip.videoProperties.flipV { uv.y = 1 - uv.y }
-            let shown = (settings.isStretchToFull ? FrameFill() : clip.frameFill)
-                .window(zoom: CGFloat(p.valueCropZoom), panX: CGFloat(p.valueCropPanX), panY: CGFloat(p.valueCropPanY))
-            uv = CGPoint(x: (uv.x - 0.5) / shown.x + 0.5 + shown.shiftX, y: (uv.y - 0.5) / shown.y + 0.5 + shown.shiftY)
+            let shown = p.cropBox(pw: clip.pictureAspect, ph: 1, fill: settings.isStretchToFull ? FrameFill() : clip.frameFill).window
+            guard let spot = shown.picture(at: uv) else { return }      // beside a free crop: no picture there
+            uv = spot
             chromaEdit.onSample?(uv)
         }
         

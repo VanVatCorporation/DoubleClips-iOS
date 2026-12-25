@@ -3,7 +3,8 @@ import AVFoundation
 
 // MARK: - Voice clean-up (the clip's `voiceCleanup`: Off / Echo reduction / Enhance voice)
 //
-// Same as Desktop (data/editing/VoiceCleanup.java) and Android (VoiceCleanup.java). Audio clips only. Non-destructive: the
+// Same as Desktop (data/editing/VoiceCleanup.java) and Android (VoiceCleanup.java). Audio clips, and video clips with
+// sound (only their sound is replaced). Non-destructive: the
 // clip's own file is never touched; a cleaned COPY of its sound, PreviewClips/<base>.vc-echo.wav or .vc-enhance.wav, is made
 // once in the background (VoiceDSP.swift's chain) and the composition reads it instead of the original - preview and export.
 // Off plays the original again. A voiceover recorded with the project audible also has PreviewClips/<base>.vc-src.wav, the
@@ -12,9 +13,12 @@ import AVFoundation
 // stacks passes. Noise reduction is skipped while a clean-up is on (it already takes the noise out).
 
 extension EditingView.Clip {
-    /// "echo", "enhance", or nil (off, or not an audio clip).
+    /// An audio clip, or a video that has sound.
+    var canCleanVoice: Bool { type == .audio || (type == .video && isClipHasAudio) }
+
+    /// "echo", "enhance", or nil (off, or a clip without sound).
     var voiceCleanupMode: String? {
-        guard type == .audio, let v = voiceCleanup, v == VoiceCleanupMedia.echo || v == VoiceCleanupMedia.enhance else { return nil }
+        guard canCleanVoice, let v = voiceCleanup, v == VoiceCleanupMedia.echo || v == VoiceCleanupMedia.enhance else { return nil }
         return v
     }
 }
