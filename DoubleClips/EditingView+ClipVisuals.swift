@@ -138,7 +138,9 @@ struct ThumbnailTile: View {
         .clipped()
         .onReceive(NotificationCenter.default.publisher(for: ClipMediaCache.arrived)) { if $0.object as? String == url.lastPathComponent { arrivals += 1 } }
         .task(id: "\(url.lastPathComponent)|\(quantizedTime)|\(arrivals)") {
-            image = await ClipMediaCache.shared.thumbnail(url: url, isVideo: isVideo, time: quantizedTime)
+            let loaded = await ClipMediaCache.shared.thumbnail(url: url, isVideo: isVideo, time: quantizedTime)
+            // A load that was given up (the tile shows another frame by now) can end after the one that replaced it.
+            if !Task.isCancelled { image = loaded }
         }
     }
 }

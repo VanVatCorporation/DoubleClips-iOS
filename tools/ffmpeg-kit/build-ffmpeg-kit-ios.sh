@@ -14,6 +14,7 @@
 # Environment:
 #   FFMPEG_KIT_REF   git tag / branch of arthenica/ffmpeg-kit to build            (default: v6.0)
 #   WITH_AV1         1 = also build libdav1d so AV1 files (.mkv / .webm) decode    (default: 0; needs meson + ninja)
+#   WITH_MP3         1 = also build LAME (LGPL) for MP3 and AVI exports with MP3   (default: 1; the app hides MP3 without it)
 #   WITH_INTEL_SIM   1 = also build the Intel-Mac simulator slice                  (default: 0; Apple Silicon Macs don't need it)
 #   IOS_TARGET       minimum iOS version                                           (default: 15.0)
 #   WORK             where to build                                                (default: ~/ffmpeg-kit-build)
@@ -22,6 +23,7 @@ set -euo pipefail
 
 FFMPEG_KIT_REF="${FFMPEG_KIT_REF:-v6.0}"
 WITH_AV1="${WITH_AV1:-0}"
+WITH_MP3="${WITH_MP3:-1}"
 WITH_INTEL_SIM="${WITH_INTEL_SIM:-0}"
 IOS_TARGET="${IOS_TARGET:-15.0}"
 WORK="${WORK:-$HOME/ffmpeg-kit-build}"
@@ -87,6 +89,7 @@ if ./ios.sh --help 2>&1 | grep -q -- "--enable-arm64-simulator"; then FLAGS+=(--
 echo "==> ffmpeg-kit architecture / simulator options in this version:"
 ./ios.sh --help 2>&1 | grep -i -E "simulator|xcframework" || true
 [ "$WITH_AV1" = "1" ] && FLAGS+=(--enable-dav1d)
+[ "$WITH_MP3" = "1" ] && FLAGS+=(--enable-lame)      # iOS itself can't write MP3
 
 echo "==> Building: ./ios.sh ${FLAGS[*]}"
 if ! ./ios.sh "${FLAGS[@]}"; then

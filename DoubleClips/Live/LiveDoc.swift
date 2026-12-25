@@ -37,7 +37,7 @@ nonisolated extension EditingView.JSONValue {
 
 nonisolated enum LiveDoc {
     /// What belongs to this phone or computer, not to the project: never sent, never taken over.
-    static let localSettings: Set<String> = ["useHardwareAccel", "clipCap", "renderEngine", "renderEngineChosen", "legacyPreview", "proxyPreview", "noProxyPreview", "noSnapGuides"]
+    static let localSettings: Set<String> = ["useHardwareAccel", "clipCap", "renderEngine", "renderEngineChosen", "exportFormat", "exportGifSize", "legacyPreview", "proxyPreview", "noProxyPreview", "noSnapGuides"]
     /// trackIndex is where a clip sits (@track says that); reversedCopy names a file that every device makes for itself.
     private static let localClip: Set<String> = ["uid", "trackIndex", "reversedCopy"]
 

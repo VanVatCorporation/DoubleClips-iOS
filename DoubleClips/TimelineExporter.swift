@@ -6,7 +6,7 @@ import Combine
 // MARK: - Timeline export
 //
 // Android renders with OpenGLEdit / FFmpegEdit, the desktop with an LWJGL compositor or ffmpeg.
-// On iOS there is no FFmpeg and OpenGL ES is deprecated, so the one rendering engine here is the
+// On iOS OpenGL ES is deprecated and FFmpeg only does the last step of some formats, so the one rendering engine here is the
 // Core Image `ClipCompositor` that already draws the preview. Export is just that same compositor
 // pulled through AVAssetReader and pushed into AVAssetWriter (H.264 + AAC in an .mp4):
 //
@@ -14,6 +14,9 @@ import Combine
 //        -> AVAssetReaderVideoCompositionOutput  (frames drawn by ClipCompositor)
 //        -> AVAssetWriterInput (H.264)  ┐
 //        -> AVAssetReaderAudioMixOutput -> AVAssetWriterInput (AAC) ┴-> .mp4
+//
+// The other formats (ExportFormat.swift) are variants of this: .mov, .m4a and .wav are written the same way (audio only: no picture is
+// drawn), and .mkv, .avi, GIF and MP3 are made by FFmpeg from the finished .mp4 / .wav, as a second task.
 //
 // Because the preview and the exporter share the builder and the compositor, a frame you see in
 // the editor is the frame you get in the file.
@@ -106,7 +109,12 @@ final class TimelineExporter: ObservableObject {
         case cancelled
     }
     
-    static let taskName = "Compositing Video (Core Image)"
+    /// What the status line names: the render, then what FFmpeg makes of it.
+    @Published private(set) var taskName = "Compositing Video (Core Image)"
+    @Published private(set) var tasksDone = 0
+    @Published private(set) var tasksTotal = 1
+    /// The running task counts frames (the others only know a percentage).
+    @Published private(set) var countsFrames = true
     
     @Published private(set) var state: State = .idle
     @Published private(set) var stats = ExportStats()
@@ -130,10 +138,17 @@ final class TimelineExporter: ObservableObject {
     
     // MARK: API (main thread)
     
-    func start(built: EditingView.BuiltComposition, plan: ExportPlan, fileName: String) {
+    func start(built: EditingView.BuiltComposition, plan: ExportPlan, fileName: String,
+               format: ExportFormat = .mp4, gifSize: ExportFormat.GifSize = .medium) {
         guard state != .exporting else { return }
         
-        guard let videoComposition = built.videoComposition, built.composition.duration.seconds > 0 else {
+        let videoComposition = built.videoComposition
+        if format.isAudioOnly {
+            guard built.composition.tracks(withMediaType: .audio).contains(where: { $0.segments.contains { !$0.isEmpty } }) else {
+                failEarly(L("This project has no sound to export."))
+                return
+            }
+        } else if videoComposition == nil || built.composition.duration.seconds <= 0 {
             failEarly(L("Nothing to export yet. Add a video, image or text clip to the timeline first."))
             return
         }
@@ -147,24 +162,35 @@ final class TimelineExporter: ObservableObject {
         }
         
         // Free space: the estimate plus a safety margin, so a full disk fails here, not at 90 %.
-        if let available = Self.availableBytes(), available < Int64(Double(plan.estimatedBytes) * 1.3) + 50_000_000 {
-            failEarly(Lf("Not enough free storage. This export needs about %@ of free space.", Self.formatBytes(plan.estimatedBytes)))
+        // A format FFmpeg makes needs the rendered file and the finished one at the same time.
+        let needed = format.estimatedBytes(plan: plan, gifSize: gifSize)
+            + (format.needsFFmpeg ? format.rendered.estimatedBytes(plan: plan, gifSize: gifSize) : 0)
+        if let available = Self.availableBytes(), available < Int64(Double(needed) * 1.3) + 50_000_000 {
+            failEarly(Lf("Not enough free storage. This export needs about %@ of free space.", Self.formatBytes(needed)))
             return
         }
         
         // `built` is private to this export (the builder makes a fresh video composition per call),
         // so it is safe to adjust it here: H.264 needs even dimensions.
-        videoComposition.renderSize = CGSize(width: plan.width, height: plan.height)
+        videoComposition?.renderSize = CGSize(width: plan.width, height: plan.height)
         
         control = ExportControl()
         stats = ExportStats(totalFrames: plan.totalFrames)
         logText = ""
         startedAt = Date()
+        taskName = format.isAudioOnly ? "Mixing Audio" : "Compositing Video (Core Image)"
+        countsFrames = !format.isAudioOnly
+        tasksDone = 0
+        tasksTotal = format.needsFFmpeg ? 2 : 1
         state = .exporting
-        appendLog(String(format: "Export started: %d×%d @ %d fps, %.1f Mbps H.264 (hardware), %.2fs, %d frames, %d layer(s)",
-                         plan.width, plan.height, plan.frameRate, plan.bitrateMbps,
-                         plan.durationSeconds, plan.totalFrames, built.layerCount))
-        if plan.sizeWasRounded {
+        if format.isAudioOnly {
+            appendLog(String(format: "Export started: sound only (%@), %.2fs", format.ext.uppercased(), plan.durationSeconds))
+        } else {
+            appendLog(String(format: "Export started: %d×%d @ %d fps, %.1f Mbps H.264 (hardware), %.2fs, %d frames, %d layer(s), %@",
+                             plan.width, plan.height, plan.frameRate, plan.bitrateMbps,
+                             plan.durationSeconds, plan.totalFrames, built.layerCount, format.ext.uppercased()))
+        }
+        if plan.sizeWasRounded, !format.isAudioOnly {
             appendLog("Output size rounded down to even dimensions: \(plan.width)×\(plan.height)")
         }
         
@@ -183,7 +209,7 @@ final class TimelineExporter: ObservableObject {
         let audioMix = built.audioMix
         workQueue.async { [weak self] in
             self?.run(composition: composition, videoComposition: videoComposition, audioMix: audioMix, plan: plan,
-                      url: url, control: activeControl)
+                      output: url, format: format, gifSize: gifSize, control: activeControl)
         }
     }
     
@@ -207,35 +233,43 @@ final class TimelineExporter: ObservableObject {
     
     // MARK: Pipeline (work queue)
     
-    private func run(composition: AVAsset, videoComposition: AVVideoComposition, audioMix: AVAudioMix?, plan: ExportPlan,
-                     url: URL, control: ExportControl) {
+    private func run(composition: AVAsset, videoComposition: AVVideoComposition?, audioMix: AVAudioMix?, plan: ExportPlan,
+                     output finalURL: URL, format: ExportFormat, gifSize: ExportFormat.GifSize, control: ExportControl) {
+        // What AVAssetWriter makes: the finished file, or what FFmpeg turns into it.
+        let rendered = format.rendered
+        let url = format.needsFFmpeg
+            ? finalURL.deletingLastPathComponent().appendingPathComponent("render-tmp.\(rendered.ext)") : finalURL
         do {
             // ── Reader: frames come out of ClipCompositor, audio out of the composition's mix.
             let reader = try AVAssetReader(asset: composition)
             
-            let videoTracks = composition.tracks(withMediaType: .video)
-            guard !videoTracks.isEmpty else { throw ExportError(L("The timeline has no video to render.")) }
-            
-            let videoOutput = AVAssetReaderVideoCompositionOutput(
-                videoTracks: videoTracks,
-                videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
-            videoOutput.videoComposition = videoComposition
-            videoOutput.alwaysCopiesSampleData = false
-            guard reader.canAdd(videoOutput) else { throw ExportError(L("The video track could not be read.")) }
-            reader.add(videoOutput)
+            var videoOutput: AVAssetReaderVideoCompositionOutput?
+            if !format.isAudioOnly {
+                let videoTracks = composition.tracks(withMediaType: .video)
+                guard !videoTracks.isEmpty else { throw ExportError(L("The timeline has no video to render.")) }
+                
+                let output = AVAssetReaderVideoCompositionOutput(
+                    videoTracks: videoTracks,
+                    videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+                output.videoComposition = videoComposition
+                output.alwaysCopiesSampleData = false
+                guard reader.canAdd(output) else { throw ExportError(L("The video track could not be read.")) }
+                reader.add(output)
+                videoOutput = output
+            }
             
             var audioOutput: AVAssetReaderAudioMixOutput?
             let audioTracks = composition.tracks(withMediaType: .audio)
-            if !audioTracks.isEmpty {
-                let pcm: [String: Any] = [
-                    AVFormatIDKey: kAudioFormatLinearPCM,
-                    AVSampleRateKey: Constants.EXPORT_AUDIO_SAMPLE_RATE,
-                    AVNumberOfChannelsKey: 2,
-                    AVLinearPCMBitDepthKey: 16,
-                    AVLinearPCMIsFloatKey: false,
-                    AVLinearPCMIsBigEndianKey: false,
-                    AVLinearPCMIsNonInterleaved: false
-                ]
+            let pcm: [String: Any] = [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVSampleRateKey: Constants.EXPORT_AUDIO_SAMPLE_RATE,
+                AVNumberOfChannelsKey: 2,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: false
+            ]
+            if !audioTracks.isEmpty, !format.isGif {
                 let output = AVAssetReaderAudioMixOutput(audioTracks: audioTracks, audioSettings: pcm)
                 output.alwaysCopiesSampleData = false
                 output.audioMix = audioMix                     // clip volumes, the same mix the preview plays
@@ -246,12 +280,14 @@ final class TimelineExporter: ObservableObject {
                 }
             }
             log(audioOutput != nil
-                ? "Audio: mixing \(audioTracks.count) track(s) → AAC \(Constants.EXPORT_AUDIO_BITRATE / 1000) kbps"
+                ? "Audio: mixing \(audioTracks.count) track(s) → "
+                    + (rendered == .wav ? "PCM" : "AAC \(Constants.EXPORT_AUDIO_BITRATE / 1000) kbps")
                 : "Audio: none (silent export)")
             
-            // ── Writer: H.264 + AAC in .mp4
-            let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-            writer.shouldOptimizeForNetworkUse = true
+            // ── Writer: H.264 + AAC in .mp4 / .mov, or only the sound
+            let fileType: AVFileType = rendered == .mov ? .mov : rendered == .m4a ? .m4a : rendered == .wav ? .wav : .mp4
+            let writer = try AVAssetWriter(outputURL: url, fileType: fileType)
+            writer.shouldOptimizeForNetworkUse = rendered != .wav
             
             let videoSettings: [String: Any] = [
                 AVVideoCodecKey: AVVideoCodecType.h264,
@@ -264,10 +300,14 @@ final class TimelineExporter: ObservableObject {
                     AVVideoMaxKeyFrameIntervalKey: plan.frameRate * Constants.EXPORT_KEYFRAME_SECONDS
                 ] as [String: Any]
             ]
-            let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
-            videoInput.expectsMediaDataInRealTime = false
-            guard writer.canAdd(videoInput) else { throw ExportError(L("The video encoder rejected these settings.")) }
-            writer.add(videoInput)
+            var videoInput: AVAssetWriterInput?
+            if videoOutput != nil {
+                let input = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+                input.expectsMediaDataInRealTime = false
+                guard writer.canAdd(input) else { throw ExportError(L("The video encoder rejected these settings.")) }
+                writer.add(input)
+                videoInput = input
+            }
             
             var audioInput: AVAssetWriterInput?
             if audioOutput != nil {
@@ -277,13 +317,15 @@ final class TimelineExporter: ObservableObject {
                     AVNumberOfChannelsKey: 2,
                     AVEncoderBitRateKey: Constants.EXPORT_AUDIO_BITRATE
                 ]
-                let input = AVAssetWriterInput(mediaType: .audio, outputSettings: aac)
+                let input = AVAssetWriterInput(mediaType: .audio, outputSettings: rendered == .wav ? pcm : aac)
                 input.expectsMediaDataInRealTime = false
                 if writer.canAdd(input) {
                     writer.add(input)
                     audioInput = input
                 }
             }
+            
+            if format.isAudioOnly, audioInput == nil { throw ExportError(L("This project has no sound to export.")) }
             
             guard reader.startReading() else {
                 throw reader.error ?? ExportError(L("The timeline could not be read for export."))
@@ -304,7 +346,7 @@ final class TimelineExporter: ObservableObject {
             let group = DispatchGroup()
             let meter = FrameMeter()
             
-            pump(output: videoOutput, input: videoInput, label: "video", group: group, control: control,
+            if let videoOutput, let videoInput { pump(output: videoOutput, input: videoInput, label: "video", group: group, control: control,
                  onSample: { [weak self] pts in
                     meter.frames += 1
                     let n = meter.frames
@@ -325,10 +367,13 @@ final class TimelineExporter: ObservableObject {
                     let elapsed = Date().timeIntervalSince(self?.startedAt ?? Date())
                     self?.publish(frame: meter.frames, total: plan.totalFrames,
                                   fps: elapsed > 0 ? Double(meter.frames) / elapsed : 0)
-                 })
+                 }) }
             if let audioOutput, let audioInput {
                 pump(output: audioOutput, input: audioInput, label: "audio", group: group, control: control,
-                     onSample: nil, onFinish: { [weak self] in self?.log("Audio: stream finished") })
+                     onSample: !format.isAudioOnly ? nil : { [weak self] pts in
+                        self?.publish(fraction: pts / max(plan.durationSeconds, 0.001))
+                     },
+                     onFinish: { [weak self] in self?.log("Audio: stream finished") })
             }
             
             group.notify(queue: workQueue) { [weak self] in
@@ -361,7 +406,13 @@ final class TimelineExporter: ObservableObject {
                 self.log("Finalizing file…")
                 writer.finishWriting {
                     if writer.status == .completed {
-                        self.finish(.finished(url))
+                        if format.needsFFmpeg {
+                            self.workQueue.async {
+                                self.convert(url, to: finalURL, format: format, gifSize: gifSize, plan: plan, control: control)
+                            }
+                        } else {
+                            self.finish(.finished(url))
+                        }
                     } else {
                         try? FileManager.default.removeItem(at: url)
                         self.finish(.failed(Self.describe(writer.error)))
@@ -372,6 +423,39 @@ final class TimelineExporter: ObservableObject {
             try? FileManager.default.removeItem(at: url)
             finish(.failed(Self.describe(error)))
         }
+    }
+    
+    /// The last task: FFmpeg makes the chosen format from the rendered file.
+    private func convert(_ source: URL, to output: URL, format: ExportFormat, gifSize: ExportFormat.GifSize, plan: ExportPlan,
+                         control: ExportControl) {
+        let name = format.isGif ? "Making the GIF" : "Finalizing Export (\(format.ext.uppercased()))"
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.state == .exporting else { return }
+            self.taskName = name
+            self.countsFrames = false
+            self.tasksDone = 1
+            self.stats.percent = 0
+        }
+        log("\(name)…")
+        let commands = format.finishCommands(from: source, to: output, work: output.deletingLastPathComponent(), gifSize: gifSize,
+                                             width: plan.width, height: plan.height, fps: plan.frameRate)
+        var result: State = .finished(output)
+        for (index, command) in commands.enumerated() {
+            let outcome = FFmpegBackend.run(command, duration: plan.durationSeconds, progress: { [weak self] done in
+                self?.publish(fraction: (Double(index) + done) / Double(commands.count))
+            }, isCancelled: { control.isCancelled })
+            if control.isCancelled {
+                result = control.reason.map { .failed($0) } ?? .cancelled
+                break
+            }
+            if case .failure(let error) = outcome {
+                result = .failed(error.message)
+                break
+            }
+        }
+        try? FileManager.default.removeItem(at: source)
+        if case .finished = result {} else { try? FileManager.default.removeItem(at: output) }
+        finish(result)
     }
     
     /// Moves samples from a reader output to a writer input whenever the writer is ready.
@@ -440,17 +524,26 @@ final class TimelineExporter: ObservableObject {
         }
     }
     
+    /// For a task that has no frames to count.
+    private func publish(fraction: Double) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.state == .exporting, !self.countsFrames else { return }
+            self.stats.percent = min(100, max(0, fraction * 100))
+        }
+    }
+    
     private func finish(_ newState: State) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             switch newState {
             case .finished(let url):
                 self.stats.percent = 100
+                self.tasksDone = self.tasksTotal
                 let elapsed = Date().timeIntervalSince(self.startedAt)
                 let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
-                self.appendLog(String(format: "Export finished in %.1fs (avg %.2f fps) — %@",
-                                      elapsed, elapsed > 0 ? Double(self.stats.frame) / elapsed : 0,
-                                      Self.formatBytes(size)))
+                // Sound alone has no frames to count.
+                let speed = self.stats.frame > 0 && elapsed > 0 ? String(format: " (avg %.2f fps)", Double(self.stats.frame) / elapsed) : ""
+                self.appendLog(String(format: "Export finished in %.1fs%@ — %@", elapsed, speed, Self.formatBytes(size)))
             case .failed(let message):
                 self.appendLog("Export failed: \(message)")
             case .cancelled:

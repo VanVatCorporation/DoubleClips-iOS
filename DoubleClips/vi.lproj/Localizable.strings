@@ -1050,6 +1050,12 @@
 "\"%@\" is one export away from done." = "Chỉ còn một lần xuất nữa là \"%@\" hoàn thành.";
 "Jump back into \"%@\"." = "Quay lại với \"%@\".";
 "Fast speedup" = "Tăng tốc nhanh";
+"Editing" = "Chỉnh sửa";
+"Edge scroll speed" = "Tốc độ cuộn ở mép";
+"How fast the timeline scrolls while a clip, a trim handle or a selection is held at its edge. 100% = normal" = "Dòng thời gian cuộn nhanh đến mức nào khi giữ clip, tay cầm cắt hoặc vùng chọn ở mép. 100% = bình thường";
+"Export as template" = "Xuất thành mẫu";
+"Renders an .mp4 preview, then opens the screen to post it. Needs an account." = "Kết xuất bản xem trước .mp4 rồi mở màn hình đăng mẫu. Cần có tài khoản.";
+"You need an account to post a template. Sign in, then export again." = "Bạn cần có tài khoản để đăng mẫu. Hãy đăng nhập rồi xuất lại.";
 "Clips at this speed or faster export much quicker by using the nearest keyframe, at most a quarter of a frame off. 0 = always the exact frame" = "Clip từ tốc độ này trở lên xuất nhanh hơn nhiều nhờ dùng khung hình chính gần nhất, lệch tối đa một phần tư khung hình. 0 = luôn dùng đúng khung hình";
 "Project reminders" = "Nhắc nhở dự án";
 
@@ -1590,3 +1596,12 @@
 "Search files" = "Tìm tệp";
 "Import a preset file" = "Nhập tệp mẫu";
 "Search presets" = "Tìm mẫu";
+
+/* Export formats */
+"Small" = "Nhỏ";
+"Medium" = "Vừa";
+"Large" = "Lớn";
+"Full size" = "Kích thước đầy đủ";
+"A GIF has no sound and 256 colors, and gets big quickly: its size depends on the content." = "GIF không có âm thanh, chỉ có 256 màu và dung lượng tăng rất nhanh: kích thước phụ thuộc vào nội dung.";
+"Only the sound is exported, no picture is rendered." = "Chỉ xuất âm thanh, không kết xuất hình ảnh.";
+"This project has no sound to export." = "Dự án này không có âm thanh để xuất.";

@@ -805,6 +805,10 @@ extension EditingView {
         var useHardwareAccel: Bool = true
         /// "ffmpeg" or "opengl". Old project JSON has no such field -> "ffmpeg" (matches Android loadSettings).
         var renderEngine: String = "ffmpeg"
+        /// The file an export ends in (`ExportFormat`); nil in older projects = MP4. Same keys on Android and Desktop.
+        var exportFormat: String? = nil
+        /// How big an exported GIF gets (`ExportFormat.GifSize`).
+        var exportGifSize: String? = nil
         /// "Use proxy clips": the preview plays the PreviewClips proxies instead of the originals. OFF by default (a proxy of a
         /// large clip is expensive): nil = never chosen = off. Shared with Android under this key.
         var proxyPreview: Bool? = nil
@@ -841,6 +845,8 @@ extension EditingView {
             isStretchToFull = try c.decodeIfPresent(Bool.self, forKey: .isStretchToFull) ?? false
             useHardwareAccel = try c.decodeIfPresent(Bool.self, forKey: .useHardwareAccel) ?? true
             renderEngine = try c.decodeIfPresent(String.self, forKey: .renderEngine) ?? "ffmpeg"
+            exportFormat = try c.decodeIfPresent(String.self, forKey: .exportFormat)
+            exportGifSize = try c.decodeIfPresent(String.self, forKey: .exportGifSize)
             noProxyPreview = try c.decodeIfPresent(Bool.self, forKey: .noProxyPreview) ?? false
             proxyPreview = try c.decodeIfPresent(Bool.self, forKey: .proxyPreview)
         }

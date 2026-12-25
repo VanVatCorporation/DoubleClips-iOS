@@ -17,6 +17,8 @@ struct EditingView: View {
     @StateObject private var previewSession = PreviewEditSession()
     /// Ghost of the clip being long-press-dragged (nil = no drag). See EditingView+ClipDrag.swift.
     @State private var clipGhost: ClipGhost?
+    /// The track area grows while something is dragged past its end.
+    @ObservedObject private var edgeRoom = TimelineEdgeRoom.shared
     /// Where the long press that picked a clip up began, and whether the finger has since left it by the slop threshold (Desktop: CLIP_DRAG_SLOP_THRESHOLD_PIXEL).
     @State private var clipDragDown: CGPoint? = nil
     @State private var clipDragSlopPassed = false
@@ -470,7 +472,7 @@ struct EditingView: View {
                                     // A voiceover take may run past the end of the timeline: the track area grows with it.
                                     let liveEnd = voiceover.liveTrack != nil ? Double(voiceover.liveStart) + voiceover.liveSeconds + 2 : 0
                                     let trackContentWidth = max(geo.size.width - Constants.TRACK_LABEL_WIDTH,
-                                                                CGFloat(max(Double(timeline.duration), liveEnd)) * effectivePPS)
+                                                                CGFloat(max(Double(timeline.duration), liveEnd, edgeRoom.seconds)) * effectivePPS)
                                     let scrollableContentWidth = trackContentWidth + centerOffset * 2
                                     let contentHeight = CGFloat(timeline.tracks.count + 1 + phantomRowCount) * Constants.TRACK_HEIGHT
 
@@ -514,9 +516,9 @@ struct EditingView: View {
                                         onLongPress: { phase, point in
                                             handleClipLongPress(phase, at: point, centerOffset: centerOffset, pps: effectivePPS)
                                         },
-                                        // Android: marqueeScrollTick. A finger near an edge scrolls the timeline while the
-                                        // rectangle is being drawn (the clip ghost keeps its locked scrolling).
-                                        edgeScrollEnabled: { marquee != nil }
+                                        // A finger near an edge scrolls the timeline while the rectangle is being drawn or a clip
+                                        // is moved (not from the long press alone: the clip may lie at the edge).
+                                        edgeScrollSpeed: { marquee != nil ? 840 * TimelineEdge.chosenSpeed : clipGhost != nil && clipDragSlopPassed ? TimelineEdge.dragSpeed : 0 }
                                     ) {
                                         LazyVStack(alignment: .leading, spacing: 0) {
                                             ForEach(Array(timeline.tracks.enumerated()), id: \.element.id) { index, track in
@@ -1260,6 +1262,8 @@ struct EditingView: View {
             let placed = placeGhosts(ghost, at: point, centerOffset: centerOffset, pps: pps)
             clipGhost = placed.anchor
             groupGhosts = placed.companions
+            let end = ([placed.anchor] + placed.companions).map { Double($0.startTime + $0.clip.duration) }.max() ?? 0
+            edgeRoom.need(end, project: Double(timeline.duration), screen: Double(centerOffset / max(pps, 1)))
             return true
             
         case .ended:
@@ -1286,6 +1290,7 @@ struct EditingView: View {
             if moved { rebuildPreview() }
             clipGhost = nil
             groupGhosts = []
+            edgeRoom.giveBack()
             return true
             
         case .cancelled:
@@ -1295,6 +1300,7 @@ struct EditingView: View {
             }
             clipGhost = nil                     // nothing was ever applied to the clip
             groupGhosts = []
+            edgeRoom.giveBack()
             return true
         }
     }
@@ -2735,12 +2741,12 @@ struct TrackingHScrollView<Content: View>: UIViewRepresentable {
     /// decides whether the gesture may begin (false = nothing to drag here); for the other phases
     /// it is ignored.
     var onLongPress: ((ClipLongPressPhase, CGPoint) -> Bool)? = nil
-    /// Asked every frame while a long press is active: true = a finger near an edge scrolls the
-    /// timeline (selection rectangle). The clip ghost drag answers false and keeps its locked scrolling.
-    var edgeScrollEnabled: (() -> Bool)? = nil
+    /// Asked every frame while a long press is active: how fast (points a second) a finger at an edge scrolls the
+    /// timeline (selection rectangle, a clip that is moved). 0 = it doesn't.
+    var edgeScrollSpeed: (() -> CGFloat)? = nil
     let content: Content
 
-    init(offset: Binding<CGFloat>, contentWidth: CGFloat, contentHeight: CGFloat, onDragBegin: (() -> Void)? = nil, onUserScroll: ((CGFloat) -> Void)? = nil, onUserScrollEnd: (() -> Void)? = nil, onLongPress: ((ClipLongPressPhase, CGPoint) -> Bool)? = nil, edgeScrollEnabled: (() -> Bool)? = nil, @ViewBuilder content: () -> Content) {
+    init(offset: Binding<CGFloat>, contentWidth: CGFloat, contentHeight: CGFloat, onDragBegin: (() -> Void)? = nil, onUserScroll: ((CGFloat) -> Void)? = nil, onUserScrollEnd: (() -> Void)? = nil, onLongPress: ((ClipLongPressPhase, CGPoint) -> Bool)? = nil, edgeScrollSpeed: (() -> CGFloat)? = nil, @ViewBuilder content: () -> Content) {
         self._offset = offset
         self.contentWidth = contentWidth
         self.contentHeight = contentHeight
@@ -2748,7 +2754,7 @@ struct TrackingHScrollView<Content: View>: UIViewRepresentable {
         self.onUserScroll = onUserScroll
         self.onUserScrollEnd = onUserScrollEnd
         self.onLongPress = onLongPress
-        self.edgeScrollEnabled = edgeScrollEnabled
+        self.edgeScrollSpeed = edgeScrollSpeed
         self.content = content()
     }
 
@@ -2784,7 +2790,7 @@ struct TrackingHScrollView<Content: View>: UIViewRepresentable {
     func updateUIView(_ uiView: UIScrollView, context: Context) {
         context.coordinator.parent = self
         context.coordinator.longPressHandler.onLongPress = onLongPress
-        context.coordinator.longPressHandler.edgeScrollEnabled = edgeScrollEnabled
+        context.coordinator.longPressHandler.edgeScrollSpeed = edgeScrollSpeed
         context.coordinator.hostingController?.rootView = content
 
         let size = CGSize(width: contentWidth, height: contentHeight)
@@ -2795,7 +2801,7 @@ struct TrackingHScrollView<Content: View>: UIViewRepresentable {
         // Only push programmatic changes (e.g. playback-driven seeks) into the UIScrollView;
         // avoid fighting the user's own finger during an active drag.
         // Not while a long-press gesture drives the offset itself (edge scrolling): the binding lags a run-loop behind.
-        if !context.coordinator.longPressHandler.isGestureActive && abs(uiView.contentOffset.x - offset) > 0.5 {
+        if !context.coordinator.longPressHandler.isGestureActive && !TimelineTrimScroller.shared.isScrolling && abs(uiView.contentOffset.x - offset) > 0.5 {
             uiView.contentOffset.x = offset
         }
     }
@@ -3038,6 +3044,10 @@ private struct ClipBlockView: View {
     @State private var trimBase: EditingView.ClipTrimState? = nil
     @State private var trimStart: CGPoint = .zero
     @State private var trimMap: EditingView.ClipTimeMap? = nil
+    /// How far the timeline was scrolled when the drag began.
+    @State private var trimOffset: CGFloat = 0
+    /// Also reset when the system takes the touch away (a call, a sheet): there is no `onEnded` then.
+    @GestureState private var isTrimming = false
     
     // Derived values for the clip block
     var blockWidth: CGFloat {
@@ -3098,23 +3108,23 @@ private struct ClipBlockView: View {
     /// of the clip and applies `snapshot + finger movement` through `ClipTrimMath` (source limits, time 0, minimum length).
     private func trimGesture(leftEdge: Bool) -> some Gesture {
         DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .updating($isTrimming) { _, trimming, _ in trimming = true }
             .onChanged { value in
                 if trimBase == nil || trimStart != value.startLocation {
                     trimBase = clip.trimState
                     trimMap = clip.timeMap
                     trimStart = value.startLocation
+                    trimOffset = TimelineTrimScroller.offset
                 }
                 guard let base = trimBase, let map = trimMap else { return }
-                // The edge catches the playhead and the clips around it (their edges are on frames, so the release keeps it there).
-                let edge = leftEdge ? base.startTime : base.startTime + base.duration
-                let delta = timeline.snappedEdge(of: clip, at: edge + Float(value.translation.width / pps),
-                                                 currentTime: currentTime, pixelsPerSecond: pps) - edge
-                let limited = clip.isSourceLimited
-                clip.apply(trim: leftEdge
-                           ? EditingView.ClipTrimMath.leftEdge(base: base, delta: delta, sourceLimited: limited, map: map)
-                           : EditingView.ClipTrimMath.rightEdge(base: base, delta: delta, sourceLimited: limited, map: map))
+                let offset0 = trimOffset, way = value.translation.width, playhead = currentTime
+                // Called again while the timeline scrolls under a finger held at its edge: that way counts too.
+                TimelineTrimScroller.shared.moved(fingerX: value.location.x) {
+                    trim(leftEdge: leftEdge, by: way + TimelineTrimScroller.offset - offset0, base: base, map: map, playhead: playhead)
+                }
             }
             .onEnded { _ in
+                TimelineTrimScroller.shared.ended()
                 let base = trimBase
                 trimBase = nil
                 trimMap = nil
@@ -3129,6 +3139,22 @@ private struct ClipBlockView: View {
                     onMoved()
                 }
             }
+    }
+    
+    /// Trims the clip as it was (`base`) by a way in points. Returns where the edge is now, along the scroll view's content.
+    private func trim(leftEdge: Bool, by points: CGFloat, base: EditingView.ClipTrimState, map: EditingView.ClipTimeMap, playhead: Float) -> CGFloat {
+        // The edge catches the playhead and the clips around it (their edges are on frames, so the release keeps it there).
+        let edge = leftEdge ? base.startTime : base.startTime + base.duration
+        let delta = timeline.snappedEdge(of: clip, at: edge + Float(points / pps), currentTime: playhead, pixelsPerSecond: pps) - edge
+        let limited = clip.isSourceLimited
+        clip.apply(trim: leftEdge
+                   ? EditingView.ClipTrimMath.leftEdge(base: base, delta: delta, sourceLimited: limited, map: map)
+                   : EditingView.ClipTrimMath.rightEdge(base: base, delta: delta, sourceLimited: limited, map: map))
+        let now = clip.startTime + (leftEdge ? 0 : clip.duration)
+        if !leftEdge {
+            TimelineEdgeRoom.shared.need(Double(now), project: Double(timeline.duration), screen: Double(media.viewportWidth / 2 / max(pps, 1)))
+        }
+        return media.centerOffset + CGFloat(now) * pps
     }
     
     var body: some View {
@@ -3240,6 +3266,9 @@ private struct ClipBlockView: View {
         // Placed here and not by the track row: this view redraws when the clip changes, the row doesn't. With the offset out there
         // a drag of the left handle changed only the width, so the RIGHT end moved until the finger lifted.
         .offset(x: CGFloat(clip.startTime) * pps)
+        .onChange(of: isTrimming) { trimming in
+            if !trimming { TimelineTrimScroller.shared.ended() }
+        }
     }
 }
 

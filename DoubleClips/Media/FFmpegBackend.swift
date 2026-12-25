@@ -42,6 +42,9 @@ enum FFmpegBackend {
 
     static var isAvailable: Bool { true }
 
+    /// iOS has no MP3 encoder and FFmpeg's own can only read MP3: it has to be built with LAME (tools/ffmpeg-kit, WITH_MP3=1). Asked once.
+    static let canWriteMP3: Bool = FFmpegKit.execute("-hide_banner -encoders")?.getOutput()?.contains("libmp3lame") ?? false
+
     /// Codecs, sizes and duration of a file (ffprobe's JSON).
     static func probe(_ url: URL) -> FFInfo? {
         let args = "-v error -show_entries stream=codec_type,codec_name,pix_fmt,profile,bit_rate,width,height:stream_disposition=attached_pic:format=duration,bit_rate -of json \(quote(url.path))"
@@ -104,6 +107,7 @@ enum FFmpegBackend {
     #else
 
     static var isAvailable: Bool { false }
+    static let canWriteMP3 = false
     static func probe(_ url: URL) -> FFInfo? { nil }
     static func run(_ command: String, duration: Double, progress: @escaping (Double) -> Void,
                     isCancelled: @escaping () -> Bool) -> Result<Void, FFError> {

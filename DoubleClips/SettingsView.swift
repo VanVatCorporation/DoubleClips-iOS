@@ -12,6 +12,7 @@ struct SettingsView: View {
     @AppStorage(MediaLinks.globalKey) private var importCopiesMedia: Bool = true
     /// Exports: from this speed on the nearest keyframe may stand in for the exact frame (FastFootage).
     @AppStorage(FastFootage.speedupKey) private var fastSpeedup: Double = FastFootage.defaultSpeedup
+    @AppStorage(TimelineEdge.speedKey) private var edgeScrollSpeed: Double = 100
     @AppStorage(AppNotifications.remindersKey) private var projectReminders: Bool = true
 
     // Van Vat Drive: this setting lives on the account (shared with the web and the Drive apps), not on this device.
@@ -54,6 +55,20 @@ struct SettingsView: View {
                     .onChange(of: projectReminders) { _, on in
                         if !on { AppNotifications.shared.cancelProjectReminder() }
                     }
+            }
+            
+            // Editing
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("Edge scroll speed")
+                        Spacer()
+                        Text(verbatim: "\(Int(edgeScrollSpeed))%").foregroundColor(.secondary).monospacedDigit()
+                    }
+                    Slider(value: $edgeScrollSpeed, in: TimelineEdge.speedRange, step: 25) { Text("Edge scroll speed") }
+                }
+            } header: { Text("Editing") } footer: {
+                Text("How fast the timeline scrolls while a clip, a trim handle or a selection is held at its edge. 100% = normal")
             }
             
             // Export

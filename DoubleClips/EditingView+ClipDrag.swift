@@ -23,8 +23,9 @@ final class ClipLongPressHandler: NSObject, UIGestureRecognizerDelegate {
     /// Content-coordinate callback. For `.began` the return value decides whether the gesture may
     /// begin (false = no clip here); for the other phases it is ignored.
     var onLongPress: ((ClipLongPressPhase, CGPoint) -> Bool)?
-    /// True while the active long press wants edge scrolling (the selection rectangle; not the clip ghost).
-    var edgeScrollEnabled: (() -> Bool)?
+    /// Points a second for a finger at the very edge; 0 while the active long press doesn't want edge scrolling (it does for the
+    /// selection rectangle, and for a clip once it really moves).
+    var edgeScrollSpeed: (() -> CGFloat)?
     private var isActive = false
     /// The scroll view's offset is driven by the gesture right now (see `updateUIView`).
     var isGestureActive: Bool { isActive }
@@ -67,15 +68,14 @@ final class ClipLongPressHandler: NSObject, UIGestureRecognizerDelegate {
     
     // MARK: Edge scrolling (Android: marqueeScrollTick)
     //
-    // While the selection rectangle is drawn, a finger near an edge of the timeline scrolls it and the
-    // rectangle grows with it. Horizontal = this scroll view; vertical = the scroll view that holds the
+    // While the selection rectangle is drawn or a clip is moved, a finger near an edge of the timeline scrolls
+    // it and the rectangle or the clip goes with it. Horizontal = this scroll view; vertical = the scroll view that holds the
     // track rows (found through the superview chain; SwiftUI disables its own dragging meanwhile).
     
     private func startEdgeScroll(_ gesture: UILongPressGestureRecognizer) {
         stopEdgeScroll()
-        guard edgeScrollEnabled?() == true else { return }
         activeGesture = gesture
-        let link = CADisplayLink(target: self, selector: #selector(edgeScrollTick))
+        let link = CADisplayLink(target: self, selector: #selector(edgeScrollTick(_:)))
         link.add(to: .main, forMode: .common)
         displayLink = link
     }
@@ -95,22 +95,14 @@ final class ClipLongPressHandler: NSObject, UIGestureRecognizerDelegate {
         return nil
     }
     
-    /// 0...1 push for a finger `distance` points from the edge zone's outer border, 0 outside the zone.
-    private func edgePush(visible: CGFloat, length: CGFloat, zone: CGFloat) -> CGFloat {
-        if visible < zone { return -min(1, (zone - visible) / zone) }
-        if visible > length - zone { return min(1, (visible - (length - zone)) / zone) }
-        return 0
-    }
-    
-    @objc private func edgeScrollTick() {
-        guard isActive, edgeScrollEnabled?() == true,
+    @objc private func edgeScrollTick(_ link: CADisplayLink) {
+        guard isActive, let speed = edgeScrollSpeed?(), speed > 0,
               let gesture = activeGesture, let scrollView = gesture.view as? UIScrollView else { return }
-        let zone: CGFloat = 56
         var scrolled = false
         
         // Horizontal
         let p = gesture.location(in: scrollView)                 // content coordinates
-        let dx = 14 * edgePush(visible: p.x - scrollView.contentOffset.x, length: scrollView.bounds.width, zone: zone)
+        let dx = speed * TimelineEdge.seconds(link) * TimelineEdge.push(visible: p.x - scrollView.contentOffset.x, length: scrollView.bounds.width)
         if dx != 0 {
             let maxX = max(0, scrollView.contentSize.width - scrollView.bounds.width)
             let nx = min(max(scrollView.contentOffset.x + dx, 0), maxX)
@@ -123,7 +115,7 @@ final class ClipLongPressHandler: NSObject, UIGestureRecognizerDelegate {
         // Vertical (the track list)
         if let outer = enclosingScrollView(of: scrollView) {
             let po = gesture.location(in: outer)
-            let dy = 12 * edgePush(visible: po.y - outer.contentOffset.y, length: outer.bounds.height, zone: zone)
+            let dy = 720 * TimelineEdge.chosenSpeed * TimelineEdge.seconds(link) * TimelineEdge.push(visible: po.y - outer.contentOffset.y, length: outer.bounds.height)
             if dy != 0 {
                 let minY = -outer.adjustedContentInset.top
                 let maxY = max(minY, outer.contentSize.height - outer.bounds.height + outer.adjustedContentInset.bottom)
@@ -135,7 +127,7 @@ final class ClipLongPressHandler: NSObject, UIGestureRecognizerDelegate {
             }
         }
         
-        // The content moved under a stationary finger: the rectangle has to follow.
+        // The content moved under a stationary finger: the rectangle or the clip has to follow.
         if scrolled { _ = onLongPress?(.moved, gesture.location(in: scrollView)) }
     }
     

@@ -18,7 +18,7 @@ import StoreKit
 struct ExportSheetView: View {
     let project: ProjectData
     let timeline: EditingView.Timeline
-    /// The TEMPLATE button (post this project as a template). Off for a project that is itself a template render.
+    /// The "Export as template" row (post this project as a template). Off for a project that is itself a template render.
     let allowsTemplateExport: Bool
     /// Called when an export finishes.
     let onFinished: ((URL) -> Void)?
@@ -30,9 +30,15 @@ struct ExportSheetView: View {
     @State private var showSettings = false
     @State private var scrollLock = true
     @State private var photosState: PhotosState = .idle
+    /// The format of the file in the Result section (the row above can already say another one).
+    @State private var exportedFormat: ExportFormat = .mp4
     @State private var showShare = false
-    // Export as template (Android: exportAsTemplateButton): render the preview video, package the
+    // Export as template (Android: exportAsTemplateCheckbox): render the preview video, package the
     // template, then the four-card post screen (PostTemplateView).
+    /// Ticked: the export becomes a template instead of a file (its preview is always an .mp4). Not remembered.
+    @State private var asTemplate = false
+    @State private var askLogin = false
+    @State private var showLogin = false
     @State private var exportingForTemplate = false
     @State private var preparingTemplate = false
     @State private var templateDraft: PostTemplateDraft?
@@ -55,6 +61,19 @@ struct ExportSheetView: View {
     
     private var plan: ExportPlan {
         ExportPlan.make(settings: settings, duration: Double(timeline.duration))
+    }
+    
+    private var format: ExportFormat { asTemplate ? .mp4 : .of(settings.exportFormat) }
+    private var gifSize: ExportFormat.GifSize { .of(settings.exportGifSize) }
+    
+    private func setFormat(_ format: ExportFormat) {
+        settings.exportFormat = format.rawValue
+        settings.persistExportEdits(projectPath: project.projectPath)
+    }
+    
+    private func setGifSize(_ size: ExportFormat.GifSize) {
+        settings.exportGifSize = size.rawValue
+        settings.persistExportEdits(projectPath: project.projectPath)
     }
     
     var body: some View {
@@ -121,6 +140,15 @@ struct ExportSheetView: View {
         .fullScreenCover(item: $templateDraft) { draft in
             PostTemplateView(draft: draft)
         }
+        .alert("Login required", isPresented: $askLogin) {
+            Button("Sign In") { showLogin = true }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("You need an account to post a template. Sign in, then export again.")
+        }
+        .sheet(isPresented: $showLogin) {
+            NavigationStack { LoginView() }
+        }
         .alert("Couldn't prepare the template", isPresented: Binding(get: { templateError != nil },
                                                                       set: { if !$0 { templateError = nil } })) {
             Button("OK", role: .cancel) { }
@@ -154,21 +182,7 @@ struct ExportSheetView: View {
             
             Spacer()
             
-            if allowsTemplateExport {
-                Button(action: { startTemplateExport() }) {
-                    Text("TEMPLATE")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(Color.mdPrimary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.mdPrimary, lineWidth: 1.5))
-                }
-                .disabled(isExporting || preparingTemplate || timeline.duration <= 0)
-                .opacity(isExporting || preparingTemplate || timeline.duration <= 0 ? 0.4 : 1)
-                .padding(.trailing, 8)
-            }
-            
-            Button(action: { isExporting ? exporter.cancel() : startExport() }) {
+            Button(action: { isExporting ? exporter.cancel() : asTemplate ? startTemplateExport() : startExport() }) {
                 Text(L(isExporting ? "CANCEL" : "EXPORT"))
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(.white)
@@ -177,8 +191,8 @@ struct ExportSheetView: View {
                     .background(isExporting ? Color.red : Color.mdPrimary)
                     .cornerRadius(8)
             }
-            .disabled(!isExporting && timeline.duration <= 0)
-            .opacity(!isExporting && timeline.duration <= 0 ? 0.4 : 1)
+            .disabled(!isExporting && (preparingTemplate || timeline.duration <= 0))
+            .opacity(!isExporting && (preparingTemplate || timeline.duration <= 0) ? 0.4 : 1)
             .padding(.trailing, 12)
         }
         .foregroundColor(.primary)
@@ -190,26 +204,78 @@ struct ExportSheetView: View {
     private var outputSection: some View {
         ExportSection(title: "Output") {
             VStack(spacing: 0) {
-                InfoRow(icon: "aspectratio", label: "Resolution", value: "\(plan.width) × \(plan.height)")
+                // The format first: it decides which of the other rows mean something.
+                Menu {
+                    Picker("Format", selection: Binding(get: { format }, set: { setFormat($0) })) {
+                        ForEach(ExportFormat.available) { Text(verbatim: $0.label).tag($0) }
+                    }
+                } label: {
+                    InfoRow(icon: "film", label: "Format", value: format.label, tappable: false, menu: !asTemplate)
+                }
+                .disabled(isExporting || asTemplate)
                 RowDivider()
-                InfoRow(icon: "speedometer", label: "Framerate", value: "\(plan.frameRate) fps")
-                RowDivider()
-                InfoRow(icon: "gauge.with.dots.needle.67percent", label: "Bitrate (HW)",
-                        value: String(format: "%.0f Mbps", plan.bitrateMbps))
-                RowDivider()
-                InfoRow(icon: "arrow.up.left.and.arrow.down.right", label: "Stretch media to fit",
-                        value: settings.isStretchToFull ? "On" : "Off")
-                RowDivider()
+                if format.isGif {
+                    Menu {
+                        Picker("Size", selection: Binding(get: { gifSize }, set: { setGifSize($0) })) {
+                            ForEach(ExportFormat.GifSize.allCases) { size in
+                                Text(verbatim: L(size.name) + " · " + size.describe(width: plan.width, height: plan.height, fps: plan.frameRate))
+                                    .tag(size)
+                            }
+                        }
+                    } label: {
+                        InfoRow(icon: "photo", label: "Size",
+                                value: gifSize.describe(width: plan.width, height: plan.height, fps: plan.frameRate), menu: true)
+                    }
+                    .disabled(isExporting)
+                    RowDivider()
+                }
+                if format.isVideo {
+                    InfoRow(icon: "aspectratio", label: "Resolution", value: "\(plan.width) × \(plan.height)")
+                    RowDivider()
+                    InfoRow(icon: "speedometer", label: "Framerate", value: "\(plan.frameRate) fps")
+                    RowDivider()
+                    InfoRow(icon: "gauge.with.dots.needle.67percent", label: "Bitrate (HW)",
+                            value: String(format: "%.0f Mbps", plan.bitrateMbps))
+                    RowDivider()
+                }
+                if !format.isAudioOnly {
+                    InfoRow(icon: "arrow.up.left.and.arrow.down.right", label: "Stretch media to fit",
+                            value: settings.isStretchToFull ? "On" : "Off")
+                    RowDivider()
+                }
                 InfoRow(icon: "clock", label: "Duration", value: Self.formatDuration(Double(timeline.duration)),
                         tappable: false)
                 RowDivider()
-                InfoRow(icon: "film", label: "Format", value: "MP4 · H.264 + AAC", tappable: false)
-                RowDivider()
                 InfoRow(icon: "internaldrive", label: "Estimated size",
-                        value: "≈ " + TimelineExporter.formatBytes(plan.estimatedBytes), tappable: false)
+                        value: "≈ " + TimelineExporter.formatBytes(format.estimatedBytes(plan: plan, gifSize: gifSize)), tappable: false)
+                if allowsTemplateExport {
+                    RowDivider()
+                    SettingRow(icon: "square.and.arrow.up.on.square", label: "Export as template") {
+                        Toggle("Export as template", isOn: $asTemplate).labelsHidden()
+                    }
+                    .disabled(isExporting || preparingTemplate)
+                    if asTemplate {
+                        Text("Renders an .mp4 preview, then opens the screen to post it. Needs an account.")
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 12)
+                    }
+                }
+                if !format.isVideo {
+                    Text(L(format.isGif
+                           ? "A GIF has no sound and 256 colors, and gets big quickly: its size depends on the content."
+                           : "Only the sound is exported, no picture is rendered."))
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 12)
+                }
             }
             .contentShape(Rectangle())
-            .onTapGesture { if !isExporting { showSettings = true } }
+            .onTapGesture { if !isExporting, !format.isAudioOnly { showSettings = true } }
         }
     }
     
@@ -232,13 +298,26 @@ struct ExportSheetView: View {
                                 .foregroundColor(.secondary)
                         }
                     }
-                    photosButton(url)
-                    Button { showShare = true } label: {
-                        Label("Share / Save to Files", systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity)
+                    if exportedFormat.fitsPhotos {
+                        photosButton(url)
+                        Button { showShare = true } label: {
+                            Label("Share / Save to Files", systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                    } else {
+                        // Photos doesn't take this kind of file: Files and other apps do.
+                        Button { showShare = true } label: {
+                            Label("Share / Save to Files", systemImage: "square.and.arrow.up")
+                                .font(.system(size: 16, weight: .bold))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .foregroundColor(.white)
+                                .background(Color.mdPrimary)
+                                .cornerRadius(10)
+                        }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
                 }
                 .padding(14)
             }
@@ -312,11 +391,11 @@ struct ExportSheetView: View {
                     ProgressView(value: exporter.progress)
                 }
                 
-                // Global: running tasks (the whole render + encode is one task on iOS)
+                // Global: running tasks (render + encode is one, FFmpeg's last step for some formats another)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Running tasks: (\(tasksDone)/1)")
+                    Text("Running tasks: (\(exporter.tasksDone)/\(exporter.tasksTotal))")
                         .font(.system(size: 15))
-                    ProgressView(value: Double(tasksDone))
+                    ProgressView(value: Double(exporter.tasksDone), total: Double(max(1, exporter.tasksTotal)))
                 }
                 
                 HStack(spacing: 14) {
@@ -355,23 +434,27 @@ struct ExportSheetView: View {
         }
     }
     
-    private var tasksDone: Int {
-        if case .finished = exporter.state { return 1 }
-        return 0
-    }
-    
     /// Android: "<task>... (frame/total frames - fps frames per second) (percent%)"
     private var statusLine: String {
         let s = exporter.stats
+        if !exporter.countsFrames {
+            switch exporter.state {
+            case .exporting: return String(format: "%@... (%.1f%%)", exporter.taskName, s.percent)
+            case .finished:  return "\(exporter.taskName) done (100.0%)"
+            case .failed:    return String(format: "Export failed at %.1f%%", s.percent)
+            case .cancelled: return String(format: "Export cancelled at %.1f%%", s.percent)
+            case .idle:      break
+            }
+        }
         switch exporter.state {
         case .idle:
             return "Current Task: 0%"
         case .exporting:
             return String(format: "%@... (%d/%d frames - %.2f frames per second) (%.1f%%)",
-                          TimelineExporter.taskName, s.frame, s.totalFrames, s.fps, s.percent)
+                          exporter.taskName, s.frame, s.totalFrames, s.fps, s.percent)
         case .finished:
             return String(format: "%@ done (%d/%d frames) (100.0%%)",
-                          TimelineExporter.taskName, s.frame, max(s.totalFrames, s.frame))
+                          exporter.taskName, s.frame, max(s.totalFrames, s.frame))
         case .failed:
             return String(format: "Export failed at %d/%d frames (%.1f%%)", s.frame, s.totalFrames, s.percent)
         case .cancelled:
@@ -381,20 +464,26 @@ struct ExportSheetView: View {
     
     // MARK: Actions
     
-    private func startExport() {
+    /// - Parameter template: a template's preview is always an .mp4, whatever the project exports to.
+    private func startExport(template: Bool = false) {
         photosState = .idle
+        let format: ExportFormat = template ? .mp4 : self.format
+        exportedFormat = format
         // Same builder as the preview player: what you saw is what gets rendered. It reads the
         // settings from project.settings, which the settings panel has already saved.
         let built = EditingView.CompositionBuilder.build(timeline: timeline,
                                                          projectDir: URL(fileURLWithPath: project.projectPath))
         let exportPlan = ExportPlan.make(settings: built.settings, duration: built.composition.duration.seconds)
-        exporter.start(built: built, plan: exportPlan, fileName: Self.fileName(for: project.projectTitle))
+        exporter.start(built: built, plan: exportPlan, fileName: Self.fileName(for: project.projectTitle, format: format),
+                       format: format, gifSize: gifSize)
     }
     
     /// The normal export, then the template packaging when it finishes (see onChange(of: exporter.state)).
     private func startTemplateExport() {
+        // Before the long render, not after it.
+        guard AuthRepository.shared.currentUser != nil else { askLogin = true; return }
         exportingForTemplate = true
-        startExport()
+        startExport(template: true)
     }
     
     private func prepareTemplate(from video: URL) {
@@ -427,11 +516,11 @@ struct ExportSheetView: View {
     
     // MARK: Helpers
     
-    static func fileName(for title: String) -> String {
+    static func fileName(for title: String, format: ExportFormat) -> String {
         let illegal = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
         let cleaned = title.components(separatedBy: illegal).joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return (cleaned.isEmpty ? "DoubleClips Export" : cleaned) + ".mp4"
+        return (cleaned.isEmpty ? "DoubleClips Export" : cleaned) + "." + format.ext
     }
     
     static func formatDuration(_ seconds: Double) -> String {
@@ -620,6 +709,7 @@ struct SettingRow<Trailing: View>: View {
                 .frame(width: 24)
             Text(LocalizedStringKey(label))
                 .font(.system(size: 15))
+                .foregroundColor(.primary)
             Spacer(minLength: 8)
             trailing
         }
@@ -633,14 +723,22 @@ private struct InfoRow: View {
     let label: String
     let value: String
     var tappable: Bool = true
+    /// Opens a menu instead of the settings panel.
+    var menu: Bool = false
     
     var body: some View {
         SettingRow(icon: icon, label: label) {
             HStack(spacing: 4) {
                 Text(value)
                     .font(.system(size: 15))
-                    .foregroundColor(.secondary)
-                if tappable {
+                    .foregroundColor(menu ? .mdPrimary : .secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if menu {
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.mdPrimary)
+                } else if tappable {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(Color.secondary.opacity(0.6))
@@ -693,6 +791,8 @@ extension EditingView.VideoSettings {
         dict["frameRate"] = frameRate
         dict["bitrate"] = bitrate
         dict["isStretchToFull"] = isStretchToFull
+        if let exportFormat { dict["exportFormat"] = exportFormat }
+        if let exportGifSize { dict["exportGifSize"] = exportGifSize }
         guard let out = try? JSONSerialization.data(withJSONObject: dict, options: [.sortedKeys]) else { return }
         do {
             try out.write(to: URL(fileURLWithPath: path), options: .atomic)
@@ -705,7 +805,7 @@ extension EditingView.VideoSettings {
 // MARK: - Destinations
 
 enum ExportDestination {
-    /// Adds the finished video to the Photos library. Only "add" permission is requested, so the
+    /// Adds the finished video or GIF to the Photos library. Only "add" permission is requested, so the
     /// app never gets to read the user's library.
     static func saveToPhotos(_ url: URL) async throws {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
@@ -716,7 +816,7 @@ enum ExportDestination {
             let request = PHAssetCreationRequest.forAsset()
             let options = PHAssetResourceCreationOptions()
             options.shouldMoveFile = false
-            request.addResource(with: .video, fileURL: url, options: options)
+            request.addResource(with: url.pathExtension.lowercased() == "gif" ? .photo : .video, fileURL: url, options: options)
         }
     }
 }

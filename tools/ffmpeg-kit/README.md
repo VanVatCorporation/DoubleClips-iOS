@@ -13,6 +13,7 @@ ffmpeg-kit was retired upstream (no prebuilt binaries), so build it yourself on 
 cd tools/ffmpeg-kit
 ./build-ffmpeg-kit-ios.sh                 # 20-45 min; result in tools/ffmpeg-kit/xcframeworks/
 WITH_AV1=1 ./build-ffmpeg-kit-ios.sh      # same + AV1 decoding (libdav1d)
+WITH_MP3=0 ./build-ffmpeg-kit-ios.sh      # without LAME (LGPL): no MP3 export, AVI exports get PCM sound
 ```
 
 It builds LGPL only (no `--enable-gpl`), device arm64 + Apple Silicon simulator. I could not run it where I wrote it, so if a step
