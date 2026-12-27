@@ -8,6 +8,7 @@ import StoreKit
     @Environment(\.dismiss) private var dismiss
     @State private var interval: PlanInterval = .year
     @State private var showManage = false
+    @Environment(\.colorScheme) private var scheme
 
     private var billing: PlanStore { .shared }
 
@@ -18,6 +19,7 @@ import StoreKit
                     SubscriptionStatusView(showManage: $showManage)
                         .padding()
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .background { statusGlow.clipShape(RoundedRectangle(cornerRadius: 14)) }
                         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
 
                     Picker("Billing period", selection: $interval) {
@@ -66,27 +68,39 @@ import StoreKit
         }
     }
 
+    /// The plan the account has, on a glow of its colour.
+    @ViewBuilder private var statusGlow: some View {
+        if let s = billing.state, s.isEntitled, let plan = s.plan {
+            LinearGradient(colors: [PlanLook.tone(plan, dark: scheme == .dark).opacity(0.24), .clear], startPoint: .leading, endPoint: .trailing)
+        }
+    }
+
     // MARK: - Tier card
 
     private func card(_ tier: PlanTier) -> some View {
         let action = billing.action(for: tier, interval: interval)
         let product = billing.products[StoreCatalog.productID(tier, interval)]
         let limits = billing.limits(for: tier)
+        let dark = scheme == .dark
+        let tone = PlanLook.tone(tier.rawValue, dark: dark)
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(verbatim: billing.displayName(for: tier)).font(.title3.bold())
+                PlanLogo(key: tier.rawValue, name: billing.displayName(for: tier))
                 Spacer()
                 if action == .current {
                     Text("Current plan")
                         .font(.caption.bold())
                         .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(.tint.opacity(0.15), in: Capsule())
+                        .foregroundStyle(tone)
+                        .background(tone.opacity(0.15), in: Capsule())
                 }
             }
 
+            Text(PlanLook.about(tier)).font(.subheadline).foregroundStyle(.secondary)
+
             if let product {
-                Text(verbatim: priceLine(product)).font(.headline)
+                Text(verbatim: priceLine(product)).font(.title3.bold())
             } else {
                 Text("Price unavailable").font(.subheadline).foregroundStyle(.secondary)
             }
@@ -108,19 +122,21 @@ import StoreKit
                 } label: {
                     HStack {
                         if billing.purchasingID == product.id { ProgressView() }
-                        Text(buyTitle(label)).bold()
+                        Text(buyTitle(label)).bold().foregroundStyle(PlanLook.onTone(dark: dark))
                     }
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(tone)
                 .disabled(billing.isBusy)
             }
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PlanLook.tint(tier.rawValue, dark: dark), in: RoundedRectangle(cornerRadius: 14))
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
         .overlay {
-            if action == .current { RoundedRectangle(cornerRadius: 14).strokeBorder(.tint, lineWidth: 2) }
+            if action == .current { RoundedRectangle(cornerRadius: 14).strokeBorder(tone, lineWidth: 2) }
         }
     }
 
@@ -196,8 +212,9 @@ import StoreKit
 
     @ViewBuilder private func content(for s: StoreState) -> some View {
         if s.isEntitled {
+            if let plan = s.plan { PlanLogo(key: plan, name: name(plan), size: 26) }
             Label {
-                Text(verbatim: currentTitle(s)).font(.headline)
+                Text(s.interval == nil ? "Current plan" : s.interval == .year ? "Yearly" : "Monthly").font(.headline)
             } icon: {
                 Image(systemName: s.state == .grace ? "exclamationmark.triangle.fill" : "checkmark.seal.fill")
                     .foregroundStyle(s.state == .grace ? .orange : .green)
@@ -231,12 +248,7 @@ import StoreKit
         }
     }
 
-    private func currentTitle(_ s: StoreState) -> String {
-        let name = s.plan.flatMap { PlanTier(rawValue: $0) }.map { billing.displayName(for: $0) } ?? (s.plan?.capitalized ?? "")
-        guard let interval = s.interval else { return name }
-        let period = interval == .year ? L("Yearly") : L("Monthly")
-        return "\(name) · \(period)"
-    }
+    private func name(_ plan: String) -> String { PlanTier(rawValue: plan).map { billing.displayName(for: $0) } ?? plan.capitalized }
 
     private func statusLine(_ s: StoreState) -> String? {
         guard let end = s.periodEnd else { return nil }
@@ -252,7 +264,7 @@ import StoreKit
     }
 
     private func pendingLine(_ change: PlanStore.PendingChange) -> String {
-        let name = billing.displayName(for: change.tier)
+        let name = PlanLook.fullName(change.tier.rawValue, billing.displayName(for: change.tier))
         let period = change.interval == .year ? L("Yearly") : L("Monthly")
         let target = "\(name) · \(period)"
         guard let date = change.date else { return Lf("Changing to %@ at the end of this period", target) }

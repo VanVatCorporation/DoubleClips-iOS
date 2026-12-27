@@ -53,7 +53,7 @@ final class ZipArchiveWriter {
         }
         let h: FileHandle
         do { h = try FileHandle(forWritingTo: url) }
-        catch { throw ZipError.io("Couldn't open the ZIP file for writing: \(error.localizedDescription)") }
+        catch { throw ZipError.io(Lf("Couldn't open the ZIP file for writing: %@", "\(error.localizedDescription)")) }
         self.url = url
         self.handle = h
     }
@@ -76,7 +76,7 @@ final class ZipArchiveWriter {
     
     private func write(_ data: Data) throws {
         do { try handle.write(contentsOf: data) }
-        catch { throw ZipError.io("Couldn't write the ZIP file (is the device out of space?): \(error.localizedDescription)") }
+        catch { throw ZipError.io(Lf("Couldn't write the ZIP file (is the device out of space?): %@", "\(error.localizedDescription)")) }
         position += UInt64(data.count)
     }
     
@@ -85,7 +85,7 @@ final class ZipArchiveWriter {
                  progress: (Int) -> Void, isCancelled: () -> Bool) throws {
         let nameData = Data(entryPath.utf8)
         guard !nameData.isEmpty, nameData.count <= 0xFFFF else {
-            throw ZipError.io("A file name is too long to store: \(entryPath)")
+            throw ZipError.io(Lf("A file name is too long to store: %@", "\(entryPath)"))
         }
         
         let attributes = try? FileManager.default.attributesOfItem(atPath: source.path)
@@ -96,7 +96,7 @@ final class ZipArchiveWriter {
         
         let input: FileHandle
         do { input = try FileHandle(forReadingFrom: source) }
-        catch { throw ZipError.io("Couldn't read \(source.lastPathComponent): \(error.localizedDescription)") }
+        catch { throw ZipError.io(Lf("Couldn't read %@: %@", "\(source.lastPathComponent)", "\(error.localizedDescription)")) }
         defer { try? input.close() }
         
         let method: UInt16 = (store || declaredSize == 0) ? 0 : 8
@@ -206,7 +206,7 @@ final class ZipArchiveWriter {
             try handle.write(contentsOf: patch)
             try handle.seek(toOffset: position)
         } catch {
-            throw ZipError.io("Couldn't finish writing the ZIP file: \(error.localizedDescription)")
+            throw ZipError.io(Lf("Couldn't finish writing the ZIP file: %@", "\(error.localizedDescription)"))
         }
         
         records.append(Record(name: nameData, method: method, crc32: crc,
@@ -287,7 +287,7 @@ final class ZipArchiveWriter {
             isClosed = true
             try handle.close()
         } catch {
-            throw ZipError.io("Couldn't finish writing the ZIP file: \(error.localizedDescription)")
+            throw ZipError.io(Lf("Couldn't finish writing the ZIP file: %@", "\(error.localizedDescription)"))
         }
     }
     

@@ -288,21 +288,21 @@ enum ClipAnimationStore {
     private static func readZip(at url: URL) throws -> Raw {
         let fm = FileManager.default
         let size = (try? fm.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
-        guard size > 0 else { throw ClipAnimationPackError("Couldn't read that file.") }
+        guard size > 0 else { throw ClipAnimationPackError(L("Couldn't read that file.")) }
         guard size <= maxZipBytes else {
-            throw ClipAnimationPackError("The file is larger than \(maxZipBytes / 1024) KB.")
+            throw ClipAnimationPackError(Lf("The file is larger than %@ KB.", "\(maxZipBytes / 1024)"))
         }
         
         let reader: ZipArchiveReader
         do { reader = try ZipArchiveReader(url: url) }
         catch let error as ZipError {
-            if case .notAZip = error { throw ClipAnimationPackError("That isn't a valid .zip file.") }
-            throw ClipAnimationPackError("Couldn't read the pack: \(error.localizedDescription)")
+            if case .notAZip = error { throw ClipAnimationPackError(L("That isn't a valid .zip file.")) }
+            throw ClipAnimationPackError(Lf("Couldn't read the pack: %@", "\(error.localizedDescription)"))
         }
-        catch { throw ClipAnimationPackError("Couldn't read the pack: \(error.localizedDescription)") }
+        catch { throw ClipAnimationPackError(Lf("Couldn't read the pack: %@", "\(error.localizedDescription)")) }
         
         guard reader.entries.count <= maxEntries else {
-            throw ClipAnimationPackError("The pack has too many files (limit \(maxEntries)).")
+            throw ClipAnimationPackError(Lf("The pack has too many files (limit %@).", "\(maxEntries)"))
         }
         
         // Pass 1: names and claimed sizes. Nothing is extracted until every entry has passed.
@@ -311,25 +311,25 @@ enum ClipAnimationStore {
         var wanted: [ZipArchiveReader.Entry] = []
         for entry in reader.entries {
             let name = entry.path
-            if entry.isSymlink { throw ClipAnimationPackError("Unexpected link in the pack: '\(shown(name))'.") }
+            if entry.isSymlink { throw ClipAnimationPackError(Lf("Unexpected link in the pack: '%@'.", "\(shown(name))")) }
             if entry.isDirectory {
                 guard allowedDirs.contains(name.hasSuffix("/") ? name : name + "/") else {
-                    throw ClipAnimationPackError("Unexpected folder in the pack: '\(shown(name))'.")
+                    throw ClipAnimationPackError(Lf("Unexpected folder in the pack: '%@'.", "\(shown(name))"))
                 }
                 continue
             }
             guard name == manifestName || animationEntry(name) != nil else {
-                throw ClipAnimationPackError("Unexpected file in the pack: '\(shown(name))'. A pack may only contain pack.json and animations/in|out/<id>.json.")
+                throw ClipAnimationPackError(Lf("Unexpected file in the pack: '%@'. A pack may only contain pack.json and animations/in|out/<id>.json.", "\(shown(name))"))
             }
             guard seen.insert(name).inserted else {
-                throw ClipAnimationPackError("The pack lists '\(shown(name))' twice.")
+                throw ClipAnimationPackError(Lf("The pack lists '%@' twice.", "\(shown(name))"))
             }
             guard entry.uncompressedSize <= UInt64(maxEntryBytes) else {
-                throw ClipAnimationPackError("'\(shown(name))' is larger than \(maxEntryBytes / 1024) KB.")
+                throw ClipAnimationPackError(Lf("'%@' is larger than %@ KB.", "\(shown(name))", "\(maxEntryBytes / 1024)"))
             }
             claimed += Int64(entry.uncompressedSize)
             guard claimed <= maxTotalBytes else {
-                throw ClipAnimationPackError("The pack is larger than \(maxTotalBytes / 1024 / 1024) MB when unpacked.")
+                throw ClipAnimationPackError(Lf("The pack is larger than %@ MB when unpacked.", "\(maxTotalBytes / 1024 / 1024)"))
             }
             wanted.append(entry)
         }
@@ -357,10 +357,10 @@ enum ClipAnimationStore {
                         ? "'\(shown(entry.path))' is larger than \(maxEntryBytes / 1024) KB."
                         : "The pack is larger than \(maxTotalBytes / 1024 / 1024) MB when unpacked.")
                 }
-                throw ClipAnimationPackError("Couldn't read the pack: \(error.localizedDescription)")
+                throw ClipAnimationPackError(Lf("Couldn't read the pack: %@", "\(error.localizedDescription)"))
             }
             guard let data = try? Data(contentsOf: file), Int64(data.count) <= maxEntryBytes else {
-                throw ClipAnimationPackError("Couldn't read '\(shown(entry.path))' from the pack.")
+                throw ClipAnimationPackError(Lf("Couldn't read '%@' from the pack.", "\(shown(entry.path))"))
             }
             total += Int64(data.count)
             if entry.path == manifestName { raw.manifestText = decode(data) }
@@ -368,11 +368,11 @@ enum ClipAnimationStore {
         }
         
         guard raw.manifestText != nil else {
-            throw ClipAnimationPackError("pack.json is missing. Is this an animation pack .zip?")
+            throw ClipAnimationPackError(L("pack.json is missing. Is this an animation pack .zip?"))
         }
-        guard !raw.animations.isEmpty else { throw ClipAnimationPackError("The pack contains no animations.") }
+        guard !raw.animations.isEmpty else { throw ClipAnimationPackError(L("The pack contains no animations.")) }
         guard raw.animations.count <= maxAnimations else {
-            throw ClipAnimationPackError("The pack has more than \(maxAnimations) animations.")
+            throw ClipAnimationPackError(Lf("The pack has more than %@ animations.", "\(maxAnimations)"))
         }
         return raw
     }
@@ -403,7 +403,7 @@ enum ClipAnimationStore {
             manifest.description = try ClipAnimationLoader.optString(m, "description", "$", 256) ?? ""
             return manifest
         } catch let error as ClipAnimationFormatError {
-            throw ClipAnimationPackError("pack.json: \(error.message)")
+            throw ClipAnimationPackError(Lf("pack.json: %@", "\(error.message)"))
         }
     }
     
@@ -421,16 +421,16 @@ enum ClipAnimationStore {
             var next: [(path: String, text: String)] = []
             for item in pending {
                 guard let (direction, stem) = animationEntry(item.path) else {
-                    throw ClipAnimationPackError("Unexpected file in the pack: '\(shown(item.path))'.")
+                    throw ClipAnimationPackError(Lf("Unexpected file in the pack: '%@'.", "\(shown(item.path))"))
                 }
                 do {
                     let animation = try ClipAnimationLoader.parse(item.text, source: item.path,
                                                                   extraBases: stagedByID, expectedDirection: direction)
                     guard animation.id == stem else {
-                        throw ClipAnimationPackError("\(item.path): the file name must match the animation's id ('\(animation.id)').")
+                        throw ClipAnimationPackError(Lf("%@: the file name must match the animation's id ('%@').", "\(item.path)", "\(animation.id)"))
                     }
                     guard stagedByID[animation.id] == nil else {
-                        throw ClipAnimationPackError("The pack defines the animation id '\(animation.id)' twice.")
+                        throw ClipAnimationPackError(Lf("The pack defines the animation id '%@' twice.", "\(animation.id)"))
                     }
                     stagedByID[animation.id] = animation
                     staged.append((animation.id, animation))
@@ -462,16 +462,16 @@ enum ClipAnimationStore {
         if let existing { own.formUnion(existing.inIDs); own.formUnion(existing.outIDs) }
         for (id, _) in staged {
             if ClipAnimationLoader.isBuiltIn(id) {
-                throw ClipAnimationPackError("The animation id '\(id)' is a built-in animation and can't be provided by a pack.")
+                throw ClipAnimationPackError(Lf("The animation id '%@' is a built-in animation and can't be provided by a pack.", "\(id)"))
             }
             if ClipAnimationLoader.get(id) != nil && !own.contains(id) {
-                throw ClipAnimationPackError("The animation id '\(id)' is already used by another installed animation.")
+                throw ClipAnimationPackError(Lf("The animation id '%@' is already used by another installed animation.", "\(id)"))
             }
         }
         
         let fm = FileManager.default
         do { try fm.createDirectory(at: packsDir, withIntermediateDirectories: true) }
-        catch { throw ClipAnimationPackError("Couldn't create the animation packs folder.") }
+        catch { throw ClipAnimationPackError(L("Couldn't create the animation packs folder.")) }
         
         let stamp = UUID().uuidString
         let staging = packsDir.appendingPathComponent(".staging-\(stamp)", isDirectory: true)
@@ -484,18 +484,18 @@ enum ClipAnimationStore {
             let hadOld = fm.fileExists(atPath: target.path)
             if hadOld {
                 do { try fm.moveItem(at: target, to: old) }
-                catch { throw ClipAnimationPackError("Couldn't replace the installed pack (is it in use?).") }
+                catch { throw ClipAnimationPackError(L("Couldn't replace the installed pack (is it in use?).")) }
             }
             do { try fm.moveItem(at: staging, to: target) }
             catch {
                 if hadOld { try? fm.moveItem(at: old, to: target) }     // put the previous version back
-                throw ClipAnimationPackError("Couldn't finish installing the pack.")
+                throw ClipAnimationPackError(L("Couldn't finish installing the pack."))
             }
             if hadOld { try? fm.removeItem(at: old) }
         } catch let error as ClipAnimationPackError {
             throw error
         } catch {
-            throw ClipAnimationPackError("Couldn't write the pack: \(error.localizedDescription)")
+            throw ClipAnimationPackError(Lf("Couldn't write the pack: %@", "\(error.localizedDescription)"))
         }
         
         for id in own { ClipAnimationLoader.unregister(id) }
@@ -527,17 +527,17 @@ enum ClipAnimationStore {
     /// Removes an installed pack and its animations (clips that used them keep their saved id and
     /// show "not installed").
     private static func uninstall(packsDir: URL, packID: String) throws {
-        guard ClipAnimationLoader.isValidID(packID) else { throw ClipAnimationPackError("Not a valid pack id.") }
+        guard ClipAnimationLoader.isValidID(packID) else { throw ClipAnimationPackError(L("Not a valid pack id.")) }
         let dir = packsDir.appendingPathComponent(packID, isDirectory: true)
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else {
-            throw ClipAnimationPackError("That pack isn't installed.")
+            throw ClipAnimationPackError(L("That pack isn't installed."))
         }
         let info = readInfo(dir: dir, id: packID)
         for id in info.inIDs + info.outIDs { ClipAnimationLoader.unregister(id) }
         try? FileManager.default.removeItem(at: dir)
         if FileManager.default.fileExists(atPath: dir.path) {
-            throw ClipAnimationPackError("Couldn't remove the pack's files.")
+            throw ClipAnimationPackError(L("Couldn't remove the pack's files."))
         }
     }
     
@@ -567,7 +567,7 @@ enum ClipAnimationStore {
         do {
             let text = try String(contentsOf: dir.appendingPathComponent(manifestName), encoding: .utf8)
             let manifest = try parseManifest(text)
-            guard manifest.id == id else { throw ClipAnimationPackError("folder name differs from pack id") }
+            guard manifest.id == id else { throw ClipAnimationPackError(L("folder name differs from pack id")) }
             return ClipAnimationPackInfo(id: manifest.id, name: manifest.name, version: manifest.version,
                                          author: manifest.author, packDescription: manifest.description,
                                          inIDs: inIDs, outIDs: outIDs, damaged: false)
@@ -610,7 +610,7 @@ enum ClipAnimationStore {
             let text = try String(contentsOf: dir.appendingPathComponent(manifestName), encoding: .utf8)
             let manifest = try parseManifest(text)
             guard manifest.id == pack else {
-                throw ClipAnimationPackError("pack.json: id '\(manifest.id)' doesn't match the folder name")
+                throw ClipAnimationPackError(Lf("pack.json: id '%@' doesn't match the folder name", "\(manifest.id)"))
             }
         } catch {
             problems.append("Pack '\(pack)' skipped: \(error.localizedDescription)")
@@ -627,7 +627,7 @@ enum ClipAnimationStore {
                 let file = folder.appendingPathComponent(name)
                 do {
                     let size = (try fm.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? 0
-                    if size > maxEntryBytes { throw ClipAnimationPackError("file is too large") }
+                    if size > maxEntryBytes { throw ClipAnimationPackError(L("file is too large")) }
                     texts.append((entry, try String(contentsOf: file, encoding: .utf8)))
                 } catch {
                     problems.append("Pack '\(pack)': \(entry): \(error.localizedDescription)")

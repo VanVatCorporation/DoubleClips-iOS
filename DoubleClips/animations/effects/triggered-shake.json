@@ -2,9 +2,11 @@
  "schema": 1,
  "id": "triggered-shake",
  "name": "Triggered Shake",
+ "names": {"vi": "Rung theo nhịp"},
  "description": "Triggered-style shake: hard jolts 30 times a second (2 s pattern, looping) with a red cast, more contrast and colour, zoomed 12%. Strength scales it all.",
  "intensity": {
   "label": "Strength",
+  "labels": {"vi": "Cường độ"},
   "min": 0.2,
   "max": 2
  },

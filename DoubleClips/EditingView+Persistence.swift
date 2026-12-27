@@ -115,7 +115,7 @@ extension EditingView {
                 return TimelineLoadResult(
                     timeline: Timeline(),
                     settings: settings,
-                    recoveryNote: "This project's timeline couldn't be read, so it was opened empty. The original file was kept as \(URL(fileURLWithPath: backup).lastPathComponent) in the project folder."
+                    recoveryNote: Lf("This project's timeline couldn't be read, so it was opened empty. The original file was kept as %@ in the project folder.", "\(URL(fileURLWithPath: backup).lastPathComponent)")
                 )
             }
         }

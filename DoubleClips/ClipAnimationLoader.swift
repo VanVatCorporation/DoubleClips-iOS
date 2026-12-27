@@ -10,6 +10,7 @@ import Foundation
 //     "schema": 1,
 //     "id": "unfold",                 // [a-z0-9_-]{1,64}, not "none"; what Clip.inAnimation.type stores
 //     "name": "Unfold",               // optional, shown in pickers
+//     "names": { "vi": "Mở ra" },     // optional, the name in other languages (StyleNames)
 //     "direction": "in",              // "in" | "out" | "loop" (one period of a text loop; its duration is the period)
 //     "defaultDuration": 1.5,         // optional, seconds, (0, 30]; default 0.5
 //     "referenceFrames": 45,          // only needed by "frames" knots below
@@ -130,7 +131,7 @@ enum ClipAnimationLoader {
     private static func prefix(_ source: String) -> String { source.isEmpty ? "" : source + ": " }
     
     private static let topKeys: Set<String> = [
-        "schema", "id", "name", "direction", "span", "defaultDuration", "referenceFrames",
+        "schema", "id", "name", "names", "direction", "span", "defaultDuration", "referenceFrames",
         "mirrorOf", "artwork", "channels", "description", "author"
     ]
     
@@ -168,6 +169,7 @@ enum ClipAnimationLoader {
         }
         var name = try optString(top, "name", "$", 64)
         if name == nil || name!.isEmpty { name = id }
+        let names = try StyleNames.read(top, "names", "$", 64)
         _ = try optString(top, "description", "$", 256)
         _ = try optString(top, "author", "$", 256)
         
@@ -209,7 +211,9 @@ enum ClipAnimationLoader {
             guard top["artwork"] == nil else { throw ClipAnimationFormatError("$.artwork: a mirrorOf animation shows its base's artwork") }
             guard baseID != id else { throw ClipAnimationFormatError("$.mirrorOf: can't mirror itself") }
             guard !spansClip, !base.spansClip else { throw ClipAnimationFormatError("$.mirrorOf: a whole-clip animation has no mirror") }
-            return ClipAnimation.mirror(of: base, id: id, name: name!, direction: direction, defaultDuration: Float(duration))
+            let made = ClipAnimation.mirror(of: base, id: id, name: name!, direction: direction, defaultDuration: Float(duration))
+            made.names = names
+            return made
         }
         
         var referenceFrames = 0
@@ -233,9 +237,11 @@ enum ClipAnimationLoader {
             }
             curves[channel] = try parseCurve(try asObject(value, path), channel, referenceFrames, path)
         }
-        return ClipAnimation(id: id, name: name!, direction: direction, defaultDuration: Float(duration),
+        let made = ClipAnimation(id: id, name: name!, direction: direction, defaultDuration: Float(duration),
                              curves: curves, reversed: false, referenceFrames: referenceFrames,
                              art: top["artwork"] == nil ? [] : try parseArtwork(try asObject(top["artwork"], "$.artwork")), spansClip: spansClip)
+        made.names = names
+        return made
     }
     
     /// "artwork": { "shapes": [ { "kind", "x", "y", "w", "h", "turn", "color" }, ... ] }: same rules as ClipAnimationLoader.java.

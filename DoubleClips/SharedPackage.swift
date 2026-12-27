@@ -6,7 +6,7 @@ import Foundation
 //   { "schema": 1, "format": "openeditz-package", "id": "neon-pack", "name": "Neon Pack", "version": 3,
 //     "author": "...", "description": "...",
 //     "animations": [ ... ], "effects": [ ... ], "transitions": [ ... ],          // up to 32 each, each through its own strict parser
-//     "textAnimations": [ { "id": "wave", "name": "Wave", "look": { "colorHex": "#FFD60A", "outlineWidth": 3, "outlineColorHex": "#000000" },
+//     "textAnimations": [ { "id": "wave", "name": "Wave", "names": { "vi": "Sóng" }, "look": { "colorHex": "#FFD60A", "outlineWidth": 3, "outlineColorHex": "#000000" },
 //                           "unit": "character", "stagger": 0.6, "order": "centerOut", "in": "pop-in", "out": "fade-out",
 //                           "echoes": 3, "echoGap": 0.1, "echoFade": 0.5 } ] }      // optional ghosts that follow each unit (0-5, 0.01-0.5, 0-1)
 //
@@ -18,6 +18,10 @@ import Foundation
 struct PackageTextAnimation: Identifiable, Hashable {
     let id: String
     let name: String
+    /// The name in other languages (StyleNames).
+    var names: [String: String] = [:]
+    /// The name in the app's language when the file has it.
+    var title: String { StyleNames.pick(names, name) }
     let author: String?
     /// "#RRGGBB" or "#RRGGBBAA"; nil = leave the clip's own.
     let colorHex: String?
@@ -86,7 +90,7 @@ enum SharedPackage {
 
     static func textAnimations() -> [PackageTextAnimation] {
         lock.lock(); defer { lock.unlock() }
-        return texts.values.filter { !$0.id.hasPrefix("~") }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return texts.values.filter { !$0.id.hasPrefix("~") }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
     }
 
     /// The text animation the package editor is previewing (no file can have this id, and `textAnimations` leaves it out).
@@ -149,7 +153,7 @@ enum SharedPackage {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
             try Data(json.utf8).write(to: dir.appendingPathComponent("\(packageId).json"), options: .atomic)
         } catch {
-            throw ClipAnimationFormatError("Couldn't install the package: \(error.localizedDescription)")
+            throw ClipAnimationFormatError(Lf("Couldn't install the package: %@", "\(error.localizedDescription)"))
         }
         try register(parsed)
         return parsed.info
@@ -282,8 +286,8 @@ enum SharedPackage {
             }
         }
         var p = Parsed(info: try header(top))
-        guard p.info.itemCount > 0 else { throw ClipAnimationFormatError("The package holds nothing.") }
-        guard p.info.itemCount <= maxItems else { throw ClipAnimationFormatError("The package holds more than \(maxItems) items.") }
+        guard p.info.itemCount > 0 else { throw ClipAnimationFormatError(AppLanguage.string("The package holds nothing.")) }
+        guard p.info.itemCount <= maxItems else { throw ClipAnimationFormatError(Lf("The package holds more than %@ items.", "\(maxItems)")) }
 
         var mine: [String: ClipAnimation] = [:]
         for (i, item) in try section(top, "animations").enumerated() {
@@ -338,7 +342,7 @@ enum SharedPackage {
 
     static func parseText(_ m: [String: Any], _ path: String, _ mine: [String: ClipAnimation]) throws -> PackageTextAnimation {
         let L = ClipAnimationLoader.self
-        try L.allowKeys(m, path, ["id", "name", "author", "look", "unit", "stagger", "order", "echoes", "echoGap", "echoFade", "in", "out", "loop"])
+        try L.allowKeys(m, path, ["id", "name", "names", "author", "look", "unit", "stagger", "order", "echoes", "echoGap", "echoFade", "in", "out", "loop"])
         let id = try L.reqString(m, "id", path, 64)
         guard L.isValidID(id) else { throw ClipAnimationFormatError("\(path).id: use a-z, 0-9, '-' and '_' (1 to 64 characters)") }
         let name = try L.reqString(m, "name", path, 64).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -375,11 +379,13 @@ enum SharedPackage {
         let echoes = try ranged("echoes", 0, 0, 5), echoGap = try ranged("echoGap", 0.1, 0.01, 0.5), echoFade = try ranged("echoFade", 0.5, 0, 1)
         guard echoes == echoes.rounded() else { throw ClipAnimationFormatError("\(path).echoes: a whole number") }
         guard echoes == 0 || unit != "none" else { throw ClipAnimationFormatError("\(path).echoes: needs a unit (character, word or line)") }
-        return PackageTextAnimation(id: id, name: name, author: author, colorHex: color, outlineColorHex: outlineColor,
+        var made = PackageTextAnimation(id: id, name: name, author: author, colorHex: color, outlineColorHex: outlineColor,
                                     outlineWidth: outlineWidth, unit: unit, stagger: Float(stagger), order: order,
                                     echoes: Int(echoes), echoGap: Float(echoGap), echoFade: Float(echoFade),
                                     inId: try animationRef(m, "in", .in, path, mine), outId: try animationRef(m, "out", .out, path, mine),
                                     loopId: try animationRef(m, "loop", .loop, path, mine))
+        made.names = try StyleNames.read(m, "names", path, 64)
+        return made
     }
 
     // MARK: Registering

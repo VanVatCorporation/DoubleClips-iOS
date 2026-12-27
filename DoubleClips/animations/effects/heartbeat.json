@@ -2,9 +2,11 @@
  "schema": 1,
  "id": "heartbeat",
  "name": "Heartbeat",
+ "names": {"vi": "Nhịp tim"},
  "description": "A double pulse every second: the picture swells and brightens twice, like a heartbeat.",
  "intensity": {
   "label": "Strength",
+  "labels": {"vi": "Cường độ"},
   "min": 0.2,
   "max": 3
  },

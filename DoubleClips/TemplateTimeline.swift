@@ -168,10 +168,10 @@ enum TemplateTimelineLoader {
         var errorDescription: String? {
             switch self {
             case .noLink: return "This template has no timeline."
-            case .badLink: return "The template's timeline link isn't valid."
-            case .http(let code): return "The template's timeline couldn't be downloaded (\(code))."
-            case .notATimeline: return "The template's timeline file isn't readable."
-            case .unreadable(let start): return "The server's answer isn't a timeline: \(start)"
+            case .badLink: return L("The template's timeline link isn't valid.")
+            case .http(let code): return Lf("The template's timeline couldn't be downloaded (%@).", "\(code)")
+            case .notATimeline: return L("The template's timeline file isn't readable.")
+            case .unreadable(let start): return Lf("The server's answer isn't a timeline: %@", "\(start)")
             }
         }
     }

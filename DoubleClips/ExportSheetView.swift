@@ -240,7 +240,7 @@ struct ExportSheetView: View {
                 }
                 if !format.isAudioOnly {
                     InfoRow(icon: "arrow.up.left.and.arrow.down.right", label: "Stretch media to fit",
-                            value: settings.isStretchToFull ? "On" : "Off")
+                            value: settings.isStretchToFull ? L("On") : L("Off"))
                     RowDivider()
                 }
                 InfoRow(icon: "clock", label: "Duration", value: Self.formatDuration(Double(timeline.duration)),
@@ -439,26 +439,26 @@ struct ExportSheetView: View {
         let s = exporter.stats
         if !exporter.countsFrames {
             switch exporter.state {
-            case .exporting: return String(format: "%@... (%.1f%%)", exporter.taskName, s.percent)
-            case .finished:  return "\(exporter.taskName) done (100.0%)"
-            case .failed:    return String(format: "Export failed at %.1f%%", s.percent)
-            case .cancelled: return String(format: "Export cancelled at %.1f%%", s.percent)
+            case .exporting: return String(format: "%@... (%.1f%%)", L(exporter.taskName), s.percent)
+            case .finished:  return Lf("%@ done (100.0%%)", L(exporter.taskName))
+            case .failed:    return Lf("Export failed at %.1f%%", s.percent)
+            case .cancelled: return Lf("Export cancelled at %.1f%%", s.percent)
             case .idle:      break
             }
         }
         switch exporter.state {
         case .idle:
-            return "Current Task: 0%"
+            return L("Current Task: 0%")
         case .exporting:
-            return String(format: "%@... (%d/%d frames - %.2f frames per second) (%.1f%%)",
-                          exporter.taskName, s.frame, s.totalFrames, s.fps, s.percent)
+            return Lf("%@... (%d/%d frames - %.2f frames per second) (%.1f%%)",
+                          L(exporter.taskName), s.frame, s.totalFrames, s.fps, s.percent)
         case .finished:
-            return String(format: "%@ done (%d/%d frames) (100.0%%)",
-                          exporter.taskName, s.frame, max(s.totalFrames, s.frame))
+            return Lf("%@ done (%d/%d frames) (100.0%%)",
+                          L(exporter.taskName), s.frame, max(s.totalFrames, s.frame))
         case .failed:
-            return String(format: "Export failed at %d/%d frames (%.1f%%)", s.frame, s.totalFrames, s.percent)
+            return Lf("Export failed at %d/%d frames (%.1f%%)", s.frame, s.totalFrames, s.percent)
         case .cancelled:
-            return String(format: "Export cancelled at %d/%d frames (%.1f%%)", s.frame, s.totalFrames, s.percent)
+            return Lf("Export cancelled at %d/%d frames (%.1f%%)", s.frame, s.totalFrames, s.percent)
         }
     }
     
@@ -506,10 +506,10 @@ struct ExportSheetView: View {
             do {
                 try await ExportDestination.saveToPhotos(url)
                 photosState = .saved
-                exporter.log("Saved to Photos library.")
+                exporter.log(L("Saved to Photos library."))
             } catch {
                 photosState = .failed(error.localizedDescription)
-                exporter.log("Saving to Photos failed: \(error.localizedDescription)")
+                exporter.log(Lf("Saving to Photos failed: %@", "\(error.localizedDescription)"))
             }
         }
     }
@@ -620,10 +620,9 @@ struct ExportSettingsSheet: View {
                             }
                         }
                         
-                        Text("Size \(Constants.EXPORT_MIN_DIMENSION)–\(Constants.EXPORT_MAX_DIMENSION) px (odd sizes are rounded down to even) · "
-                             + "\(Constants.EXPORT_MIN_FRAME_RATE)–\(Constants.EXPORT_MAX_FRAME_RATE) fps · "
-                             + "\(Constants.EXPORT_MIN_BITRATE_MBPS)–\(Constants.EXPORT_MAX_BITRATE_MBPS) Mbps. "
-                             + "Values outside the range are clamped. Changes also apply to the editor preview.")
+                        Text(Lf("Size %d–%d px (odd sizes are rounded down to even) · %d–%d fps · %d–%d Mbps. Values outside the range are clamped. Changes also apply to the editor preview.",
+                                Int(Constants.EXPORT_MIN_DIMENSION), Int(Constants.EXPORT_MAX_DIMENSION), Int(Constants.EXPORT_MIN_FRAME_RATE), Int(Constants.EXPORT_MAX_FRAME_RATE),
+                                Int(Constants.EXPORT_MIN_BITRATE_MBPS), Int(Constants.EXPORT_MAX_BITRATE_MBPS)))
                             .font(.footnote)
                             .foregroundColor(.secondary)
                             .padding(.horizontal, 4)

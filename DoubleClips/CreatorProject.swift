@@ -135,11 +135,11 @@ enum CreatorProject {
         for (i, o) in list.enumerated() {
             guard let other = (o as? [String: Any])?["id"] as? String else { continue }
             if other == oldId { at = i }
-            else if other == id { throw ClipAnimationFormatError("There is already an item with the id '\(id)'.") }
+            else if other == id { throw ClipAnimationFormatError(Lf("There is already an item with the id '%@'.", "\(id)")) }
         }
         if let at { list[at] = item } else { list.append(item) }
         guard list.count <= SharedPackage.maxPerSection else {
-            throw ClipAnimationFormatError("A section holds at most \(SharedPackage.maxPerSection) items.")
+            throw ClipAnimationFormatError(Lf("A section holds at most %@ items.", "\(SharedPackage.maxPerSection)"))
         }
         top[section] = list
         return try pretty(top)
@@ -166,7 +166,7 @@ enum CreatorProject {
                                    itemText: try pretty(starterItem(section: section, id: candidate)))
             }
         }
-        throw ClipAnimationFormatError("Couldn't find a free id.")
+        throw ClipAnimationFormatError(L("Couldn't find a free id."))
     }
 
     static func removeItem(_ draft: String, section: String, id: String) throws -> String {
@@ -182,13 +182,13 @@ enum CreatorProject {
     static func setMeta(_ draft: String, id: String?, name: String, author: String, description: String, version: Int) throws -> String {
         var top = try parseTop(draft)
         if let id {
-            guard SharedPackage.isValidId(id) else { throw ClipAnimationFormatError("The package id: use a-z, 0-9, '-' and '_' (1 to 64 characters).") }
+            guard SharedPackage.isValidId(id) else { throw ClipAnimationFormatError(L("The package id: use a-z, 0-9, '-' and '_' (1 to 64 characters).")) }
             top["id"] = id
         }
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !n.isEmpty else { throw ClipAnimationFormatError("The package needs a name.") }
+        guard !n.isEmpty else { throw ClipAnimationFormatError(L("The package needs a name.")) }
         top["name"] = String(n.prefix(64))
-        guard version >= 1 else { throw ClipAnimationFormatError("The version is a whole number from 1.") }
+        guard version >= 1 else { throw ClipAnimationFormatError(L("The version is a whole number from 1.")) }
         top["version"] = Double(version)
         let a = author.trimmingCharacters(in: .whitespacesAndNewlines)
         if a.isEmpty { top.removeValue(forKey: "author") } else { top["author"] = String(a.prefix(64)) }
@@ -237,19 +237,19 @@ enum CreatorProject {
         } catch let e as ClipAnimationFormatError {
             throw e
         } catch {
-            throw ClipAnimationFormatError("Couldn't write the file: \(error.localizedDescription)")
+            throw ClipAnimationFormatError(Lf("Couldn't write the file: %@", "\(error.localizedDescription)"))
         }
     }
 
     /// The text of one named entry (read from the zip; only that entry is extracted, and only up to `limit` bytes).
     private static func entryText(_ reader: ZipArchiveReader, _ name: String, limit: Int) throws -> String? {
         guard let entry = reader.entries.first(where: { $0.path == name && !$0.isDirectory }) else { return nil }
-        guard entry.uncompressedSize <= UInt64(limit) else { throw ClipAnimationFormatError("The file is too large.") }
+        guard entry.uncompressedSize <= UInt64(limit) else { throw ClipAnimationFormatError(L("The file is too large.")) }
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("creator-entry-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: temp) }
         try reader.extract(entry, to: temp, progress: { _ in }, isCancelled: { false })
         guard let data = try? Data(contentsOf: temp), let text = String(data: data, encoding: .utf8) else {
-            throw ClipAnimationFormatError("Couldn't read the file.")
+            throw ClipAnimationFormatError(L("Couldn't read the file."))
         }
         return text
     }
@@ -264,7 +264,7 @@ enum CreatorProject {
 
     /// The package.json text of a bundle.
     static func readBundlePackage(_ zip: URL) throws -> String {
-        let notBundle = ClipAnimationFormatError("This is not an OpenEditz package bundle.")
+        let notBundle = ClipAnimationFormatError(L("This is not an OpenEditz package bundle."))
         let reader: ZipArchiveReader
         do { reader = try ZipArchiveReader(url: zip) } catch { throw ClipAnimationFormatError(error.localizedDescription) }
         do {
@@ -288,7 +288,7 @@ enum CreatorProject {
     // MARK: Helpers
 
     private static func checkSection(_ section: String) throws {
-        guard sections.contains(section) else { throw ClipAnimationFormatError("Unknown section: \(section)") }
+        guard sections.contains(section) else { throw ClipAnimationFormatError(Lf("Unknown section: %@", "\(section)")) }
     }
 
     private static func find(_ top: [String: Any], _ section: String, _ id: String) -> [String: Any]? {
@@ -319,7 +319,7 @@ enum CreatorProject {
     /// Indented json (keys sorted) for the editor and the files.
     static func pretty(_ object: [String: Any]) throws -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: asTyped(object), options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
-              let text = String(data: data, encoding: .utf8) else { throw ClipAnimationFormatError("The text could not be written.") }
+              let text = String(data: data, encoding: .utf8) else { throw ClipAnimationFormatError(L("The text could not be written.")) }
         return text
     }
 }

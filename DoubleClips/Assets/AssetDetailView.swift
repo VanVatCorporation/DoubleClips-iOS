@@ -288,7 +288,7 @@ struct AssetDetailView: View {
         case .effect: return "Install effect"
         case .pack: return "Install animation pack"
         case .package: return "Install package"
-        case .preset: return "Install"
+        case .preset: return L("Install")
         case .collection: return "Open"
         case .font, .video, .image, .audio, .folder: return target == nil ? "Add to a project…" : "Add to this project"
         }
@@ -349,13 +349,13 @@ struct AssetDetailView: View {
             switch asset.kindValue {
             case .effect:
                 let name = try AssetLibrary.installEffect(from: file)
-                notice = "“\(name)” is installed. Find it when you add an effect."
+                notice = Lf("“%@” is installed. Find it when you add an effect.", "\(name)")
             case .pack:
                 let name = try AssetLibrary.installPack(from: file)
-                notice = "“\(name)” is installed. Its animations are in the animation pickers."
+                notice = Lf("“%@” is installed. Its animations are in the animation pickers.", "\(name)")
             case .package:
                 let name = try AssetLibrary.installPackage(from: file)
-                notice = "“\(name)” is installed. Its animations, effects, transitions and text styles are in their pickers."
+                notice = Lf("“%@” is installed. Its animations, effects, transitions and text styles are in their pickers.", "\(name)")
             case .preset:
                 let entry = try ClipPresetLibrary.shared.add(ClipPresetLibrary.read(file))
                 notice = Lf("Preset “%@” installed. Find it under Presets in the editor.", entry.preset.name)
@@ -428,8 +428,8 @@ struct AssetDetailView: View {
         do {
             let name = try AssetLibrary.add(file, kind: asset.kindValue, to: project)
             notice = asset.kindValue == .font
-                ? "“\(name)” was added to “\(project.projectTitle)”. Pick it in the text editor."
-                : "“\(name)” was added to the files of “\(project.projectTitle)”."
+                ? Lf("“%@” was added to “%@”. Pick it in the text editor.", "\(name)", "\(project.projectTitle)")
+                : Lf("“%@” was added to the files of “%@”.", "\(name)", "\(project.projectTitle)")
         } catch {
             errorText = error.localizedDescription
         }

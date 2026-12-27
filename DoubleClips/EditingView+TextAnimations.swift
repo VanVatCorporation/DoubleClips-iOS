@@ -84,7 +84,7 @@ extension EditingView {
         
         private func name(_ slot: EditingView.AnimationClip?) -> String {
             guard let slot else { return "None" }
-            return SharedPackage.textAnimation(slot.type)?.name ?? "\(slot.type) (not installed)"
+            return SharedPackage.textAnimation(slot.type)?.title ?? "\(slot.type) (not installed)"
         }
         
         private func pick(_ d: ClipAnimation.Direction, _ id: String) {
@@ -113,7 +113,7 @@ extension EditingView {
         
         private let columns = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: Constants.STYLE_GRID_COLUMNS)
         private var found: [PackageTextAnimation] {
-            SharedPackage.textAnimations(direction).filter { StyleSearch.matches(query, $0.name, $0.id) }
+            SharedPackage.textAnimations(direction).filter { StyleSearch.matches(query, $0.title, $0.id) }
         }
         private var kind: StyleLoops.Kind { direction == .in ? .textIn : direction == .out ? .textOut : .textLoop }
         
@@ -134,7 +134,7 @@ extension EditingView {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 12) {
                         if query.isEmpty { tile("none", L("None")) }
-                        ForEach(found) { tile($0.id, $0.name) }
+                        ForEach(found) { tile($0.id, $0.title) }
                     }
                     .padding()
                     if found.isEmpty { StyleSearchEmpty() }

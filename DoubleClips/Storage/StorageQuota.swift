@@ -109,7 +109,7 @@ struct QuotaSummary: View {
             if expanded {
                 VStack(alignment: .leading, spacing: 8) {
                     if let plan = me.plan {
-                        Text(verbatim: Lf("Plan: %@", plan.name)).font(.footnote.weight(.semibold))
+                        PlanLogo(key: plan.key, name: plan.name, size: 19)
                     }
                     if let usage = me.usage {
                         let reset = Lf("Resets %@", usage.resetsAt.formatted(date: .abbreviated, time: .shortened))

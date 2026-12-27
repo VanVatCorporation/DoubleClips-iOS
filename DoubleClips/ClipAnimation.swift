@@ -364,7 +364,12 @@ final class ClipAnimation {
     // MARK: The animation
     
     let id: String
-    let name: String
+    /// The "name" of the file, in English.
+    let baseName: String
+    /// The name in other languages (StyleNames); set by the loader.
+    var names: [String: String] = [:]
+    /// The name in the app's language when the file has it.
+    var name: String { StyleNames.pick(names, baseName) }
     let direction: Direction
     /// Suggested duration in seconds (the editor's duration field default for this animation).
     let defaultDuration: Float
@@ -383,7 +388,7 @@ final class ClipAnimation {
         self.art = art
         self.spansClip = spansClip
         self.id = id
-        self.name = name
+        self.baseName = name
         self.direction = direction
         self.defaultDuration = defaultDuration
         self.reversed = reversed

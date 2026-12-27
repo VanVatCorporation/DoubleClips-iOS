@@ -2,9 +2,11 @@
  "schema": 1,
  "id": "spin-burst",
  "name": "Spinning Burst",
+ "names": {"vi": "Xoay bùng nổ"},
  "description": "One clockwise turn across the clip, corners black. Strength is the number of turns.",
  "intensity": {
   "label": "Turns",
+  "labels": {"vi": "Số vòng"},
   "min": 0.25,
   "max": 4
  },

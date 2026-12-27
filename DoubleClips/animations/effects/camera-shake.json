@@ -2,9 +2,11 @@
  "schema": 1,
  "id": "camera-shake",
  "name": "Camera Shake",
+ "names": {"vi": "Rung máy quay"},
  "description": "Handheld camera shake: smooth random offset and a little roll about 14 times a second (2 s pattern, looping), zoomed 4% to hide the edges. Strength scales it all.",
  "intensity": {
   "label": "Strength",
+  "labels": {"vi": "Cường độ"},
   "min": 0.2,
   "max": 3
  },

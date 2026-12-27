@@ -95,7 +95,7 @@ class AuthRepository: ObservableObject {
                     let error = NSError(
                         domain: "Auth",
                         code: -1,
-                        userInfo: [NSLocalizedDescriptionKey: response.error ?? "Google login failed"]
+                        userInfo: [NSLocalizedDescriptionKey: response.error ?? L("Google login failed")]
                     )
                     completion(.failure(error))
                 }
@@ -131,7 +131,7 @@ class AuthRepository: ObservableObject {
                     let error = NSError(
                         domain: "Auth",
                         code: -1,
-                        userInfo: [NSLocalizedDescriptionKey: response.error ?? "Registration failed"]
+                        userInfo: [NSLocalizedDescriptionKey: response.error ?? L("Registration failed")]
                     )
                     completion(.failure(error))
                 }
@@ -154,7 +154,7 @@ class AuthRepository: ObservableObject {
                     let error = NSError(
                         domain: "Auth",
                         code: 401,
-                        userInfo: [NSLocalizedDescriptionKey: "Not logged in"]
+                        userInfo: [NSLocalizedDescriptionKey: L("Not logged in")]
                     )
                     completion(.failure(error))
                 }

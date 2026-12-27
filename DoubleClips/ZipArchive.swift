@@ -38,9 +38,9 @@ enum ZipError: LocalizedError {
         case .unsupportedMethod(let name, let method):
             return Lf("\"%@\" uses an unsupported compression method (%@).", name, String(describing: method))
         case .corrupt(let detail):
-            return "The ZIP file is damaged: \(detail)"
+            return Lf("The ZIP file is damaged: %@", "\(detail)")
         case .unsafePath(let name):
-            return "The ZIP contains an unsafe path (\"\(name)\") and was not imported."
+            return Lf("The ZIP contains an unsafe path (\"%@\") and was not imported.", "\(name)")
         case .cancelled:
             return L("Import cancelled.")
         case .notEnoughSpace(let needed, let available):
@@ -108,7 +108,7 @@ final class ZipArchiveReader {
     init(url: URL) throws {
         let h: FileHandle
         do { h = try FileHandle(forReadingFrom: url) }
-        catch { throw ZipError.io("Couldn't open the file: \(error.localizedDescription)") }
+        catch { throw ZipError.io(Lf("Couldn't open the file: %@", "\(error.localizedDescription)")) }
         let list: [Entry]
         let size: UInt64
         do {
@@ -230,7 +230,7 @@ final class ZipArchiveReader {
         let fm = FileManager.default
         try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard fm.createFile(atPath: destination.path, contents: nil) else {
-            throw ZipError.io("Couldn't create \(destination.lastPathComponent).")
+            throw ZipError.io(Lf("Couldn't create %@.", "\(destination.lastPathComponent)"))
         }
         if entry.uncompressedSize == 0 {
             guard entry.crc32 == 0 else { throw ZipError.corrupt("\(entry.path) is empty but has a checksum") }

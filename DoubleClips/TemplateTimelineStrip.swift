@@ -25,7 +25,7 @@ struct TemplateTimelineStrip: View {
                 ForEach(info.roles, id: \.self) { role in
                     HStack(spacing: 4) {
                         Circle().fill(role.color).frame(width: 8, height: 8)
-                        Text(role.title).font(.system(size: 10, weight: .semibold)).foregroundColor(.white.opacity(0.85))
+                        Text(L(role.title)).font(.system(size: 10, weight: .semibold)).foregroundColor(.white.opacity(0.85))
                     }
                 }
                 Spacer(minLength: 4)

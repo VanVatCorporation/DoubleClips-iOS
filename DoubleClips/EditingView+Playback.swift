@@ -78,7 +78,7 @@ extension EditingView {
             guard player.timeControlStatus != .paused else { return }
             if playsInReverse, player.currentItem?.canPlayReverse != true {
                 playsInReverse = false
-                notice = "This preview can't be played backwards."
+                notice = L("This preview can't be played backwards.")
                 return
             }
             player.rate = signedRate
@@ -90,7 +90,7 @@ extension EditingView {
             guard total.isFinite, total > 0 else { return }
             if playsInReverse && !item.canPlayReverse {
                 playsInReverse = false
-                notice = "This preview can't be played backwards."
+                notice = L("This preview can't be played backwards.")
                 return
             }
             scrubAudio.stop()                       // a scrub burst must not overlap playback

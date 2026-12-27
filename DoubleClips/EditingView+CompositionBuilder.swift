@@ -345,12 +345,27 @@ extension EditingView {
                 var unique: [CMTime] = []
                 for p in points where unique.last.map({ CMTimeCompare($0, p) != 0 }) ?? true { unique.append(p) }
                 
+                // One pass over the layers in the order they start, instead of all of them for every stretch.
+                let byStart = layers.indices.sorted { CMTimeCompare(layers[$0].range.start, layers[$1].range.start) < 0 }
+                var nextLayer = 0
+                var showing: [Int] = []             // places in `layers`, kept in that order: it is the stack's
+                var specsByClip: [UUID: [Int]] = [:]
+                for (i, spec) in transitionSpecs.enumerated() {
+                    specsByClip[spec.from, default: []].append(i)
+                    if spec.to != spec.from { specsByClip[spec.to, default: []].append(i) }
+                }
+                
                 var instructions: [AVVideoCompositionInstructionProtocol] = []
                 for i in 0..<(unique.count - 1) {
                     let a = unique[i], b = unique[i + 1]
-                    let active = layers.filter {
-                        CMTimeCompare($0.range.start, a) <= 0 && CMTimeCompare($0.range.end, b) >= 0
-                    }.map { $0.layer }
+                    showing.removeAll { CMTimeCompare(layers[$0].range.end, b) < 0 }
+                    while nextLayer < byStart.count, CMTimeCompare(layers[byStart[nextLayer]].range.start, a) <= 0 {
+                        let place = byStart[nextLayer]
+                        nextLayer += 1
+                        guard CMTimeCompare(layers[place].range.end, b) >= 0 else { continue }
+                        showing.insert(place, at: showing.firstIndex { $0 > place } ?? showing.count)
+                    }
+                    let active = showing.map { layers[$0].layer }
                     
                     // A transition replaces its two clips (same track, so same place in the stack)
                     // for exactly the stretch its window covers.
@@ -360,9 +375,8 @@ extension EditingView {
                     var consumed = Set<UUID>()
                     for layer in active {
                         if consumed.contains(layer.clipID) { continue }
-                        if let spec = transitionSpecs.first(where: {
-                            ($0.from == layer.clipID || $0.to == layer.clipID)
-                                && activeIDs.contains($0.from) && activeIDs.contains($0.to)
+                        if let spec = specsByClip[layer.clipID]?.lazy.map({ transitionSpecs[$0] }).first(where: {
+                            activeIDs.contains($0.from) && activeIDs.contains($0.to)
                                 && $0.start <= segStart + 0.001 && $0.end >= segEnd - 0.001
                         }), let from = layerByClip[spec.from], let to = layerByClip[spec.to] {
                             consumed.insert(spec.from)

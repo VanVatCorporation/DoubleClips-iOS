@@ -128,7 +128,7 @@ final class TemplateExportModel: ObservableObject {
     
     init(clipCount: Int) {
         slots = Array(repeating: TemplateClipSlot(), count: max(0, clipCount))
-        log("Template ready: \(slots.count) clip slot(s). Tap a tile to choose a photo or video.")
+        log(Lf("Template ready: %@ clip slot(s). Tap a tile to choose a photo or video.", "\(slots.count)"))
     }
     
     /// The timeline arrived: one slot per white stripe, each knowing how long its clip is, and the export
@@ -156,7 +156,7 @@ final class TemplateExportModel: ObservableObject {
         }
         if !slots.contains(where: { $0.isFilled }) { stage = hasGroups ? .groups : .clips }
         if let canvas = info.canvas { settings = canvas }
-        log("Template timeline loaded: \(info.slots.count) clip slot(s), \(String(format: "%.1f", info.duration))s.")
+        log(Lf("Template timeline loaded: %@ clip slot(s), %@s.", "\(info.slots.count)", "\(String(format: "%.1f", info.duration))"))
     }
     
     // MARK: Temp storage (Android: <persistentDataPath>/TemplatesClipTemp)
@@ -236,14 +236,14 @@ final class TemplateExportModel: ObservableObject {
         var index = start
         for item in items {
             guard index < slots.count else {
-                log("Discarded \(items.count - (index - start)) extra item(s): no more slots.")
+                log(Lf("Discarded %@ extra item(s): no more slots.", "\(items.count - (index - start))"))
                 break
             }
             do {
                 try await load(item, into: index, detach: true)
                 index += 1
             } catch {
-                log("Clip \(index + 1): couldn't load that item (\(error.localizedDescription)).")
+                log(Lf("Clip %@: couldn't load that item (%@).", "\(index + 1)", "\(error.localizedDescription)"))
             }
         }
         pruneTempFiles()
@@ -260,7 +260,7 @@ final class TemplateExportModel: ObservableObject {
         var tile = start
         for item in items {
             guard tile < list.count else {
-                log("Discarded \(items.count - (tile - start)) extra item(s): no more tiles.")
+                log(Lf("Discarded %@ extra item(s): no more tiles.", "\(items.count - (tile - start))"))
                 break
             }
             var members = list[tile].members
@@ -271,10 +271,10 @@ final class TemplateExportModel: ObservableObject {
             do {
                 try await load(item, into: members[0], detach: false)
                 spread(from: members[0], to: members)
-                if members.count > 1 { log("Tile \(tile + 1) ← the same media for \(members.count) clips.") }
+                if members.count > 1 { log(Lf("Tile %@ ← the same media for %@ clips.", "\(tile + 1)", "\(members.count)")) }
                 tile += 1
             } catch {
-                log("Tile \(tile + 1): couldn't load that item (\(error.localizedDescription)).")
+                log(Lf("Tile %@: couldn't load that item (%@).", "\(tile + 1)", "\(error.localizedDescription)"))
             }
         }
         pruneTempFiles()
@@ -365,7 +365,7 @@ final class TemplateExportModel: ObservableObject {
         case .video:
             log(String(format: "Clip %d ← video, %.1fs (%@)", index + 1, slot.mediaDuration, slot.typeDescription))
         case .image:
-            log("Clip \(index + 1) ← image (\(slot.typeDescription))")
+            log(Lf("Clip %@ ← image (%@)", "\(index + 1)", "\(slot.typeDescription)"))
         case .empty:
             break
         }
@@ -380,7 +380,7 @@ final class TemplateExportModel: ObservableObject {
         empty.sourceTrim = slots[index].sourceTrim
         slots[index] = empty
         pruneTempFiles()
-        log("Clip \(index + 1) cleared.")
+        log(Lf("Clip %@ cleared.", "\(index + 1)"))
     }
     
     /// Clears a first-stage tile: every clip of the group that the group sets.
@@ -394,7 +394,7 @@ final class TemplateExportModel: ObservableObject {
             slots[m] = empty
         }
         pruneTempFiles()
-        log("Tile cleared.")
+        log(L("Tile cleared."))
     }
     
     /// Indices of the filled videos that are shorter than their clip and have no answer yet.
@@ -403,7 +403,7 @@ final class TemplateExportModel: ObservableObject {
     func setShortFix(_ index: Int, _ fix: TemplateClipSlot.ShortFix?) {
         guard slots.indices.contains(index) else { return }
         slots[index].shortFix = fix
-        log("Clip \(index + 1): a short video will \(fix?.rawValue ?? "end early").")
+        log(Lf("Clip %@: a short video will %@.", "\(index + 1)", L(fix?.rawValue ?? "end early")))
     }
     
     func setTrim(_ index: Int, start: Double, end: Double) {

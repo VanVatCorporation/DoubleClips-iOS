@@ -56,7 +56,7 @@ enum TextStyleCatalog {
     static var builtIns: [TextStylePreset] { baseBuiltIns + SharedPackage.textAnimations().filter { !$0.motionOnly }.map(preset(from:)) }
     
     static func preset(from t: PackageTextAnimation) -> TextStylePreset {
-        var p = TextStylePreset(id: t.id, name: t.name, author: t.author ?? "", colorHex: (t.colorHex ?? "#FFFFFF").uppercased(),
+        var p = TextStylePreset(id: t.id, name: t.title, author: t.author ?? "", colorHex: (t.colorHex ?? "#FFFFFF").uppercased(),
                                 outlineWidth: t.outlineWidth >= 0 ? t.outlineWidth : 0,
                                 outlineColorHex: (t.outlineColorHex ?? "#000000").uppercased())
         p.motionOnly = t.motionOnly
@@ -203,7 +203,7 @@ struct TextStyleBrowser: View {
                             ForEach(saved) { item in
                                 Button { onPickSaved(item); dismiss() } label: {
                                     StyleTile(image: TextStyleCatalog.tileImage(key: item.id, style: item.style),
-                                              title: item.name, subtitle: "Mine",
+                                              title: item.name, subtitle: L("Mine"),
                                               animated: item.style.animatesPerUnit, selected: selectedID == item.id)
                                 }
                                 .buttonStyle(.plain)
@@ -363,7 +363,7 @@ enum ProjectFonts {
         defer { if scoped { source.stopAccessingSecurityScopedResource() } }
         
         guard extensions.contains(source.pathExtension.lowercased()), looksLikeFont(source) else {
-            throw ImportError(message: "That file isn't a TrueType or OpenType font (.ttf, .otf, .ttc, .otc).")
+            throw ImportError(message: L("That file isn't a TrueType or OpenType font (.ttf, .otf, .ttc, .otc)."))
         }
         let dir = directory(projectPath)
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -382,7 +382,7 @@ enum ProjectFonts {
         let entries = faces(of: destination, file: Constants.PROJECT_FONTS_DIRECTORY + "/" + fileName)
         guard !entries.isEmpty, register(destination) else {
             try? FileManager.default.removeItem(at: destination)
-            throw ImportError(message: "This font file couldn't be loaded.")
+            throw ImportError(message: L("This font file couldn't be loaded."))
         }
         return entries
     }

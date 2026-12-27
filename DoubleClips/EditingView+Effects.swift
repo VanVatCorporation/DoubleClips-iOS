@@ -564,7 +564,7 @@ extension EditingView {
         private var scopeText: String {
             guard clip.trackIndex > 0 else { return "" }
             let upper = clip.trackIndex
-            let covered = upper == 1 ? "T1" : "T1 to T\(upper)"
+            let covered = upper == 1 ? "T1" : Lf("T1 to T%d", upper)
             return Lf("Affects everything on %@ while it is active. Clips on tracks below this one are drawn on top and stay untouched.", covered)
         }
         

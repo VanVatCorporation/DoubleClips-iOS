@@ -45,6 +45,8 @@ struct EditingView: View {
     // Persistence (project.timeline) — see EditingView+Persistence.swift
     @Environment(\.scenePhase) private var scenePhase
     @State private var hasLoadedProject = false
+    @State private var isReadingProject = false
+    @State private var isOnScreen = false
     @State private var loadNote: String?
     /// "Process proxy clips on N clips?" (files, clips) while it is asked.
     @State private var proxyPrompt: (files: Int, clips: Int)?
@@ -841,36 +843,11 @@ struct EditingView: View {
         .ignoresSafeArea()
         .navigationBarHidden(true)
         .statusBarHidden(true)
+        .allowsHitTesting(hasLoadedProject)     // nothing to edit until the project is read
         .onAppear {
-            loadProjectFromDisk()   // must run first: setupPreview() adds a track to an EMPTY timeline
-            setupPreview()
-            setupTimelinePinchAndZoom()
-            setupSpecificEdit()
-            setupToolbars()
-            handleEditZoneInteraction()
-            if !isPreview {
-                AppNotifications.shared.cancelProjectReminder()   // back in the editor: last time's reminder isn't needed
-                ReverseManager.shared.configure(projectPath: project.projectPath, timeline: timeline, commandManager: commandManager,
-                                                onChanged: { rebuildPreview() })
-                ReverseManager.shared.syncAll()      // flagged clips without their reversed copy get it made
-                ConvertManager.shared.configure(projectPath: project.projectPath, timeline: timeline, onChanged: { rebuildPreview() })
-                ConvertManager.shared.syncAll()      // .mkv / .avi ... clips without their playable copy get it made
-                ProxyManager.shared.configure(projectPath: project.projectPath, timeline: timeline,
-                                              isEnabled: { engine.settings.useProxyPreview },
-                                              onChanged: { rebuildPreview(markDirty: false) })
-                AudioPitchManager.shared.configure(projectPath: project.projectPath, timeline: timeline,
-                                                   onChanged: { rebuildPreview(markDirty: false) })   // pitch-shifted copies are made
-                askAboutProxies()                    // "Use proxy clips" on and proxies missing (an imported project): ask first
-            }
-            if hasLoadedProject, !timeline.tracks.isEmpty, !isPreview { rebuildPreview(markDirty: false) }   // the Home preview has no canvas
-            if !isPreview {
-                // Media the project only points at: the access is held while it is open, and lost media is offered to link again
-                // (cancelling keeps the project open; it asks again next time).
-                MediaLinks.activeProject = project.projectPath
-                MediaLinks.of(project.projectPath).holdAll()
-                if !MediaLinks.of(project.projectPath).lostLinks().isEmpty { showLinkMedia = true }
-                startLive()
-            }
+            isOnScreen = true
+            if !isPreview { FreezeWatch.shared.start() }
+            openProject()
         }
         .overlay(alignment: .bottom) {
             if showVoiceover && !isPreview {
@@ -881,9 +858,12 @@ struct EditingView: View {
             }
         }
         .onDisappear {
+            isOnScreen = false
+            FreezeWatch.shared.stop()
             voiceover.shutdown()
             live.leave()
             saveNow()
+            EditorActivity.shared.stop()
             engine.releaseAudio()
             scheduleReminderOnLeaving()
             if !isPreview {
@@ -906,6 +886,7 @@ struct EditingView: View {
     private var editorBody: some View {
         editorBodyA
         .onChange(of: scenePhase) { phase in
+            if phase == .active { if isOnScreen, !isPreview { FreezeWatch.shared.start() } } else { FreezeWatch.shared.stop() }
             if phase != .active { saveNow() }   // Android saves in onPause/onStop too
             // Leaving the app from the editor counts as leaving the editor; coming back cancels the reminder again.
             if phase == .background { scheduleReminderOnLeaving() }
@@ -1330,7 +1311,7 @@ struct EditingView: View {
                 selectedTrackID = track.id
                 engine.seek(to: Double(clip.startTime + clip.duration))
             },
-            onChanged: { rebuildPreview() },
+            onChanged: { rebuildPreview(); saveNow() },     // files moved or went: the project must not name the old ones
             onDeselect: {
                 selectedClipID = nil
                 selectedClipIDs = []
@@ -1486,10 +1467,58 @@ struct EditingView: View {
     
     // MARK: - Persistence (Android: Timeline.loadTimeline / saveTimeline)
     
-    /// Read project.timeline + project.settings. Runs once; never in SwiftUI previews.
-    private func loadProjectFromDisk() {
-        guard !hasLoadedProject/*, !isPreview*/ else { return }
-        let result = TimelineStore.load(project: project)
+    /// Reads the project in the background (a long one took a moment in which the screen didn't answer), then sets the editor up.
+    /// Coming back to an editor that has its project only does the second part.
+    private func openProject() {
+        guard !hasLoadedProject else { editorAppeared(); return }
+        guard !isReadingProject else { return }
+        isReadingProject = true
+        let project = project
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = TimelineStore.load(project: project)
+            DispatchQueue.main.async {
+                take(result)
+                isReadingProject = false
+                if isOnScreen { editorAppeared() }
+            }
+        }
+    }
+    
+    /// The project is there and the editor shows.
+    private func editorAppeared() {
+        setupPreview()
+        setupTimelinePinchAndZoom()
+        setupSpecificEdit()
+        setupToolbars()
+        handleEditZoneInteraction()
+        if !isPreview {
+            EditorActivity.shared.start()
+            AppNotifications.shared.cancelProjectReminder()   // back in the editor: last time's reminder isn't needed
+            ReverseManager.shared.configure(projectPath: project.projectPath, timeline: timeline, commandManager: commandManager,
+                                            onChanged: { rebuildPreview() })
+            ReverseManager.shared.syncAll()      // flagged clips without their reversed copy get it made
+            ConvertManager.shared.configure(projectPath: project.projectPath, timeline: timeline, onChanged: { rebuildPreview() })
+            ConvertManager.shared.syncAll()      // .mkv / .avi ... clips without their playable copy get it made
+            ProxyManager.shared.configure(projectPath: project.projectPath, timeline: timeline,
+                                          isEnabled: { engine.settings.useProxyPreview },
+                                          onChanged: { rebuildPreview(markDirty: false) })
+            AudioPitchManager.shared.configure(projectPath: project.projectPath, timeline: timeline,
+                                               onChanged: { rebuildPreview(markDirty: false) })   // pitch-shifted copies are made
+            askAboutProxies()                    // "Use proxy clips" on and proxies missing (an imported project): ask first
+        }
+        if hasLoadedProject, !timeline.tracks.isEmpty, !isPreview { rebuildPreview(markDirty: false) }   // the Home preview has no canvas
+        if !isPreview {
+            // Media the project only points at: the access is held while it is open, and lost media is offered to link again
+            // (cancelling keeps the project open; it asks again next time).
+            MediaLinks.activeProject = project.projectPath
+            MediaLinks.of(project.projectPath).holdAll()
+            if !MediaLinks.of(project.projectPath).lostLinks().isEmpty { showLinkMedia = true }
+            startLive()
+        }
+    }
+    
+    private func take(_ result: TimelineLoadResult) {
+        guard !hasLoadedProject else { return }
         timeline.tracks = result.timeline.tracks
         timeline.duration = result.timeline.duration
         engine.settings = result.settings
@@ -1500,13 +1529,24 @@ struct EditingView: View {
         hasLoadedProject = true
     }
     
-    /// Debounced: bursts of edits (slider drags, nudges) become a single write.
+    /// The project was edited: it is written once nothing was done for the time chosen in Settings (AutoSave). Playback doesn't
+    /// start the wait over: somebody who watches isn't editing.
     private func scheduleAutosave() {
         guard hasLoadedProject, !isPreview else { return }
+        EditorActivity.shared.note()
+        if AutoSave.isOn { autosave(after: AutoSave.seconds) }     // off: written when the editor is left, and before an export
+    }
+    
+    private func autosave(after seconds: Double) {
         autosaveWork?.cancel()
-        let work = DispatchWorkItem { saveNow() }
+        let work = DispatchWorkItem {
+            // A held finger or a running voiceover take is not cut in half.
+            if voiceover.isRecording || EditorActivity.shared.isTouching { EditorActivity.shared.note() }
+            let left = AutoSave.seconds - Date().timeIntervalSince(EditorActivity.shared.last)
+            if left > 0.01 { autosave(after: left) } else { saveNow() }
+        }
         autosaveWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
     
     private func saveNow() {
@@ -2693,6 +2733,7 @@ struct EditingView: View {
     private func addTrack() {
         let newTrack = Track(timelineIndex: timeline.tracks.count)
         withAnimation { timeline.tracks.append(newTrack) }
+        scheduleAutosave()
     }
     
     // MARK: - Helpers

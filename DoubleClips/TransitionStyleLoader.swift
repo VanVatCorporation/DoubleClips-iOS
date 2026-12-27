@@ -9,6 +9,7 @@ import Foundation
 //     "schema": 1,
 //     "id": "glitchblur",              // [a-z0-9_-]{1,64}: the transition's style key (what the knot stores)
 //     "name": "Glitch Blur",
+//     "names": { "vi": "Nhiễu mờ" },    // optional, the name in other languages (StyleNames)
 //     "description": "...",            // optional, 256 characters at most
 //     "defaultDuration": 1.1,          // optional, seconds, (0, 30]; default 0.5
 //     "cut": 0.76,                     // where A is replaced by B, 0.05 ... 0.95 of the window (default 0.5)
@@ -33,7 +34,12 @@ import Foundation
 
 final class TransitionStyle {
     let id: String
-    let name: String
+    /// The "name" of the file, in English.
+    let baseName: String
+    /// The name in other languages (StyleNames); set by the loader.
+    var names: [String: String] = [:]
+    /// The name in the app's language when the file has it.
+    var name: String { StyleNames.pick(names, baseName) }
     let defaultDuration: Float
     /// Window progress at which the picture switches from A to B.
     let cut: Double
@@ -57,7 +63,7 @@ final class TransitionStyle {
     init(id: String, name: String, defaultDuration: Float, cut: Double, from: ClipAnimation, to: ClipAnimation,
          layers: Bool = false, mask: EffectFilter? = nil, crop: Bool = false, fromOnTop: Bool = false) {
         self.id = id
-        self.name = name
+        self.baseName = name
         self.defaultDuration = defaultDuration
         self.cut = cut
         self.from = from
@@ -152,7 +158,7 @@ enum TransitionStyleLoader {
     // MARK: Parse + validate
     
     private static let topKeys: Set<String> = [
-        "schema", "id", "name", "description", "author", "defaultDuration", "cut", "mode", "referenceFrames", "from", "to", "mask", "top"
+        "schema", "id", "name", "names", "description", "author", "defaultDuration", "cut", "mode", "referenceFrames", "from", "to", "mask", "top"
     ]
     
     static func parse(_ json: String, source: String) throws -> TransitionStyle {
@@ -258,8 +264,10 @@ enum TransitionStyleLoader {
         } else if maskMode {
             throw ClipAnimationFormatError("$.mask: required when \"mode\" is \"mask\"")
         }
-        return TransitionStyle(id: id, name: name!, defaultDuration: Float(duration), cut: cut,
+        let made = TransitionStyle(id: id, name: name!, defaultDuration: Float(duration), cut: cut,
                                from: try side("from", direction: .out), to: try side("to", direction: .in),
                                layers: layers, mask: mask, crop: cropMode, fromOnTop: fromOnTop)
+        made.names = try StyleNames.read(top, "names", "$", 64)
+        return made
     }
 }

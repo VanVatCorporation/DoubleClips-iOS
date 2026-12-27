@@ -13,6 +13,8 @@ struct SettingsView: View {
     /// Exports: from this speed on the nearest keyframe may stand in for the exact frame (FastFootage).
     @AppStorage(FastFootage.speedupKey) private var fastSpeedup: Double = FastFootage.defaultSpeedup
     @AppStorage(TimelineEdge.speedKey) private var edgeScrollSpeed: Double = 100
+    @AppStorage(AutoSave.key) private var autoSave: Bool = true
+    @AppStorage(AutoSave.secondsKey) private var autoSaveSeconds: Double = AutoSave.defaultSeconds
     @AppStorage(AppNotifications.remindersKey) private var projectReminders: Bool = true
 
     // Van Vat Drive: this setting lives on the account (shared with the web and the Drive apps), not on this device.
@@ -56,6 +58,27 @@ struct SettingsView: View {
                         if !on { AppNotifications.shared.cancelProjectReminder() }
                     }
             }
+            
+            // Auto-save, and how long nothing must happen before it
+            Section {
+                Toggle("Auto-save", isOn: $autoSave.animation())
+                if autoSave {
+                    HStack {
+                        Text("Save after")
+                        Spacer()
+                        TextField("3", value: $autoSaveSeconds, format: .number.precision(.fractionLength(0...2)))
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: 90)
+                        Text("s").foregroundColor(.secondary)
+                    }
+                }
+            } footer: {
+                Text(autoSave
+                     ? LocalizedStringKey("Seconds without an edit before it saves (1 to 600). Any touch or edit starts the wait over; playing the timeline doesn't.")
+                     : LocalizedStringKey("The project is saved when you export it or leave the editor."))
+            }
+            .onDisappear { autoSaveSeconds = AutoSave.seconds }     // what was typed, kept in range
             
             // Editing
             Section {

@@ -19,6 +19,7 @@ struct DoubleClipsApp: App {
     init() {
         // Before anything else: a tap on a reminder that launched the app is delivered to this delegate.
         AppNotifications.shared.activate()
+        FreezeWatch.shared.listen()
     }
     
     var colorScheme: ColorScheme? {

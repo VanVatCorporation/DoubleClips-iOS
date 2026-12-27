@@ -406,7 +406,7 @@ final class TemplateUploader: NSObject, ObservableObject, URLSessionDataDelegate
         }
         let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200...299).contains(status) else {
-            state = .failed("Server returned non-OK status: \(status)")
+            state = .failed(Lf("Server returned non-OK status: %@", "\(status)"))
             return
         }
         progress = 1

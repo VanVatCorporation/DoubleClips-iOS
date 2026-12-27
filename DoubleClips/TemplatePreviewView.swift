@@ -255,7 +255,7 @@ struct TemplatePreviewItemView: View {
     // and a failure puts everything back (all in TemplateAPI).
     func toggleLike() {
         guard TemplateAPI.viewer != nil else {
-            loginMessage = "Please login to like this template"
+            loginMessage = L("Please login to like this template")
             showLoginAlert = true
             return
         }
@@ -268,7 +268,7 @@ struct TemplatePreviewItemView: View {
     
     func toggleBookmark() {
         guard TemplateAPI.viewer != nil else {
-            loginMessage = "Please login to bookmark this template"
+            loginMessage = L("Please login to bookmark this template")
             showLoginAlert = true
             return
         }
@@ -281,7 +281,7 @@ struct TemplatePreviewItemView: View {
     
     private func follow() {
         guard TemplateAPI.viewer != nil else {
-            loginMessage = "Log in to follow creators"
+            loginMessage = L("Log in to follow creators")
             showLoginAlert = true
             return
         }

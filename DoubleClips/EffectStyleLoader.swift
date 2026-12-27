@@ -10,6 +10,7 @@ import Foundation
 //     "schema": 1,
 //     "id": "heartbeat",                 // [a-z0-9_-]{1,64}: the effect's style key (what the effect clip stores)
 //     "name": "Heartbeat",
+//     "names": { "vi": "Nhịp tim" },     // optional, the name in other languages (StyleNames)
 //     "description": "...",              // optional, 256 characters at most
 //     "author": "...",                   // optional (default: the built-in author)
 //     "intensity": { "label": "Strength", "min": 0.2, "max": 3 },   // optional; absent = no strength slider
@@ -30,10 +31,17 @@ import Foundation
 
 final class EffectStyleDefinition {
     let id: String
-    let name: String
+    /// The "name" of the file, in English.
+    let baseName: String
+    /// The name in other languages (StyleNames); set by the loader.
+    var names: [String: String] = [:]
+    /// The name in the app's language when the file has it.
+    var name: String { StyleNames.pick(names, baseName) }
     let author: String
     /// What the strength slider means; nil = nothing to scale (the slider is hidden).
-    let intensityLabel: String?
+    var intensityLabel: String? { baseIntensityLabel.map { StyleNames.pick(intensityLabels, $0) } }
+    let baseIntensityLabel: String?
+    var intensityLabels: [String: String] = [:]
     let intensityRange: ClosedRange<Float>
     /// Seconds per loop; 0 = the curves run once across the clip.
     let period: Double
@@ -48,9 +56,9 @@ final class EffectStyleDefinition {
          period: Double, span: Double = 0, animation: ClipAnimation,
          filters: [EffectFilter] = [], filterStrength: EffectFilterStrength = .scale) {
         self.id = id
-        self.name = name
+        self.baseName = name
         self.author = author
-        self.intensityLabel = intensityLabel
+        self.baseIntensityLabel = intensityLabel
         self.intensityRange = intensityRange
         self.period = period
         self.span = span
@@ -147,7 +155,7 @@ enum EffectStyleLoader {
     // MARK: Parse + validate
     
     private static let topKeys: Set<String> = [
-        "schema", "id", "name", "description", "author", "intensity", "period", "span", "referenceFrames", "channels",
+        "schema", "id", "name", "names", "description", "author", "intensity", "period", "span", "referenceFrames", "channels",
         "filters", "filterStrength"
     ]
     
@@ -182,11 +190,13 @@ enum EffectStyleLoader {
         if author == nil || author!.isEmpty { author = Constants.EFFECT_BUILTIN_AUTHOR }
         
         var label: String? = nil
+        var labels: [String: String] = [:]
         var range: ClosedRange<Float> = 0.2...3
         if top["intensity"] != nil {
             let object = try L.asObject(top["intensity"], "$.intensity")
-            try L.allowKeys(object, "$.intensity", ["label", "min", "max"])
+            try L.allowKeys(object, "$.intensity", ["label", "labels", "min", "max"])
             label = try L.optString(object, "label", "$.intensity", 32) ?? "Strength"
+            labels = try StyleNames.read(object, "labels", "$.intensity", 32)
             var lo = 0.2, hi = 3.0
             if object["min"] != nil { lo = try L.reqNumber(object, "min", "$.intensity") }
             if object["max"] != nil { hi = try L.reqNumber(object, "max", "$.intensity") }
@@ -246,8 +256,11 @@ enum EffectStyleLoader {
         }
         let animation = ClipAnimation(id: id, name: name!, direction: .in, defaultDuration: 1,
                                       curves: curves, reversed: false, referenceFrames: referenceFrames)
-        return EffectStyleDefinition(id: id, name: name!, author: author!, intensityLabel: label, intensityRange: range,
+        let made = EffectStyleDefinition(id: id, name: name!, author: author!, intensityLabel: label, intensityRange: range,
                                      period: period, span: span, animation: animation,
                                      filters: filters, filterStrength: filterStrength)
+        made.names = try StyleNames.read(top, "names", "$", 64)
+        made.intensityLabels = labels
+        return made
     }
 }

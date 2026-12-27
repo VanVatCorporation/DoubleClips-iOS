@@ -86,7 +86,7 @@ enum FFmpegBackend {
         while done.wait(timeout: .now() + 0.25) == .timedOut {
             if isCancelled() { cancel(session) }
         }
-        if isCancelled() { return .failure(FFError(message: "Cancelled")) }
+        if isCancelled() { return .failure(FFError(message: L("Cancelled"))) }
         if ReturnCode.isSuccess(code) { return .success(()) }
         lock.lock(); defer { lock.unlock() }
         let lines = tail.split(separator: "\n").suffix(3).joined(separator: " ")
@@ -111,7 +111,7 @@ enum FFmpegBackend {
     static func probe(_ url: URL) -> FFInfo? { nil }
     static func run(_ command: String, duration: Double, progress: @escaping (Double) -> Void,
                     isCancelled: @escaping () -> Bool) -> Result<Void, FFError> {
-        .failure(FFError(message: "FFmpeg isn't installed in this build."))
+        .failure(FFError(message: L("FFmpeg isn't installed in this build.")))
     }
 
     #endif

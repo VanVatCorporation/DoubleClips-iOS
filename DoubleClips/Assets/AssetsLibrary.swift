@@ -234,7 +234,7 @@ enum AssetPreviewMaker {
             title.draw(in: CGRect(x: 36, y: 168 - font.lineHeight / 2, width: size.width - 72, height: font.lineHeight), withAttributes: [
                 .font: font, .paragraphStyle: centred, .foregroundColor: preset.wordsColor.isEmpty ? UIColor.white : UIColor(Color(hex: preset.wordsColor))])
             let n = preset.clips.count
-            ("Clip preset  ·  " + (n == 1 ? "1 clip" : "\(n) clips") + String(format: "  ·  %.1fs", preset.seconds) as NSString)
+            (L("Clip preset") + "  ·  " + (n == 1 ? L("1 clip") : Lf("%d clips", n)) + String(format: "  ·  %.1fs", preset.seconds) as NSString)
                 .draw(at: CGPoint(x: 36, y: 292), withAttributes: [.font: UIFont.systemFont(ofSize: 24), .foregroundColor: dark ? UIColor(white: 0, alpha: 0.65) : UIColor(white: 1, alpha: 0.8)])
         }.cgImage
     }

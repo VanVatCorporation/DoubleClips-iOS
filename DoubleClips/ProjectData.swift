@@ -116,7 +116,7 @@ struct ProjectData: Identifiable, Codable, Hashable {
             do {
                 try FileManager.default.moveItem(atPath: projectPath, toPath: newPath)
             } catch {
-                throw ProjectError.io("Couldn't rename the project: \(error.localizedDescription)")
+                throw ProjectError.io(Lf("Couldn't rename the project: %@", "\(error.localizedDescription)"))
             }
             projectPath = newPath
         }
@@ -132,7 +132,7 @@ struct ProjectData: Identifiable, Codable, Hashable {
         do {
             try FileManager.default.removeItem(atPath: projectPath)
         } catch {
-            throw ProjectError.io("Couldn't delete the project: \(error.localizedDescription)")
+            throw ProjectError.io(Lf("Couldn't delete the project: %@", "\(error.localizedDescription)"))
         }
     }
     

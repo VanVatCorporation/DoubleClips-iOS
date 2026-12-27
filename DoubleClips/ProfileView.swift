@@ -23,7 +23,7 @@ struct ProfileView: View {
     }
     
     var userDisplayName: String {
-        authRepo.currentUser?.username ?? "User"
+        authRepo.currentUser?.username ?? L("User")
     }
     var userAvatarUrl: URL {
         URL(string: "https://account.vanvatcorp.com/api/avatar/" + (authRepo.currentUser?.id ?? ""))!

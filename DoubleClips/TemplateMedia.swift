@@ -18,7 +18,7 @@ enum TemplateMedia {
         for clip in clips where clip.isReverse && (clip.type == .video || clip.type == .audio) && names.insert(clip.clipName).inserted {
             let copyName = EditingView.ReverseManager.cacheName(for: clip.clipName)
             let source = ProjectLibrary.playableURL(projectPath, clip.clipName)
-            let made = await make(folder.appendingPathComponent(copyName), "Reversing \(clip.clipName)…", log) { work in
+            let made = await make(folder.appendingPathComponent(copyName), Lf("Reversing %@…", "\(clip.clipName)"), log) { work in
                 let length = AVURLAsset(url: source).duration.seconds
                 guard length.isFinite, length > 0.1 else { throw ReverseProcessor.Failure(L("This clip is too short to reverse.")) }
                 try ReverseProcessor.run(source: source, start: 0, length: length, withAudio: true, output: work,
@@ -34,20 +34,20 @@ enum TemplateMedia {
             if let mode = clip.voiceCleanupMode {
                 let input = source
                 let copy = VoiceCleanupMedia.url(projectPath: projectPath, clipName: clip.clipName, mode: mode)
-                if await make(copy, "Cleaning up the voice in \(clip.clipName)…", log, { work in
+                if await make(copy, Lf("Cleaning up the voice in %@…", "\(clip.clipName)"), log, { work in
                     try VoiceCleanupMedia.make(source: input, output: work, mode: mode, progress: { _ in })
                 }) { source = copy }
             } else if let tag = clip.audioDenoiseTag {
                 let input = source, strength = clip.audioDenoiseStrength
                 let copy = AudioDenoiseMedia.url(projectPath: projectPath, clipName: clip.clipName, tag: tag)
-                if await make(copy, "Reducing the noise in \(clip.clipName)…", log, { work in
+                if await make(copy, Lf("Reducing the noise in %@…", "\(clip.clipName)"), log, { work in
                     try AudioDenoiseRenderer.run(source: input, output: work, reductionDb: strength, progress: { _ in }, isCancelled: { false })
                 }) { source = copy }
             }
             if let tag = clip.audioPitchTag {
                 let input = source, cents = clip.audioPitchCents, curve = clip.audioPitchCurve
                 _ = await make(AudioPitchMedia.url(projectPath: projectPath, clipName: clip.clipName, tag: tag),
-                               "Changing the pitch of \(clip.clipName)…", log) { work in
+                               Lf("Changing the pitch of %@…", "\(clip.clipName)"), log) { work in
                     try AudioPitchRenderer.run(source: input, output: work, cents: cents, curve: curve, progress: { _ in }, isCancelled: { false })
                 }
             }
@@ -88,7 +88,7 @@ enum TemplateMedia {
                 return error.localizedDescription
             }
         }
-        if let failure { log("That didn't work, the clip plays without it: \(failure)") }
+        if let failure { log(Lf("That didn't work, the clip plays without it: %@", "\(failure)")) }
         return failure == nil
     }
 

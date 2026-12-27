@@ -98,7 +98,7 @@ enum AuthorStatsAPI {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw TemplateAPIError.badResponse }
         guard (200...299).contains(http.statusCode) else {
-            var message = "Error \(http.statusCode)"
+            var message = Lf("Error %@", "\(http.statusCode)")
             if let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
                let text = object["returnResult"] as? String { message = text }
             throw TemplateAPIError.server(message)

@@ -2,9 +2,11 @@
  "schema": 1,
  "id": "simple-shake",
  "name": "Simple Shake",
+ "names": {"vi": "Rung nhẹ"},
  "description": "Hard jolts 30 times a second (2 s pattern, looping), zoomed 12% to hide the edges. Movement only: no colour change at all. Strength scales it all.",
  "intensity": {
   "label": "Strength",
+  "labels": {"vi": "Cường độ"},
   "min": 0.2,
   "max": 2
  },

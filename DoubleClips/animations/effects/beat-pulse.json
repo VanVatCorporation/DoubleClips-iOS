@@ -2,9 +2,11 @@
  "schema": 1,
  "id": "beat-pulse",
  "name": "Beat Pulse",
+ "names": {"vi": "Xung nhịp"},
  "description": "A kick on every beat, two a second: the picture jumps 8% bigger and settles back. Strength scales the kick.",
  "intensity": {
   "label": "Strength",
+  "labels": {"vi": "Cường độ"},
   "min": 0.2,
   "max": 3
  },

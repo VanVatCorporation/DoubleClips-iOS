@@ -144,15 +144,15 @@ enum ReverseProcessor {
     static func run(source: URL, start: Double, length: Double, withAudio: Bool, output: URL,
                     progress: @escaping (Double) -> Void, isCancelled: @escaping () -> Bool) throws {
         let asset = AVURLAsset(url: source)
-        guard let video = asset.tracks(withMediaType: .video).first else { throw Failure("This file has no video.") }
+        guard let video = asset.tracks(withMediaType: .video).first else { throw Failure(L("This file has no video.")) }
         let range = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 60000),
                                 duration: CMTime(seconds: length, preferredTimescale: 60000))
 
         // 1. When every frame of the used part is shown (compressed samples only: quick).
         let times = try frameTimes(asset: asset, track: video, range: range, start: start, length: length)
-        guard let last = times.last, let first = times.first else { throw Failure("No frames to reverse.") }
+        guard let last = times.last, let first = times.first else { throw Failure(L("No frames to reverse.")) }
         progress(0.03)
-        if isCancelled() { throw Failure("Cancelled") }
+        if isCancelled() { throw Failure(L("Cancelled")) }
 
         // 2. The audio, decoded to a temporary file (read back to front below).
         var audio: AudioBlocks?
@@ -161,7 +161,7 @@ enum ReverseProcessor {
             audio = try? AudioBlocks.decode(asset: asset, track: track, range: range, isCancelled: isCancelled)
         }
         progress(audio == nil ? 0.03 : 0.12)
-        if isCancelled() { throw Failure("Cancelled") }
+        if isCancelled() { throw Failure(L("Cancelled")) }
 
         // 3. The writer.
         try? FileManager.default.removeItem(at: output)
@@ -183,7 +183,7 @@ enum ReverseProcessor {
         videoInput.expectsMediaDataInRealTime = false
         videoInput.transform = video.preferredTransform          // portrait stays portrait
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoInput, sourcePixelBufferAttributes: nil)
-        guard writer.canAdd(videoInput) else { throw Failure("The video can't be written.") }
+        guard writer.canAdd(videoInput) else { throw Failure(L("The video can't be written.")) }
         writer.add(videoInput)
 
         var audioInput: AVAssetWriterInput?
@@ -198,7 +198,7 @@ enum ReverseProcessor {
             if writer.canAdd(input) { writer.add(input); audioInput = input }
         }
 
-        guard writer.startWriting() else { throw writer.error ?? Failure("The video can't be written.") }
+        guard writer.startWriting() else { throw writer.error ?? Failure(L("The video can't be written.")) }
         writer.startSession(atSourceTime: .zero)
 
         // 4. Frames back to front, in windows that fit in memory; audio blocks back to front. Both inputs are fed at once (the
@@ -235,7 +235,7 @@ enum ReverseProcessor {
 
         pump(videoInput, queue: "reverse.video") {
             guard let (buffer, time) = try frames.next() else { return false }
-            if !adaptor.append(buffer, withPresentationTime: time) { throw writer.error ?? Failure("The video can't be written.") }
+            if !adaptor.append(buffer, withPresentationTime: time) { throw writer.error ?? Failure(L("The video can't be written.")) }
             let done = written.get() + 1
             written.set(done)
             progress(base + (1 - base) * min(1, Double(done) / Double(total)))
@@ -244,13 +244,13 @@ enum ReverseProcessor {
         if let audio, let audioInput {
             pump(audioInput, queue: "reverse.audio") {
                 guard let buffer = try audio.next() else { return false }
-                if !audioInput.append(buffer) { throw writer.error ?? Failure("The audio can't be written.") }
+                if !audioInput.append(buffer) { throw writer.error ?? Failure(L("The audio can't be written.")) }
                 return true
             }
         }
         group.wait()
 
-        if isCancelled() { writer.cancelWriting(); throw Failure("Cancelled") }
+        if isCancelled() { writer.cancelWriting(); throw Failure(L("Cancelled")) }
         if let error = failure.get() { writer.cancelWriting(); throw error }
 
         // the last frame lasts as long as a typical one
@@ -259,7 +259,7 @@ enum ReverseProcessor {
         let done = DispatchSemaphore(value: 0)
         writer.finishWriting { done.signal() }
         done.wait()
-        guard writer.status == .completed else { throw writer.error ?? Failure("The reversed copy can't be saved.") }
+        guard writer.status == .completed else { throw writer.error ?? Failure(L("The reversed copy can't be saved.")) }
         progress(1)
     }
 
@@ -275,16 +275,16 @@ enum ReverseProcessor {
         reader.timeRange = range
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)     // compressed: no decoding
         output.alwaysCopiesSampleData = false
-        guard reader.canAdd(output) else { throw Failure("This video can't be read.") }
+        guard reader.canAdd(output) else { throw Failure(L("This video can't be read.")) }
         reader.add(output)
-        guard reader.startReading() else { throw reader.error ?? Failure("This video can't be read.") }
+        guard reader.startReading() else { throw reader.error ?? Failure(L("This video can't be read.")) }
         var times: [Double] = []
         while let sample = output.copyNextSampleBuffer() {
             guard CMSampleBufferGetNumSamples(sample) > 0 else { continue }
             let t = CMSampleBufferGetPresentationTimeStamp(sample).seconds
             if t.isFinite, t >= start - 0.0005, t < start + length - 0.0005 { times.append(t) }
         }
-        if reader.status == .failed { throw reader.error ?? Failure("This video can't be read.") }
+        if reader.status == .failed { throw reader.error ?? Failure(L("This video can't be read.")) }
         return Array(Set(times)).sorted()
     }
 
@@ -330,16 +330,16 @@ enum ReverseProcessor {
                 kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
             ])
             output.alwaysCopiesSampleData = false
-            guard reader.canAdd(output) else { throw Failure("This video can't be read.") }
+            guard reader.canAdd(output) else { throw Failure(L("This video can't be read.")) }
             reader.add(output)
-            guard reader.startReading() else { throw reader.error ?? Failure("This video can't be read.") }
+            guard reader.startReading() else { throw reader.error ?? Failure(L("This video can't be read.")) }
             var decoded: [(CVPixelBuffer, Double)] = []
             while let sample = output.copyNextSampleBuffer() {
                 guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
                 let t = CMSampleBufferGetPresentationTimeStamp(sample).seconds
                 if t >= from, t <= to { decoded.append((buffer, t)) }
             }
-            if reader.status == .failed { throw reader.error ?? Failure("This video can't be read.") }
+            if reader.status == .failed { throw reader.error ?? Failure(L("This video can't be read.")) }
             pending = decoded.sorted { $0.1 > $1.1 }              // newest first = the reversed order
         }
     }
@@ -378,16 +378,16 @@ enum ReverseProcessor {
                 AVSampleRateKey: rate, AVNumberOfChannelsKey: channels
             ])
             output.alwaysCopiesSampleData = false
-            guard reader.canAdd(output) else { throw Failure("The audio can't be read.") }
+            guard reader.canAdd(output) else { throw Failure(L("The audio can't be read.")) }
             reader.add(output)
-            guard reader.startReading() else { throw reader.error ?? Failure("The audio can't be read.") }
+            guard reader.startReading() else { throw reader.error ?? Failure(L("The audio can't be read.")) }
 
             let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("reverse-\(UUID().uuidString).pcm")
             FileManager.default.createFile(atPath: url.path, contents: nil)
             let writeHandle = try FileHandle(forWritingTo: url)
             var bytes = 0
             while let sample = output.copyNextSampleBuffer() {
-                if isCancelled() { try? writeHandle.close(); try? FileManager.default.removeItem(at: url); throw Failure("Cancelled") }
+                if isCancelled() { try? writeHandle.close(); try? FileManager.default.removeItem(at: url); throw Failure(L("Cancelled")) }
                 guard let block = CMSampleBufferGetDataBuffer(sample) else { continue }
                 let length = CMBlockBufferGetDataLength(block)
                 var data = Data(count: length)
@@ -399,7 +399,7 @@ enum ReverseProcessor {
             try? writeHandle.close()
             if reader.status == .failed || bytes < 2 * channels {
                 try? FileManager.default.removeItem(at: url)
-                throw reader.error ?? Failure("No audio.")
+                throw reader.error ?? Failure(L("No audio."))
             }
 
             var asbd = AudioStreamBasicDescription(mSampleRate: rate, mFormatID: kAudioFormatLinearPCM,
@@ -412,7 +412,7 @@ enum ReverseProcessor {
                                                  magicCookieSize: 0, magicCookie: nil, extensions: nil,
                                                  formatDescriptionOut: &format) == noErr, let format else {
                 try? FileManager.default.removeItem(at: url)
-                throw Failure("The audio can't be written.")
+                throw Failure(L("The audio can't be written."))
             }
             let readHandle = try FileHandle(forReadingFrom: url)
             return AudioBlocks(url: url, handle: readHandle, sampleRate: rate, channels: channels,
@@ -431,7 +431,7 @@ enum ReverseProcessor {
             let startFrame = remaining - take
             try handle.seek(toOffset: UInt64(startFrame * frameBytes))
             guard let data = try handle.read(upToCount: take * frameBytes), data.count == take * frameBytes else {
-                throw Failure("The audio can't be read.")
+                throw Failure(L("The audio can't be read."))
             }
             remaining = startFrame
             var turned = [UInt8](repeating: 0, count: data.count)
@@ -446,12 +446,12 @@ enum ReverseProcessor {
                                                      blockAllocator: nil, customBlockSource: nil, offsetToData: 0,
                                                      dataLength: turned.count, flags: 0, blockBufferOut: &block) == noErr, let block,
                   CMBlockBufferReplaceDataBytes(with: turned, blockBuffer: block, offsetIntoDestination: 0,
-                                                dataLength: turned.count) == noErr else { throw Failure("The audio can't be written.") }
+                                                dataLength: turned.count) == noErr else { throw Failure(L("The audio can't be written.")) }
             var sample: CMSampleBuffer?
             guard CMAudioSampleBufferCreateReadyWithPacketDescriptions(
                 allocator: kCFAllocatorDefault, dataBuffer: block, formatDescription: format, sampleCount: take,
                 presentationTimeStamp: CMTime(value: CMTimeValue(outFrames), timescale: CMTimeScale(sampleRate)),
-                packetDescriptions: nil, sampleBufferOut: &sample) == noErr, let sample else { throw Failure("The audio can't be written.") }
+                packetDescriptions: nil, sampleBufferOut: &sample) == noErr, let sample else { throw Failure(L("The audio can't be written.")) }
             outFrames += take
             return sample
         }
@@ -585,7 +585,7 @@ extension EditingView {
                     try ReverseProcessor.run(source: sourceURL, start: 0, length: length, withAudio: true, output: partialURL,
                                              progress: { p in DispatchQueue.main.async { tracker.update(job, progress: p) } },
                                              isCancelled: { job.isCancelled })
-                    if job.isCancelled { throw ReverseProcessor.Failure("Cancelled") }
+                    if job.isCancelled { throw ReverseProcessor.Failure(L("Cancelled")) }
                     // The copy must hold a video as long as the source: a copy that can't be used is reported, never kept (a clip
                     // pointing at it would draw nothing).
                     let made = AVURLAsset(url: partialURL)

@@ -42,11 +42,11 @@ public final class DriveClient: @unchecked Sendable {
     func makeRequest(_ method: String, _ path: String, query: [String: String?] = [:], body: (any Encodable)? = nil, auth: Bool = true,
                      prefix: String = "api/v2/drive") throws -> URLRequest {
         guard var comps = URLComponents(url: endpoints.drive.appendingPathComponent(prefix + path), resolvingAgainstBaseURL: false) else {
-            throw DriveError(status: 0, message: "Bad URL")
+            throw DriveError(status: 0, message: L("Bad URL"))
         }
         let items = query.compactMap { k, v in v.map { URLQueryItem(name: k, value: $0) } }
         if !items.isEmpty { comps.queryItems = items }
-        guard let url = comps.url else { throw DriveError(status: 0, message: "Bad URL") }
+        guard let url = comps.url else { throw DriveError(status: 0, message: L("Bad URL")) }
 
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -59,7 +59,7 @@ public final class DriveClient: @unchecked Sendable {
     }
 
     func check(_ response: URLResponse, _ data: Data?) throws {
-        guard let http = response as? HTTPURLResponse else { throw DriveError(status: 0, message: "No response") }
+        guard let http = response as? HTTPURLResponse else { throw DriveError(status: 0, message: L("No response")) }
         if let fresh = http.value(forHTTPHeaderField: "X-Refreshed-Token"), !fresh.isEmpty { onTokenRefreshed?(fresh) }
         guard (200..<300).contains(http.statusCode) else {
             var message = HTTPURLResponse.localizedString(forStatusCode: http.statusCode)

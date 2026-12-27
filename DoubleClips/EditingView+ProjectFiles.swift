@@ -590,7 +590,7 @@ extension EditingView {
                         if let target = dropTarget(drag.location) {
                             addToTimeline(item, row: target.row, at: target.time)
                         } else {
-                            showToast("Drop it on a track.")
+                            showToast(L("Drop it on a track."))
                         }
                     }
             )
@@ -608,7 +608,7 @@ extension EditingView {
                 Button { shareItem = item } label: { Label("Share / Save to Files…", systemImage: "square.and.arrow.up") }
                     .disabled(item.isLost)
                 Button { showInfo(item) } label: { Label("Details", systemImage: "info.circle") }
-                Button { UIPasteboard.general.string = item.url.path; showToast("Path copied") } label: {
+                Button { UIPasteboard.general.string = item.url.path; showToast(L("Path copied")) } label: {
                     Label("Copy path", systemImage: "doc.on.doc")
                 }
                 Button(role: .destructive) { pendingDelete = .one(item) } label: {
@@ -621,7 +621,7 @@ extension EditingView {
             do {
                 let newName = try ProjectLibrary.duplicate(name: item.name, projectPath: projectPath)
                 model.reload()
-                showToast("Copied as \(newName)")
+                showToast(Lf("Copied as %@", "\(newName)"))
             } catch {
                 message = error.localizedDescription
             }
@@ -964,7 +964,7 @@ extension EditingView {
         }
         
         private func replaceFile(_ old: ProjectFileItem, with url: URL) {
-            busyText = "Replacing…"
+            busyText = L("Replacing…")
             let path = projectPath
             Task { @MainActor in
                 defer { busyText = nil }

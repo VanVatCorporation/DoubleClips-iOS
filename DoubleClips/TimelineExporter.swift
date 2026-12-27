@@ -333,7 +333,7 @@ final class TimelineExporter: ObservableObject {
                 throw writer.error ?? ExportError(L("The output file could not be created."))
             }
             writer.startSession(atSourceTime: .zero)
-            log("Encoder ready, rendering…")
+            log(L("Encoder ready, rendering…"))
             
             // ── Pump both streams until they run dry.
             let group = DispatchGroup()
@@ -396,7 +396,7 @@ final class TimelineExporter: ObservableObject {
                     return
                 }
                 
-                self.log("Finalizing file…")
+                self.log(L("Finalizing file…"))
                 writer.finishWriting {
                     if writer.status == .completed {
                         if format.needsFFmpeg {
@@ -421,7 +421,7 @@ final class TimelineExporter: ObservableObject {
     /// The last task: FFmpeg makes the chosen format from the rendered file.
     private func convert(_ source: URL, to output: URL, format: ExportFormat, gifSize: ExportFormat.GifSize, plan: ExportPlan,
                          control: ExportControl) {
-        let name = format.isGif ? "Making the GIF" : "Finalizing Export (\(format.ext.uppercased()))"
+        let name = format.isGif ? L("Making the GIF") : Lf("Finalizing Export (%@)", "\(format.ext.uppercased())")
         DispatchQueue.main.async { [weak self] in
             guard let self, self.state == .exporting else { return }
             self.taskName = name

@@ -119,7 +119,7 @@ enum ProxyProcessor {
             progress(Double(session.progress))
             if isCancelled() { session.cancelExport() }
         }
-        if isCancelled() { try? FileManager.default.removeItem(at: output); throw Failure("Cancelled") }
+        if isCancelled() { try? FileManager.default.removeItem(at: output); throw Failure(L("Cancelled")) }
         guard session.status == .completed else { throw session.error ?? Failure(L("The proxy can't be made.")) }
 
         // The proxy must be a video as long as the source: one that can't be used is reported, never kept (the clip plays its original).

@@ -2,9 +2,11 @@
  "schema": 1,
  "id": "flash",
  "name": "Flash",
+ "names": {"vi": "Chớp sáng"},
  "description": "A white-out on the first frame that decays over the clip (cubic fall-off). Strength scales how hot the flash is.",
  "intensity": {
   "label": "Strength",
+  "labels": {"vi": "Cường độ"},
   "min": 0.2,
   "max": 3
  },

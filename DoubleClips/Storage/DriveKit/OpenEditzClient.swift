@@ -101,7 +101,7 @@ public actor OpenEditzClient {
 
     private func requireInside(_ node: DriveNode) throws {
         guard inside.contains(node.id) else {
-            throw DriveError(status: 403, code: "outside_openeditz", message: "That item is not inside the OpenEditz folder.")
+            throw DriveError(status: 403, code: "outside_openeditz", message: L("That item is not inside the OpenEditz folder."))
         }
     }
 }

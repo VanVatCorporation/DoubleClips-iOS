@@ -411,7 +411,7 @@ enum ProjectLibrary {
     /// makes a local copy of the original.
     static func duplicate(name: String, projectPath: String) throws -> String {
         let source = mediaURL(projectPath, name)
-        guard FileManager.default.fileExists(atPath: source.path) else { throw ProjectLibraryError.io("The file is missing, so it can't be copied.") }
+        guard FileManager.default.fileExists(atPath: source.path) else { throw ProjectLibraryError.io(L("The file is missing, so it can't be copied.")) }
         let folder = parentFolder(of: name)
         let directory = try self.directory(projectPath, folder: folder, create: true)
         let leaf = (name as NSString).lastPathComponent
@@ -459,7 +459,7 @@ enum ProjectLibrary {
     
     private static func copy(_ source: URL, to destination: URL) throws {
         do { try FileManager.default.copyItem(at: source, to: destination) }
-        catch { throw ProjectLibraryError.io("Couldn't copy \(source.lastPathComponent): \(error.localizedDescription)") }
+        catch { throw ProjectLibraryError.io(Lf("Couldn't copy %@: %@", "\(source.lastPathComponent)", "\(error.localizedDescription)")) }
     }
     
     // MARK: Rename / delete / replace
@@ -526,7 +526,7 @@ enum ProjectLibrary {
                 try fm.moveItem(at: source, to: target)
             }
         } catch {
-            throw ProjectLibraryError.io("Couldn't rename the file: \(error.localizedDescription)")
+            throw ProjectLibraryError.io(Lf("Couldn't rename the file: %@", "\(error.localizedDescription)"))
         }
         
         for preview in previews {
@@ -590,7 +590,7 @@ enum ProjectLibrary {
                 try fm.moveItem(at: temporary, to: oldURL)
             } catch {
                 try? fm.removeItem(at: temporary)
-                throw ProjectLibraryError.io("Couldn't replace the file: \(error.localizedDescription)")
+                throw ProjectLibraryError.io(Lf("Couldn't replace the file: %@", "\(error.localizedDescription)"))
             }
             for preview in previewFiles(for: oldName, projectPath: projectPath) { try? fm.removeItem(at: preview) }
             return oldName
@@ -623,7 +623,7 @@ enum ProjectLibrary {
             context.fill(CGRect(origin: .zero, size: size))
         }
         do { try data.write(to: directory.appendingPathComponent(name), options: .atomic) }
-        catch { throw ProjectLibraryError.io("Couldn't save the image: \(error.localizedDescription)") }
+        catch { throw ProjectLibraryError.io(Lf("Couldn't save the image: %@", "\(error.localizedDescription)")) }
         return join(folder, name)
     }
 }

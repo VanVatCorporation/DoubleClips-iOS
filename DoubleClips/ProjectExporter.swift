@@ -96,7 +96,7 @@ enum ProjectExporter {
             progress(Progress(fraction: totalBytes > 0 ? min(1, Double(done) / Double(totalBytes)) : 1,
                               currentName: name))
         }
-        report("Preparing...", force: true)
+        report(L("Preparing..."), force: true)
         
         do {
             for file in planned {
@@ -107,7 +107,7 @@ enum ProjectExporter {
                                    progress: { read in done += Int64(read); report(name) },
                                    isCancelled: { cancellation.isCancelled })
             }
-            report("Finishing...", force: true)
+            report(L("Finishing..."), force: true)
             try writer.finish()
         } catch {
             writer.abort()
@@ -118,7 +118,7 @@ enum ProjectExporter {
         do {
             let check = try ZipArchiveReader(url: output)
             guard check.entries.count == planned.count else {
-                throw ZipError.corrupt("the ZIP lists \(check.entries.count) files instead of \(planned.count).")
+                throw ZipError.corrupt(Lf("the ZIP lists %@ files instead of %@.", "\(check.entries.count)", "\(planned.count)"))
             }
         } catch {
             try? fm.removeItem(at: output)
@@ -138,7 +138,7 @@ enum ProjectExporter {
         do {
             items = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: keys, options: [])
         } catch {
-            throw ZipError.io("Couldn't read the project folder: \(error.localizedDescription)")
+            throw ZipError.io(Lf("Couldn't read the project folder: %@", "\(error.localizedDescription)"))
         }
         let excluded: [[String]] = [Constants.DEFAULT_CLIP_TEMP_DIRECTORY, Constants.DEFAULT_PREVIEW_CLIP_DIRECTORY]
             .map { $0.split(separator: "/").map(String.init) }
@@ -193,7 +193,7 @@ final class ProjectShareController: ObservableObject {
         guard progress == nil else { return }
         let cancellation = ProjectImporter.Cancellation()
         self.cancellation = cancellation
-        progress = ProjectExporter.Progress(fraction: 0, currentName: "Preparing...")
+        progress = ProjectExporter.Progress(fraction: 0, currentName: L("Preparing..."))
         // Zipping a big project takes a while: don't let the screen lock under it.
         UIApplication.shared.isIdleTimerDisabled = true
         

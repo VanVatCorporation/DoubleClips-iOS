@@ -43,7 +43,7 @@ enum TemplateRenderer {
         let fm = FileManager.default
         
         // 1. A fresh timeline (never the one the screen shows: this one gets edited).
-        log("Loading the template's timeline…")
+        log(L("Loading the template's timeline…"))
         let info = try await TemplateTimelineLoader.load(for: template)
         guard let timeline = info.timeline else { throw RenderError(L("This template has no timeline.")) }
         guard info.slots.count == slots.count else {
@@ -143,7 +143,7 @@ enum TemplateRenderer {
                     clip.isClipHasAudio = false
                     clip.audioVolume = 0
                 }
-                log(String(format: "Clip %d placed: %@, %.1fs of %.1fs", i + 1, isVideo ? "video" : "image",
+                log(Lf("Clip %d placed: %@, %.1fs of %.1fs", i + 1, L(isVideo ? "video" : "image"),
                            clip.duration, target))
                 if isVideo, let fix = slot.shortFix, clip.duration < target - 0.05 {
                     await applyShortFix(timeline, clip, fix, slotDuration: target, video: destination,
@@ -178,9 +178,9 @@ enum TemplateRenderer {
                 let json = try JSONEncoder().encode(timeline)
                 try json.write(to: directory.appendingPathComponent(Constants.DEFAULT_TIMELINE_FILENAME), options: .atomic)
                 try? EditingView.TimelineStore.save(project: project, timeline: timeline, settings: settings)
-                log("Project \"\(title)\" created.")
+                log(Lf("Project \"%@\" created.", "\(title)"))
             } else {
-                log("Ready to render.")
+                log(L("Ready to render."))
             }
             return PreparedTemplateRender(project: project, timeline: timeline, directory: directory)
         } catch {
@@ -216,7 +216,7 @@ enum TemplateRenderer {
             let speed = source / slotDuration
             clip.refitDuration()
             clip.duration = min(slotDuration, max(minLength, clip.duration))
-            log(String(format: "Clip %d stretched to %.1fs (speed %.2fx).", number, clip.duration, speed))
+            log(Lf("Clip %d stretched to %.1fs (speed %.2fx).", number, clip.duration, speed))
             
         case .loop:
             guard length > minLength else { return }
@@ -245,14 +245,14 @@ enum TemplateRenderer {
                 filled += copy.duration
                 copies += 1
             }
-            log("Clip \(number) repeated \(copies) more time(s) to fill " + String(format: "%.1fs.", slotDuration))
+            log(Lf("Clip %d repeated %d more time(s) to fill %.1fs.", number, copies, slotDuration))
             
         case .freeze:
             // a reversed clip ends on its footage's start
             let lastSecond = clip.isReverse ? Double(clip.startClipTrim) : max(0, Double(clip.originalDuration - clip.endClipTrim - 0.05))
             let still = clipsDirectory.appendingPathComponent("template-freeze-\(number).png")
             guard await grabFrame(of: video, at: lastSecond, to: still) else {
-                log("Clip \(number): the last picture couldn't be read, the clip ends early.")
+                log(Lf("Clip %@: the last picture couldn't be read, the clip ends early.", "\(number)"))
                 return
             }
             let hold = clip.copy()
@@ -271,7 +271,7 @@ enum TemplateRenderer {
             hold.audioVolume = 0
             track.clips.insert(hold, at: at + 1)
             handOverEnd(clip, to: hold)
-            log(String(format: "Clip %d holds its last picture for %.1fs.", number, rest))
+            log(Lf("Clip %d holds its last picture for %.1fs.", number, rest))
         }
     }
     
@@ -359,7 +359,7 @@ enum TemplateRenderer {
         for (i, name) in names.enumerated() {
             let cached = cache.appendingPathComponent(name)
             if !fm.fileExists(atPath: cached.path) {
-                log("Downloading \(name) (\(i + 1)/\(names.count))…")
+                log(Lf("Downloading %@ (%@/%@)…", "\(name)", "\(i + 1)", "\(names.count)"))
                 guard !base.isEmpty,
                       let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
                       let url = URL(string: base + encoded) else { failed.append(name); continue }

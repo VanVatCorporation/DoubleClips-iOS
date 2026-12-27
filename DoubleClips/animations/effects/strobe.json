@@ -2,9 +2,11 @@
  "schema": 1,
  "id": "strobe",
  "name": "Strobe",
+ "names": {"vi": "Nhấp nháy"},
  "description": "Five flashes a second: a bright, contrasty half then a slightly dark half. Strength scales both.",
  "intensity": {
   "label": "Strength",
+  "labels": {"vi": "Cường độ"},
   "min": 0.2,
   "max": 2
  },

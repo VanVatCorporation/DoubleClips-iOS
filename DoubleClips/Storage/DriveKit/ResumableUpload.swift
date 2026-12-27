@@ -21,7 +21,7 @@ public enum ResumableUpload {
                 let length = Int(min(Int64(session.chunkSize), size - offset))
                 try handle.seek(toOffset: UInt64(offset))
                 guard let chunk = try handle.read(upToCount: length), !chunk.isEmpty else {
-                    throw DriveError(status: 0, code: "read", message: "Could not read the file.")
+                    throw DriveError(status: 0, code: "read", message: L("Could not read the file."))
                 }
                 do {
                     let base = offset

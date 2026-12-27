@@ -95,7 +95,7 @@ enum ProjectImporter {
             progress(ProjectImportProgress(fraction: totalBytes > 0 ? min(1, Double(done) / Double(totalBytes)) : 1,
                                            currentName: name))
         }
-        report("Preparing...", force: true)
+        report(L("Preparing..."), force: true)
         
         let stagingComponents = staging.pathComponents
         for (entry, components) in planned {
@@ -121,7 +121,7 @@ enum ProjectImporter {
                             progress: { written in done += Int64(written); report(name) },
                             isCancelled: { cancellation.isCancelled })
         }
-        report("Finishing...", force: true)
+        report(L("Finishing..."), force: true)
         if cancellation.isCancelled { throw ZipError.cancelled }
         
         // Which folders are projects?
@@ -306,7 +306,7 @@ final class ProjectImportController: ObservableObject {
         guard progress == nil else { return }
         let cancellation = ProjectImporter.Cancellation()
         self.cancellation = cancellation
-        progress = ProjectImportProgress(fraction: 0, currentName: "Preparing...")
+        progress = ProjectImportProgress(fraction: 0, currentName: L("Preparing..."))
         
         // fileImporter hands out a security-scoped URL.
         let scoped = zipURL.startAccessingSecurityScopedResource()

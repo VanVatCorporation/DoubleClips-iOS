@@ -2,9 +2,11 @@
  "schema": 1,
  "id": "drift-blur",
  "name": "Drift Blur",
+ "names": {"vi": "Mờ trôi"},
  "description": "A streak blur that swells then fades while the picture drifts left, edge pixels stretching into the gap.",
  "intensity": {
   "label": "Strength",
+  "labels": {"vi": "Cường độ"},
   "min": 0.2,
   "max": 3
  },
